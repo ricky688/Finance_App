@@ -10,12 +10,30 @@ The Wear companion emphasizes today's allowance, groups period details, simplifi
 
 ## 🚀 Features
 
+### Manual income reminders (1.6.30)
+- Enable **Settings → Income reminders** to learn the local times when you manually record income. Review suggested weekday times or monthly dates for a specific category, change the schedule if needed, and confirm it before notifications begin.
+- Reminders skip days or months where the relevant income has already been recorded. A notification opens Add Income for you to fill in. Learning stays on the device and can be cleared from Settings.
+
+### Check for GitHub updates (1.6.29)
+- Open **Settings → About → Check for updates** on GitHub builds to compare the installed Android version code with the latest stable release. When an update is available, About shows its version and release notes and links to the official GitHub release. Play installs link to Google Play.
+- See the [GitHub APK distribution instructions](specs/002-github-update-check/quickstart.md) for the build flag and required asset name.
+
+### Editing an expense's budget classification (1.6.26)
+- In History, tap the daily budget status in an expense's details to open its editor. Turn off **Count toward daily budget** and save to mark it as non-daily. Quick Money Back and AA Split show when a linked repayment will be excluded from the budget.
+
+### Money back budget allocation (1.6.25)
+- Eligible repayments restore the receiving period's remaining budget immediately. Today's allowance gains a share based on the number of days left, including today. Add Income → Money back previews today's increase before saving.
+
 ### Wear OS API 36+ support (1.4.2)
 - The watch companion now supports Android 16 / API 36 and newer while targeting Android 17 / API 37. Existing read-only budgets, opt-in sharing and privacy expiry remain unchanged. See [Wear OS setup and validation](docs/wear-os.md).
 
 ### Wear OS 7 budget companion (1.4.0)
 - Optional read-only watch app and Budget Tile for Android 17 / Wear OS 7 (API 37+). Phone sharing is off by default; cached amounts have a maximum 15-minute validity period. No watch transaction entry or financial database changes.
 - See [Wear OS setup, privacy and verification](docs/wear-os.md) for installation, test commands and runtime-validation limitations.
+
+### Google Drive transaction conflicts (1.6.21)
+- Google Drive sync uses the latest change to each transaction. A recorded deletion wins over an older copy, and a later edit or Undo can supersede the deletion. Transactions independently added on both devices are retained.
+- Update all devices that sync to the same Drive account. If an older app already brought back a deleted transaction, delete it again on the updated app so the deletion can sync.
 
 ### Cloud-sync balance migration protection (1.3.44)
 - Sync retains the local snapshot's migration marker, saved custom fields, notification templates and ID counters. Loading a sync snapshot without the completed balance-migration marker is rejected before writing, preventing historical credit-card transfers from increasing debt again.
@@ -559,7 +577,7 @@ The Wear companion emphasizes today's allowance, groups period details, simplifi
 - **Period Spends Heatmap Calendar**: Color-codes daily expenditures based on budget utilization, featuring radial glow backdrops ("spread") and overflow layout sizing for overspent days.
 
 ### 💳 Assets & Cards Manager
-- **Full-screen Asset & Card editor**: Opens from the right with ImageToolbox-inspired slide, fade and scale motion; closing reverses the transition. Add and edit assets on one grouped, scrollable page. The preview stays composed while typing and moves to a separate pane in windows at least 720dp wide. Drafts survive rotation; closing changed drafts asks before discarding. Save waits for persistence and keeps the draft open if it fails.
+- **Asset & Card overview and editor**: Tap an account to see its balance or debt and credit-card cycle details, then choose Edit. Phones expand the overview into a full-screen editor. Wide layouts use the Assets detail pane. The Details, Appearance, and Settings sections share one draft and a fixed Save action. Saving returns to the overview after persistence, while cancel asks before discarding changes.
 - **Interactive Credit Utilization**: Live progress tracking of credit limits, outstanding balances, and available credit grids.
 - **Transparent Default Style**: Renders cards with a clean, fully transparent glass-like backdrop by default, adapting text colors dynamically for optimal readability in both dark and light modes.
 - **Custom Card Themes**: Enables customizing cards with vibrant gradients (e.g. Sunset Glow, Ocean Breeze, Emerald Forest) and background patterns (e.g. Cyber Grid).

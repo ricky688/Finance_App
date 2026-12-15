@@ -13,6 +13,46 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class AssetEditorStateTest {
     @Test
+    fun overviewSurvivesEditingRestorationAndCloseButClearsForNewAccount() {
+        val state = AssetEditorState()
+        state.showOverview(41L)
+        assertFalse(state.isOpen)
+        state.open(accountId = 41L)
+
+        val saved = with(AssetEditorState.Saver) { SaverScope { true }.save(state) }
+        val restored = requireNotNull(AssetEditorState.Saver.restore(requireNotNull(saved)))
+        assertTrue(restored.isOpen)
+        assertEquals(41L, restored.overviewAccountId)
+
+        restored.close()
+        assertFalse(restored.isOpen)
+        assertEquals(41L, restored.overviewAccountId)
+
+        restored.open()
+        assertNull(restored.overviewAccountId)
+    }
+
+    @Test
+    fun selectingAnotherAccountWaitsForEditorToClose() {
+        val state = AssetEditorState()
+        state.showOverview(41L)
+        state.open(accountId = 41L)
+        state.showOverview(42L)
+
+        assertTrue(state.isOpen)
+        assertEquals(41L, state.overviewAccountId)
+        state.cancelOverviewRequest()
+        assertNull(state.requestedOverviewId)
+
+        state.showOverview(42L)
+        state.close()
+
+        assertFalse(state.isOpen)
+        assertEquals(42L, state.overviewAccountId)
+        assertEquals(41L, state.accountId)
+    }
+
+    @Test
     fun sessionSaverRetainsEveryPrefillFieldAndOrigin() {
         listOf(null, "none", "unavailable.bank.app").forEach { linkedApp ->
             val account =

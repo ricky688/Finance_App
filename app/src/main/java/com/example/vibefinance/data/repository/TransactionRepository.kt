@@ -124,6 +124,9 @@ class TransactionRepository @Inject constructor() {
     fun setStatementCycleOffset(expected: TransactionEntity, offset: Int?) =
         InMemoryDatabase.setStatementCycleOffset(expected, offset)
 
+    fun batchSetStatementCycleOffsets(updates: Map<TransactionEntity, Int?>): Int =
+        InMemoryDatabase.batchSetStatementCycleOffsets(updates)
+
     suspend fun deleteInstallmentGroup(groupId: String, accountId: Long) {
         InMemoryDatabase.deleteTransactionsByGroupId(groupId)
     }

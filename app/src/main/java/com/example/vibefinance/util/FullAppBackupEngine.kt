@@ -157,6 +157,7 @@ object FullAppBackupEngine {
             atomicWrite(File(journal, MARKER), marker.toString().toByteArray())
             InMemoryDatabase.reloadAfterFullRestore(context)
             PendingPaymentStore.reloadAfterFullRestore(context)
+            com.example.vibefinance.service.IncomeReminders.clearForDataReplacement(context)
             journal.deleteRecursively()
         } catch (e: Exception) {
             recoverInterruptedRestore(context)
@@ -191,6 +192,8 @@ object FullAppBackupEngine {
             val name = marker.getString("mediaDirectory")
             require(name.matches(Regex("restored_media_[a-f0-9-]+")))
             File(context.filesDir, name).deleteRecursively()
+        } else {
+            com.example.vibefinance.service.IncomeReminders.clearForDataReplacement(context)
         }
         journal.deleteRecursively()
     }

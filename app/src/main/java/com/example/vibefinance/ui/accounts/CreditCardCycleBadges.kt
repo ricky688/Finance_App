@@ -33,7 +33,8 @@ internal fun CreditCardCycleBadges(
     account: AccountEntity,
     transactions: List<TransactionEntity>,
     modifier: Modifier = Modifier,
-    onShowStatement: (() -> Unit)? = null
+    onShowStatement: (() -> Unit)? = null,
+    showAmounts: Boolean = true,
 ) {
     val now = rememberFinancialNow()
     val calculator = remember(now) { CreditCardCycleCalculator() }
@@ -50,13 +51,13 @@ internal fun CreditCardCycleBadges(
                 }
             }
         }
-        if (onShowStatement == null) {
+        if (showAmounts && onShowStatement == null) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer, content = spending)
-        } else {
+        } else if (showAmounts && onShowStatement != null) {
             Surface(onClick = onShowStatement, shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.primaryContainer, content = spending)
         }
-        metrics.remaining?.let { remaining ->
+        metrics.remaining?.takeIf { showAmounts }?.let { remaining ->
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                 Text(stringResource(R.string.cycle_remaining, remaining), Modifier.padding(8.dp, 5.dp), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }

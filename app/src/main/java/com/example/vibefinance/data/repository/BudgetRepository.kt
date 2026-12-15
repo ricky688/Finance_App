@@ -2,9 +2,15 @@ package com.example.vibefinance.data.repository
 
 import com.example.vibefinance.data.InMemoryDatabase
 import com.example.vibefinance.data.entity.BudgetEntity
+import com.example.vibefinance.data.entity.RolloverMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -14,7 +20,32 @@ import javax.inject.Singleton
 
 @Singleton
 class BudgetRepository @Inject constructor() {
-    
+
+    companion object {
+        private val currentDateState = MutableStateFlow(LocalDate.now())
+
+        /** Call from Activity.onResume() or tests so idle processes recalculate immediately after midnight. */
+        fun refreshForCurrentDate(date: LocalDate = LocalDate.now()) {
+            if (currentDateState.value != date) {
+                currentDateState.value = date
+            }
+        }
+    }
+
+    private fun dateTickerFlow(): Flow<LocalDate> = merge(
+        currentDateState,
+        flow {
+            while (true) {
+                val zone = ZoneId.systemDefault()
+                val today = LocalDate.now(zone)
+                emit(today)
+                val nextMidnight = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val waitMs = (nextMidnight - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                delay(waitMs)
+            }
+        }
+    ).distinctUntilChanged()
+
     fun getActiveBudgetFlow(): Flow<BudgetEntity?> {
         return InMemoryDatabase.budgets.map { list -> list.find { it.id == "ACTIVE_PERIOD" } }
     }
@@ -27,7 +58,7 @@ class BudgetRepository @Inject constructor() {
         val budgetFlow = getActiveBudgetFlow()
         val transactionsFlow = InMemoryDatabase.transactions
 
-        return combine(budgetFlow, transactionsFlow) { budget, transactions ->
+        return combine(budgetFlow, transactionsFlow, dateTickerFlow()) { budget, transactions, currentDay ->
             if (budget == null) {
                 return@combine DailyBudgetInfo(
                     totalMonthlyBudget = 0.0,
@@ -41,10 +72,13 @@ class BudgetRepository @Inject constructor() {
                 )
             }
 
-            val today = LocalDate.now()
-            val todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            val endLocal = Instant.ofEpochMilli(budget.endDate).atZone(ZoneId.systemDefault()).toLocalDate()
-            val endExclusive = endLocal.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val zone = ZoneId.systemDefault()
+            val today = currentDay
+            val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+            val startLocal = Instant.ofEpochMilli(budget.startDate).atZone(zone).toLocalDate()
+            val periodStartMillis = startLocal.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endLocal = Instant.ofEpochMilli(budget.endDate).atZone(zone).toLocalDate()
+            val endExclusive = endLocal.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             
             // Filter non-transfer, non-excluded expenses within the custom budget period
             val periodExpenses = transactions.filter {
@@ -52,51 +86,79 @@ class BudgetRepository @Inject constructor() {
                 !it.isExcludedFromDailyBudget && 
                 !it.isBalanceAdjustment &&
                 (it.amount > 0 || it.isReimbursement) &&
-                it.timestamp >= budget.startDate &&
+                it.timestamp >= periodStartMillis &&
                 it.timestamp < endExclusive
             }
 
-            val tomorrowStart = today.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val tomorrowStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
-            // Separate past expenses vs today's expenses within this period
+            val todayEntries = periodExpenses.filter { it.timestamp >= todayStart && it.timestamp < tomorrowStart }
             val pastExpensesSum = periodExpenses.filter { it.timestamp < todayStart }.sumOf { it.amount }
-            val todayExpensesSum = periodExpenses.filter { it.timestamp >= todayStart && it.timestamp < tomorrowStart }.sumOf { it.amount }
+            val pastNonReimbursementExpenses = periodExpenses.filter { !it.isReimbursement && it.timestamp < todayStart }.sumOf { it.amount }
+            val todayExpensesSum = todayEntries.filterNot { it.isReimbursement }.sumOf { it.amount }
+            val todayReimbursements = -todayEntries.filter { it.isReimbursement }.sumOf { it.amount }
             
-            val totalSpent = pastExpensesSum + todayExpensesSum
+            val totalSpent = pastExpensesSum + todayExpensesSum - todayReimbursements
             val remainingBudget = (budget.totalBudgetAmount - totalSpent).coerceAtLeast(0.0)
-            val periodRemainingBeforeToday = (budget.totalBudgetAmount - pastExpensesSum).coerceAtLeast(0.0)
+            val periodRemainingBeforeSpendingToday =
+                (budget.totalBudgetAmount - pastExpensesSum + todayReimbursements).coerceAtLeast(0.0)
 
-            val startLocal = Instant.ofEpochMilli(budget.startDate).atZone(ZoneId.systemDefault()).toLocalDate()
             val totalDaysInPeriod = (ChronoUnit.DAYS.between(startLocal, endLocal) + 1).coerceAtLeast(1).toDouble()
             val daysLeft = (ChronoUnit.DAYS.between(today, endLocal) + 1).coerceAtLeast(1).toInt()
+            val pastDaysCount = ChronoUnit.DAYS.between(startLocal, today)
+                .coerceIn(0L, totalDaysInPeriod.toLong()).toInt()
 
             val standardBaseDaily = if (totalDaysInPeriod > 0) budget.totalBudgetAmount / totalDaysInPeriod else 0.0
-
-            // Exact Buckwheat Rollover Engine
-            val dailyAllowanceToday = when (budget.rolloverMode) {
-                com.example.vibefinance.data.entity.RolloverMode.DISTRIBUTE_EVENLY -> {
-                    // Buckwheat Distribute Evenly: Period remaining before today divided by remaining days (including today)
-                    if (daysLeft > 0) periodRemainingBeforeToday / daysLeft else 0.0
+            // The next-day rollover mode spreads each receipt from its recorded day to period end.
+            val reimbursementDailyShare = if (today in startLocal..endLocal) {
+                periodExpenses.sumOf { transaction ->
+                    if (transaction.isReimbursement && transaction.timestamp < tomorrowStart) {
+                        val receivedOn = Instant.ofEpochMilli(transaction.timestamp)
+                            .atZone(zone).toLocalDate()
+                        -transaction.amount / (ChronoUnit.DAYS.between(receivedOn, endLocal) + 1)
+                    } else {
+                        0.0
+                    }
                 }
-                com.example.vibefinance.data.entity.RolloverMode.ADD_TO_NEXT_DAY -> {
-                    // Buckwheat Add to Next Day: Standard base daily + yesterday's unspent leftover
-                    val yesterdayStart = today.minusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    val yesterdayExpenses = periodExpenses.filter { it.timestamp >= yesterdayStart && it.timestamp < todayStart }.sumOf { it.amount }
-                    val yesterdayLeftover = (standardBaseDaily - yesterdayExpenses).coerceAtLeast(0.0)
-                    (standardBaseDaily + yesterdayLeftover).coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
+
+            // Exact Buckwheat Rollover Engine (cumulative multi-day rollover + period remaining safety cap)
+            val dailyAllowanceToday = when (budget.rolloverMode) {
+                RolloverMode.DISTRIBUTE_EVENLY -> {
+                    periodRemainingBeforeSpendingToday / daysLeft
+                }
+                RolloverMode.ADD_TO_NEXT_DAY -> {
+                    // Cumulative unspent base allowance across ALL elapsed days in the period
+                    val cumulativePastLeftover = (pastDaysCount * standardBaseDaily) - pastNonReimbursementExpenses
+                    val rawAllowance = if (cumulativePastLeftover >= 0.0) {
+                        standardBaseDaily + cumulativePastLeftover + reimbursementDailyShare
+                    } else {
+                        // Already overspent earlier in the period: distribute actual remaining pool evenly
+                        periodRemainingBeforeSpendingToday / daysLeft
+                    }
+                    rawAllowance.coerceIn(0.0, periodRemainingBeforeSpendingToday)
                 }
             }
             val dailyRemaining = dailyAllowanceToday - todayExpensesSum
 
             // Buckwheat Recalculation for following days if today is overspent or for baseline
             val futureDays = (daysLeft - 1).coerceAtLeast(1)
-            val remainingAfterToday = (budget.totalBudgetAmount - totalSpent).coerceAtLeast(0.0)
+            val remainingAfterToday = remainingBudget
             val newDailyBudget = if (daysLeft > 1) remainingAfterToday / futureDays else remainingAfterToday
 
             val tomorrowAllowance = when {
                 dailyRemaining < 0.0 -> newDailyBudget
-                budget.rolloverMode == com.example.vibefinance.data.entity.RolloverMode.ADD_TO_NEXT_DAY -> standardBaseDaily
-                else -> if (daysLeft > 1) (periodRemainingBeforeToday - todayExpensesSum) / daysLeft else dailyAllowanceToday
+                budget.rolloverMode == RolloverMode.ADD_TO_NEXT_DAY -> {
+                    val baseTomorrow = standardBaseDaily + if (daysLeft > 1) reimbursementDailyShare else 0.0
+                    if (daysLeft > 1 && remainingAfterToday < futureDays * baseTomorrow) {
+                        newDailyBudget
+                    } else {
+                        baseTomorrow
+                    }
+                }
+                else -> if (daysLeft > 1) (periodRemainingBeforeSpendingToday - todayExpensesSum).coerceAtLeast(0.0) / daysLeft else dailyAllowanceToday
             }
 
             val incomeForecast = com.example.vibefinance.util.PeriodIncomeForecaster.estimate(
@@ -144,7 +206,8 @@ class BudgetRepository @Inject constructor() {
                 estimatedIncome = incomeForecast?.amount,
                 incomeEstimatePeriods = incomeForecast?.periodsUsed ?: 0,
                 incomeEstimatePartialHistory = incomeForecast?.partialHistory ?: false,
-                categoryBudgets = categoryProgressList
+                categoryBudgets = categoryProgressList,
+                reimbursementDailyShare = reimbursementDailyShare
             )
         }
     }
@@ -174,5 +237,15 @@ data class DailyBudgetInfo(
     val estimatedIncome: Double? = null,
     val incomeEstimatePeriods: Int = 0,
     val incomeEstimatePartialHistory: Boolean = false,
-    val categoryBudgets: List<CategoryBudgetProgress> = emptyList()
-)
+    val categoryBudgets: List<CategoryBudgetProgress> = emptyList(),
+    val reimbursementDailyShare: Double = 0.0
+) {
+    val periodRemainingBeforeSpendingToday: Double
+        get() = totalMonthlyBudget - totalSpentThisMonth + (dailyAllowance - dailyRemaining)
+
+    fun reimbursementIncreaseToday(amount: Double, remainingDays: Int): Double {
+        if (rolloverMode == RolloverMode.ADD_TO_NEXT_DAY) return amount / remainingDays
+        val pool = periodRemainingBeforeSpendingToday
+        return ((pool + amount).coerceAtLeast(0.0) - pool.coerceAtLeast(0.0)) / remainingDays
+    }
+}

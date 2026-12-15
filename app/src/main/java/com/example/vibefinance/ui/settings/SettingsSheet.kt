@@ -159,7 +159,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private enum class SettingsGroup {
-    APPEARANCE, LANGUAGE, SMART_LOGGING, CATEGORIES, BUDGET, PRIVACY
+    APPEARANCE, LANGUAGE, SMART_LOGGING, CATEGORIES, BUDGET, PRIVACY, ABOUT, INCOME_REMINDERS, CALENDAR_CASHFLOW, INVESTMENT_QUOTES
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -180,14 +180,12 @@ fun SettingsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val settingsScrollState = rememberScrollState()
     val context = LocalContext.current
-    val appVersion = remember(context) {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    val appPackage = remember(context) {
+        context.packageManager.getPackageInfo(context.packageName, 0)
     }
     val view = LocalView.current
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
+    val launchFilePicker = com.example.vibefinance.ui.common.rememberPreferredFilePicker("*/*") { uri: Uri? ->
         if (uri != null) {
             onDismiss()
             val fileName = com.example.vibefinance.util.FinancialDataImportEngine.getFileNameFromUri(context, uri)
@@ -1073,6 +1071,10 @@ fun SettingsSheet(
                                 NotificationLocationSettingsCard()
                                 Spacer(modifier = Modifier.height(14.dp))
                                 MtrTransitSettingsCard()
+                                Spacer(modifier = Modifier.height(14.dp))
+                                com.example.vibefinance.ui.accounts.GoogleFinanceInterceptionToggleCard(
+                                    openNotificationAccess = openNotificationAccess
+                                )
 
                                 // Custom Notification Templates
                                 val templates by InMemoryDatabase.notificationTemplates.collectAsStateWithLifecycle()
@@ -1394,7 +1396,7 @@ fun SettingsSheet(
                             CompletePressFilledTonalButton(
                                 onClick = {
                                     VibeHaptics.lightTick(view)
-                                    filePickerLauncher.launch("*/*")
+                                    launchFilePicker()
                                 },
                                 shapes = AppButtonDefaults.largeShapes(),
                                 colors = ButtonDefaults.filledTonalButtonColors(
@@ -1451,17 +1453,55 @@ fun SettingsSheet(
 
                     }
 
-                    // App Info & Version Footer
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    if (!budgetConfigurationOnly) {
+                        com.example.vibefinance.ui.calendar.CalendarCashflowSettingsSection(
+                            state = state,
+                            expanded = expandedSection == SettingsGroup.CALENDAR_CASHFLOW.name,
+                            onToggle = {
+                                expandedSection = if (expandedSection == SettingsGroup.CALENDAR_CASHFLOW.name) null
+                                else SettingsGroup.CALENDAR_CASHFLOW.name
+                            }
+                        )
+                        com.example.vibefinance.ui.accounts.InvestmentQuoteSettingsSection(
+                            expanded = expandedSection == SettingsGroup.INVESTMENT_QUOTES.name,
+                            onToggle = {
+                                expandedSection = if (expandedSection == SettingsGroup.INVESTMENT_QUOTES.name) null
+                                else SettingsGroup.INVESTMENT_QUOTES.name
+                            }
+                        )
+                        if (com.example.vibefinance.ui.common.PreferredFilePickerPrefs.hasAnySaved(context)) {
+                            CompletePressTextButton(
+                                onClick = {
+                                    VibeHaptics.lightTick(view)
+                                    com.example.vibefinance.ui.common.PreferredFilePickerPrefs.clear(context)
+                                },
+                                shapes = AppButtonDefaults.shapes(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.file_picker_reset_default))
+                            }
+                        }
+                        IncomeReminderSettings(
+                            expanded = expandedSection == SettingsGroup.INCOME_REMINDERS.name,
+                            onToggle = {
+                                expandedSection = if (expandedSection == SettingsGroup.INCOME_REMINDERS.name) null
+                                else SettingsGroup.INCOME_REMINDERS.name
+                            }
+                        )
+                        AboutUpdatesSection(
+                            appPackage = appPackage,
+                            expanded = expandedSection == SettingsGroup.ABOUT.name,
+                            onToggle = {
+                                expandedSection = if (expandedSection == SettingsGroup.ABOUT.name) null
+                                else SettingsGroup.ABOUT.name
+                            }
+                        )
+                    } else {
                         Text(
-                            text = stringResource(R.string.settings_about_app_info, appVersion),
+                            text = stringResource(R.string.settings_about_app_info, appPackage.versionName.orEmpty()),
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 12.dp),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     }
@@ -1525,7 +1565,7 @@ private fun saveChanges(
 }
 
 @Composable
-private fun SettingsSectionContainer(
+internal fun SettingsSectionContainer(
     title: String,
     icon: ImageVector,
     expanded: Boolean,
@@ -1772,6 +1812,57 @@ internal fun RolloverOptionCard(
                     color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun InAppNotificationOverlayToggleCard() {
+    val context = LocalContext.current
+    val view = LocalView.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.example.vibefinance.service.NotificationOverlayQueue.initialize(context)
+    }
+    val overlayEnabled by com.example.vibefinance.service.NotificationOverlayQueue.enabled.collectAsStateWithLifecycle()
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("InAppNotificationOverlayToggleCard")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.notif_overlay_settings_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.notif_overlay_settings_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AppSwitch(
+                checked = overlayEnabled,
+                onCheckedChange = { checked ->
+                    VibeHaptics.toggle(view)
+                    com.example.vibefinance.service.NotificationOverlayQueue.setEnabled(context, checked)
+                },
+                modifier = Modifier.testTag("InAppNotificationOverlaySwitch")
+            )
         }
     }
 }

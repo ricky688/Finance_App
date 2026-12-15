@@ -188,4 +188,39 @@ class HistoryReimbursementEditTest {
         assertEquals(installment.id, converted.id)
         assertNull(converted.installmentNumber); assertNull(converted.totalInstallments); assertNull(converted.groupId)
     }
+
+    @Test fun split788WithRounded200RepaymentKeepsExcludedFlagSyncedWhenParentToggles() = runTest {
+        val parent = add(788.0)
+        val repay1 = InMemoryDatabase.recordReimbursement(parent, 200.0, bank, "Dinner (AA: Friend 1)", "aa-788-1")
+        val repay2 = InMemoryDatabase.recordReimbursement(parent, 200.0, bank, "Dinner (AA: Friend 2)", "aa-788-2")
+        assertEquals(612.0, balance(bank), 0.0)
+        assertEquals(388.0, Reimbursements.outstanding(parent, InMemoryDatabase.transactions.value).toDouble(), 0.0)
+        assertFalse(stored(repay1).isExcludedFromDailyBudget)
+        assertFalse(stored(repay2).isExcludedFromDailyBudget)
+
+        // Toggle parent to excluded from daily budget; linked repayments must stay synced
+        val currentParent = stored(parent.id)
+        repo.updateTransaction(currentParent.copy(isExcludedFromDailyBudget = true), currentParent)
+        assertTrue(stored(parent.id).isExcludedFromDailyBudget)
+        assertTrue(stored(repay1).isExcludedFromDailyBudget)
+        assertTrue(stored(repay2).isExcludedFromDailyBudget)
+
+        // Toggle parent back to included in daily budget; linked repayments also sync back
+        val excludedParent = stored(parent.id)
+        repo.updateTransaction(excludedParent.copy(isExcludedFromDailyBudget = false), excludedParent)
+        assertFalse(stored(repay1).isExcludedFromDailyBudget)
+        assertFalse(stored(repay2).isExcludedFromDailyBudget)
+
+        // Linking an ordinary income to an already-excluded expense aligns countsTowardDailyBudget via withHistoryEdit
+        repo.updateTransaction(stored(parent.id).copy(isExcludedFromDailyBudget = true), stored(parent.id))
+        val updatedExcludedParent = stored(parent.id)
+        val income = add(-200.0, System.currentTimeMillis() - 1)
+        val linked = income.withHistoryEdit(
+            200.0, isIncome = true, category = "Salary", description = "Friend 3 Cash",
+            countsTowardDailyBudget = false, sourceAccountId = bank, repaymentExpense = updatedExcludedParent
+        )
+        repo.updateTransaction(linked, income, updatedExcludedParent)
+        assertEquals(parent.id, stored(income.id).reimbursementOf)
+        assertTrue(stored(income.id).isExcludedFromDailyBudget)
+    }
 }

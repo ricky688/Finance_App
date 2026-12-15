@@ -6,6 +6,7 @@ import com.example.vibefinance.ui.history.HistoryKind
 import com.example.vibefinance.ui.history.HistoryQuery
 import com.example.vibefinance.util.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.test.runTest
 import org.junit.*
 import org.junit.Assert.*
@@ -90,16 +91,72 @@ class ReimbursementTest {
         fun millis(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val original = expense(timestamp = millis(today.minusDays(40)))
         InMemoryDatabase.insertBudget(BudgetEntity("ACTIVE_PERIOD", 1000.0, millis(today), millis(today.plusDays(9))))
+        val repository = BudgetRepository()
+        val before = repository.getDailyAllowanceFlow().first()
         InMemoryDatabase.recordReimbursement(original, 30.0, bank, "return", "today")
-        val budget = BudgetRepository().getDailyAllowanceFlow().first()
+        val budget = repository.getDailyAllowanceFlow().first()
         assertEquals(1030.0, budget.monthlyRemaining, 0.0)
-        assertEquals(130.0, budget.dailyRemaining, 0.0)
+        assertEquals(103.0, budget.dailyRemaining, 0.0)
+        assertEquals(103.0, budget.tomorrowAllowance, 0.0)
+        assertEquals(budget.dailyRemaining - before.dailyRemaining, before.reimbursementIncreaseToday(30.0, 10), 0.0)
         val records = InMemoryDatabase.transactions.value
         assertTrue(HistoryQuery(kind = HistoryKind.INCOME).apply(records, InMemoryDatabase.accounts.value).isEmpty())
         assertEquals(1, HistoryQuery(kind = HistoryKind.REIMBURSEMENT).apply(records, InMemoryDatabase.accounts.value).size)
         assertEquals(CategoryKind.EXPENSE, records.last().categoryKind)
         val oldCredit = records.last().copy(timestamp = millis(today.minusDays(10)))
         assertEquals(0.0, requireNotNull(PeriodIncomeForecaster.estimate(millis(today), millis(today.plusDays(29)), listOf(original, oldCredit), today)).amount, 0.0)
+    }
+
+    @Test fun nextDayRolloverSpreadsPastAndCurrentRepaymentsThroughPeriodEnd() = runTest {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        fun millis(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val start = millis(today.minusDays(1))
+        val budget = BudgetEntity(totalBudgetAmount = 600.0, startDate = start, endDate = millis(today.plusDays(4)),
+            rolloverMode = RolloverMode.ADD_TO_NEXT_DAY)
+        InMemoryDatabase.insertBudget(budget)
+        expense(60.0, timestamp = start)
+        repo.insertTransaction(TransactionEntity(amount = -60.0, timestamp = start, accountId = bank,
+            category = "Food", isUnlinkedReimbursement = true))
+        val excluded = expense(80.0, excluded = true, timestamp = start)
+        InMemoryDatabase.recordReimbursement(excluded, 80.0, bank, "", "excluded")
+
+        val repository = BudgetRepository()
+        val before = repository.getDailyAllowanceFlow().first()
+        assertEquals(150.0, before.dailyRemaining, 0.01)
+        InMemoryDatabase.recordReimbursement(null, 230.0, bank, "", "current")
+        val after = repository.getDailyAllowanceFlow().first()
+        assertEquals(830.0, after.monthlyRemaining, 0.01)
+        assertEquals(196.0, after.dailyRemaining, 0.01)
+        assertEquals(156.0, after.tomorrowAllowance, 0.01)
+
+        InMemoryDatabase.insertBudget(budget.copy(endDate = millis(today)))
+        val lastDay = repository.getDailyAllowanceFlow().first()
+        assertEquals(260.0, lastDay.reimbursementDailyShare, 0.01)
+    }
+
+    @Test fun ongoingBudgetFlowUpdatesForLinkedReceiptAndItsBudgetClassification() = runTest {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
+        val parent = expense(200.0, timestamp = start - 1000)
+        InMemoryDatabase.insertBudget(BudgetEntity(totalBudgetAmount = 1500.0, startDate = start, endDate = end))
+        InMemoryDatabase.recordReimbursement(parent, 50.0, bank, "", "previous-period", receivedAt = start - 1)
+
+        val updates = BudgetRepository().getDailyAllowanceFlow().produceIn(backgroundScope)
+        assertEquals(1500.0, updates.receive().monthlyRemaining, 0.01)
+
+        val receiptId = InMemoryDatabase.recordReimbursement(parent, 300.0, bank, "", "current-period")
+        val restored = updates.receive()
+        assertEquals(1800.0, restored.monthlyRemaining, 0.01)
+        assertEquals(60.0, restored.dailyRemaining, 0.01)
+        val bankBalance = balance(bank)
+
+        repo.updateTransaction(parent.copy(isExcludedFromDailyBudget = true), parent)
+        assertEquals(1500.0, updates.receive().monthlyRemaining, 0.01)
+        assertTrue(InMemoryDatabase.transactions.value.single { it.id == receiptId }.isExcludedFromDailyBudget)
+        assertEquals(bankBalance, balance(bank), 0.0)
     }
     @Test fun exclusionAndCreditCardBalanceDirectionArePreserved() = runTest {
         val original = expense(excluded = true)

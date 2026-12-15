@@ -4,6 +4,7 @@ package com.example.vibefinance.ui.history
 
 import android.content.ComponentCallbacks
 import android.content.res.Configuration
+import android.view.Gravity
 import android.view.MotionEvent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.vibefinance.R
 import okhttp3.OkHttpClient
 import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -43,6 +45,7 @@ import org.maplibre.android.module.http.HttpRequestUtil
 import org.maplibre.android.style.expressions.Expression.*
 import org.maplibre.android.style.layers.*
 import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -50,11 +53,27 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 private const val PINS = "transaction-pins"
+private const val SPENDING_CLUSTER = "spending-cluster"
+private const val SPENDING_COUNT = "spending-count"
+internal data class SpendingMapPoint(val id: Long, val latitude: Double, val longitude: Double)
+
 private const val ROUTE = "transaction-route"
 
 /** OSM-derived OpenFreeMap vector styles: no Google endpoints or API keys. */
 internal const val TRANSACTION_MAP_LIGHT_STYLE = "https://tiles.openfreemap.org/styles/positron"
 internal const val TRANSACTION_MAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
+
+/**
+ * Computes the bottom margin (in pixels) for MapLibre's bottom-left logo and attribution controls
+ * so floating cards and action buttons at the bottom of a full-screen map never overlap them.
+ */
+internal fun computeMapAttributionBottomMarginPx(
+    bottomOverlayInsetPx: Int,
+    density: Float,
+): Int {
+    val baseGapPx = (8f * density).toInt()
+    return if (bottomOverlayInsetPx > 0) bottomOverlayInsetPx + baseGapPx else baseGapPx
+}
 
 @Composable
 internal fun TransactionLocationMap(
@@ -65,6 +84,10 @@ internal fun TransactionLocationMap(
     cornerRadius: Dp = 28.dp,
     onMapClick: ((Double, Double) -> Unit)? = null,
     onPreviewClick: (() -> Unit)? = null,
+    spendingPoints: List<SpendingMapPoint>? = null,
+    fitRequest: Int = 0,
+    overviewBottomInsetPx: Int = 0,
+    onSpendingPointsClick: ((Set<Long>) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -73,7 +96,11 @@ internal fun TransactionLocationMap(
     val labelColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val haloColor = MaterialTheme.colorScheme.surface.toArgb()
     val styleUrl = if (dark) TRANSACTION_MAP_DARK_STYLE else TRANSACTION_MAP_LIGHT_STYLE
-    val coordinates = remember(latitude, longitude, startLatitude, startLongitude) {
+    val spendingOverview = spendingPoints != null
+    val primaryColor = MaterialTheme.colorScheme.primary.toArgb()
+    val clusterTextColor = MaterialTheme.colorScheme.onPrimary.toArgb()
+    val coordinates = remember(latitude, longitude, startLatitude, startLongitude, spendingPoints) {
+        if (spendingPoints != null) return@remember spendingPoints.map { LatLng(it.latitude, it.longitude) }.distinct()
         fun valid(lat: Double?, lng: Double?) = lat != null && lng != null && lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0
         if (!valid(latitude, longitude)) emptyList() else buildList {
             if (valid(startLatitude, startLongitude)) add(LatLng(startLatitude!!, startLongitude!!))
@@ -89,11 +116,28 @@ internal fun TransactionLocationMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var readyStyle by remember { mutableStateOf<Style?>(null) }
     var wasAlreadyInteractive by remember { mutableStateOf(false) }
+    var overviewCameraMoved by remember { mutableStateOf(false) }
+    val currentSpendingClick by rememberUpdatedState(onSpendingPointsClick)
+    val currentPointCount by rememberUpdatedState(spendingPoints?.size ?: 0)
+    val currentOverviewBottomInset by rememberUpdatedState(overviewBottomInsetPx)
     fun centerCameraOnCoordinates(animate: Boolean) {
         val activeMap = map ?: return
         val coords = currentCoordinates
         if (coords.isEmpty()) return
-        if (animate) {
+        if (spendingOverview) {
+            val density = context.resources.displayMetrics.density
+            val edge = (28 * density).toInt()
+            val top = if (currentInteractive) (64 * density).toInt() else edge
+            val bottom = if (currentInteractive) maxOf((128 * density).toInt(), currentOverviewBottomInset) else edge
+            val padding = intArrayOf(edge, top, edge, bottom)
+            val overviewCamera = if (coords.size == 1) {
+                CameraPosition.Builder().target(coords.single()).zoom(12.0).build()
+            } else {
+                activeMap.getCameraForLatLngBounds(LatLngBounds.Builder().includes(coords).build(), padding)
+                    ?.let { CameraPosition.Builder(it).zoom(it.zoom.coerceAtMost(12.0)).build() }
+            }
+            overviewCamera?.let { activeMap.moveCamera(CameraUpdateFactory.newCameraPosition(it)) }
+        } else if (animate) {
             activeMap.easeCamera(CameraUpdateFactory.newLatLng(coords.last()), 250)
         } else if (coords.size > 1) {
             activeMap.moveCamera(CameraUpdateFactory.newLatLngBounds(
@@ -121,7 +165,27 @@ internal fun TransactionLocationMap(
             addOnDidFailLoadingMapListener { failed = true; loading = false }
             getMapAsync { loadedMap ->
                 loadedMap.uiSettings.setAllGesturesEnabled(currentInteractive)
+                if (spendingOverview) loadedMap.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                        overviewCameraMoved = true
+                    }
+                }
                 loadedMap.addOnMapClickListener { latLng ->
+                    val spendingClick = currentSpendingClick
+                    if (currentInteractive && spendingClick != null) {
+                        val feature = loadedMap.queryRenderedFeatures(
+                            loadedMap.projection.toScreenLocation(latLng), SPENDING_CLUSTER, "transaction-pin"
+                        ).firstOrNull() ?: return@addOnMapClickListener false
+                        val selected = if (feature.hasProperty("point_count")) {
+                            readyStyle?.getSourceAs<GeoJsonSource>(PINS)?.getClusterLeaves(
+                                feature, currentPointCount.toLong(), 0L
+                            )?.features().orEmpty()
+                        } else listOf(feature)
+                        val ids = selected.mapNotNull { it.getStringProperty("spending_id")?.toLongOrNull() }.toSet()
+                        if (ids.isEmpty()) return@addOnMapClickListener false
+                        spendingClick(ids)
+                        return@addOnMapClickListener true
+                    }
                     val callback = currentOnMapClick
                     if (currentInteractive && callback != null) {
                         callback(latLng.latitude, latLng.longitude)
@@ -146,6 +210,20 @@ internal fun TransactionLocationMap(
         map?.uiSettings?.setAllGesturesEnabled(interactive)
         if (!interactive) wasAlreadyInteractive = false
     }
+    LaunchedEffect(map, interactive, overviewBottomInsetPx) {
+        val uiSettings = map?.uiSettings ?: return@LaunchedEffect
+        val density = context.resources.displayMetrics.density
+        val bottomMargin = computeMapAttributionBottomMarginPx(
+            bottomOverlayInsetPx = if (interactive) overviewBottomInsetPx else 0,
+            density = density,
+        )
+        val logoLeft = uiSettings.logoMarginLeft.coerceAtLeast((12f * density).toInt())
+        val attrLeft = uiSettings.attributionMarginLeft.coerceAtLeast(logoLeft + (88f * density).toInt())
+        uiSettings.logoGravity = Gravity.BOTTOM or Gravity.START
+        uiSettings.attributionGravity = Gravity.BOTTOM or Gravity.START
+        uiSettings.setLogoMargins(logoLeft, 0, logoLeft, bottomMargin)
+        uiSettings.setAttributionMargins(attrLeft, 0, logoLeft, bottomMargin)
+    }
     DisposableEffect(mapView, owner) {
         var started = false
         var resumed = false
@@ -162,18 +240,17 @@ internal fun TransactionLocationMap(
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             override fun onLowMemory() = mapView.onLowMemory()
         }
+        fun shouldRefit() = if (spendingOverview) !overviewCameraMoved else !currentInteractive
         val layoutListener = android.view.View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             val width = right - left
             val height = bottom - top
             val oldWidth = oldRight - oldLeft
             val oldHeight = oldBottom - oldTop
             if (width > 0 && height > 0 && (width != oldWidth || height != oldHeight) &&
-                !currentInteractive && readyStyle != null && currentCoordinates.isNotEmpty()
+                shouldRefit() && (spendingOverview || readyStyle != null) && currentCoordinates.isNotEmpty()
             ) {
                 mapView.post {
-                    if (!currentInteractive && readyStyle != null && currentCoordinates.isNotEmpty()) {
-                        centerCameraOnCoordinates(animate = false)
-                    }
+                    if (shouldRefit() && (spendingOverview || readyStyle != null)) centerCameraOnCoordinates(animate = false)
                 }
             }
         }
@@ -191,7 +268,7 @@ internal fun TransactionLocationMap(
             mapView.onDestroy()
         }
     }
-    LaunchedEffect(map, styleUrl, chinese, labelColor, haloColor, retry) {
+    LaunchedEffect(map, styleUrl, chinese, labelColor, haloColor, retry, primaryColor, clusterTextColor) {
         val activeMap = map ?: return@LaunchedEffect
         loading = true; failed = false; readyStyle = null; wasAlreadyInteractive = false
         activeMap.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
@@ -205,7 +282,10 @@ internal fun TransactionLocationMap(
                     layer.setProperties(textColor(labelColor), textHaloColor(haloColor), textHaloWidth(1f))
                 }
             }
-            style.addSource(GeoJsonSource(PINS, FeatureCollection.fromFeatures(emptyArray<Feature>())))
+            val points = FeatureCollection.fromFeatures(emptyArray<Feature>())
+            style.addSource(if (spendingOverview) {
+                GeoJsonSource(PINS, points, GeoJsonOptions().withCluster(true).withClusterRadius(44))
+            } else GeoJsonSource(PINS, points))
             style.addSource(GeoJsonSource(ROUTE, FeatureCollection.fromFeatures(emptyArray<Feature>())))
             style.addLayer(LineLayer("transaction-line", ROUTE).withProperties(
                 lineColor("#2563EB"), lineWidth(3f), lineCap(Property.LINE_CAP_ROUND)))
@@ -213,23 +293,48 @@ internal fun TransactionLocationMap(
                 circleColor(get("color")), circleRadius(11f), circleOpacity(0.25f), circleBlur(0.3f)))
             style.addLayer(CircleLayer("transaction-pin", PINS).withProperties(
                 circleColor(get("color")), circleRadius(7f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)))
+            if (spendingOverview) {
+                val clusterFilter = has("point_count")
+                style.getLayerAs<CircleLayer>("transaction-pin-halo")?.setFilter(not(clusterFilter))
+                style.getLayerAs<CircleLayer>("transaction-pin")?.setFilter(not(clusterFilter))
+                style.addLayer(CircleLayer(SPENDING_CLUSTER, PINS).withFilter(clusterFilter).withProperties(
+                    circleColor(primaryColor), circleRadius(17f), circleStrokeColor(haloColor), circleStrokeWidth(2f)
+                ))
+                style.addLayer(SymbolLayer(SPENDING_COUNT, PINS).withFilter(clusterFilter).withProperties(
+                    textField(toString(get("point_count"))), textFont(arrayOf("Noto Sans Regular")), textColor(clusterTextColor),
+                    textSize(12f), textAllowOverlap(true), textIgnorePlacement(true)
+                ))
+            }
             readyStyle = style
         }
         delay(30_000)
         if (loading) { failed = true; loading = false }
     }
-    LaunchedEffect(readyStyle, coordinates, interactive) {
+    LaunchedEffect(fitRequest) {
+        if (spendingOverview) overviewCameraMoved = false
+    }
+    LaunchedEffect(map, coordinates, interactive, fitRequest, overviewBottomInsetPx) {
+        if (spendingOverview && !overviewCameraMoved) {
+            mapView.post { if (!overviewCameraMoved) centerCameraOnCoordinates(animate = false) }
+        }
+    }
+    LaunchedEffect(readyStyle, coordinates, interactive, spendingPoints, primaryColor) {
         val style = readyStyle ?: return@LaunchedEffect
         if (coordinates.isEmpty()) { loading = false; failed = true; return@LaunchedEffect }
         val points = coordinates.map { Point.fromLngLat(it.longitude, it.latitude) }
-        val pins = points.mapIndexed { index, point -> Feature.fromGeometry(point).apply {
+        val pins = spendingPoints?.map { expense ->
+            Feature.fromGeometry(Point.fromLngLat(expense.longitude, expense.latitude)).apply {
+                addStringProperty("spending_id", expense.id.toString())
+                addStringProperty("color", String.format(java.util.Locale.ROOT, "#%06X", primaryColor and 0xFFFFFF))
+            }
+        } ?: points.mapIndexed { index, point -> Feature.fromGeometry(point).apply {
             addStringProperty("color", if (points.size == 1) "#007AFE" else if (index == 0) "#10B981" else "#EF4444")
         } }
         style.getSourceAs<GeoJsonSource>(PINS)?.setGeoJson(FeatureCollection.fromFeatures(pins))
         style.getSourceAs<GeoJsonSource>(ROUTE)?.setGeoJson(FeatureCollection.fromFeatures(
-            if (points.size > 1) listOf(Feature.fromGeometry(LineString.fromLngLats(points))) else emptyList()))
+            if (!spendingOverview && points.size > 1) listOf(Feature.fromGeometry(LineString.fromLngLats(points))) else emptyList()))
         mapView.post {
-            if (readyStyle === style) {
+            if (!spendingOverview && readyStyle === style) {
                 if (wasAlreadyInteractive && currentInteractive && currentOnMapClick != null) {
                     centerCameraOnCoordinates(animate = true)
                 } else {

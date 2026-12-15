@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -92,16 +93,27 @@ import kotlin.math.pow
 
 enum class CalendarDisplayMode {
     HEATMAP,
-    CALENDAR
+    CALENDAR,
+    MAP
 }
 
 @Composable
 fun ExpressiveDualViewSwitcher(
     currentMode: CalendarDisplayMode,
     onModeSelected: (CalendarDisplayMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    includeHeatmap: Boolean = true,
+    includeMap: Boolean = false
 ) {
-    val modes = remember { listOf(CalendarDisplayMode.HEATMAP, CalendarDisplayMode.CALENDAR) }
+    val modes = remember(includeHeatmap, includeMap) {
+        CalendarDisplayMode.entries.filter { mode ->
+            when (mode) {
+                CalendarDisplayMode.HEATMAP -> includeHeatmap
+                CalendarDisplayMode.CALENDAR -> true
+                CalendarDisplayMode.MAP -> includeMap
+            }
+        }
+    }
     val selectedIndex = modes.indexOf(currentMode).coerceAtLeast(0)
     var pressedIndex by remember { mutableStateOf<Int?>(null) }
     val haptic = rememberVibeHapticFeedback()
@@ -249,14 +261,22 @@ fun ExpressiveDualViewSwitcher(
                         }
 
                         Icon(
-                            imageVector = if (mode == CalendarDisplayMode.HEATMAP) Icons.Default.GridView else Icons.Default.CalendarMonth,
+                            imageVector = when (mode) {
+                                CalendarDisplayMode.HEATMAP -> Icons.Default.GridView
+                                CalendarDisplayMode.CALENDAR -> Icons.Default.CalendarMonth
+                                CalendarDisplayMode.MAP -> Icons.Default.Map
+                            },
                             contentDescription = null,
                             tint = colorMotion.contentColor,
                             modifier = Modifier.size(13.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = if (mode == CalendarDisplayMode.HEATMAP) stringResource(R.string.loc_habit) else stringResource(R.string.loc_month),
+                            text = stringResource(when (mode) {
+                                CalendarDisplayMode.HEATMAP -> R.string.loc_habit
+                                CalendarDisplayMode.CALENDAR -> R.string.loc_month
+                                CalendarDisplayMode.MAP -> R.string.spending_map_tab
+                            }),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.5.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
@@ -368,10 +388,14 @@ private fun verticalGridMeasurePolicy(columns: Int) = MeasurePolicy { measurable
 fun SpendsCalendar(
     state: FinanceUiState,
     modifier: Modifier = Modifier,
-    onPayCard: (Long) -> Unit = {}
+    onPayCard: (Long) -> Unit = {},
+    onIntent: (com.example.vibefinance.ui.FinanceIntent) -> Unit = {},
 ) {
-    val budgetInfo = state.budgetInfo
-    val now = com.example.vibefinance.ui.accounts.rememberFinancialNow()
+    val budgetInfo = state.budgetInfo?.takeIf {
+        it.startDate > 0L && it.endDate >= it.startDate && it.totalMonthlyBudget > 0.0
+    }
+    val clockTick = com.example.vibefinance.ui.accounts.rememberFinancialNow()
+    val now = remember(state.transactions, clockTick) { System.currentTimeMillis() }
     val calculator = remember(now) { com.example.vibefinance.util.CreditCardCycleCalculator() }
     val today = calculator.today
     val startLocal = budgetInfo?.startDate?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() } ?: today.withDayOfMonth(1)
@@ -379,6 +403,38 @@ fun SpendsCalendar(
     val cardAccounts = state.accounts.filter { it.type == com.example.vibefinance.data.entity.AccountType.CC }
     val context = androidx.compose.ui.platform.LocalContext.current
     val calendarView = LocalView.current
+    LaunchedEffect(context) {
+        com.example.vibefinance.data.calendar.CalendarLinkStore.initialize(context)
+    }
+    val calendarLinkSnapshot by com.example.vibefinance.data.calendar.CalendarLinkStore.snapshot.collectAsState()
+    var calendarCashflowByDate by remember {
+        mutableStateOf<Map<LocalDate, List<com.example.vibefinance.data.calendar.PendingCalendarCashflowItem>>>(emptyMap())
+    }
+    LaunchedEffect(calendarLinkSnapshot, startLocal, endLocal) {
+        if (!calendarLinkSnapshot.enabled || calendarLinkSnapshot.rules.isEmpty()) {
+            calendarCashflowByDate = emptyMap()
+            return@LaunchedEffect
+        }
+        val source = com.example.vibefinance.data.calendar.AndroidCalendarEventDataSource(context)
+        if (!source.hasReadPermission()) {
+            calendarCashflowByDate = emptyMap()
+            return@LaunchedEffect
+        }
+        val zone = ZoneId.systemDefault()
+        val windowStart = startLocal.minusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
+        val windowEnd = endLocal.plusMonths(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val instances = source.queryInstances(calendarLinkSnapshot.selectedCalendarIds, windowStart, windowEnd)
+        val matched = com.example.vibefinance.util.CalendarCashflowMatcher.buildItems(
+            rules = calendarLinkSnapshot.rules,
+            instances = instances,
+            resolutions = calendarLinkSnapshot.resolutions,
+            nowMillis = System.currentTimeMillis(),
+        )
+        calendarCashflowByDate = matched.groupBy { item ->
+            Instant.ofEpochMilli(item.beginMillis).atZone(zone).toLocalDate()
+        }
+        com.example.vibefinance.service.CalendarCashflowNotification.syncAndScheduleNext(context)
+    }
     val months = remember(startLocal, endLocal) {
         val list = mutableListOf<YearMonth>()
         var curr = YearMonth.from(startLocal)
@@ -405,9 +461,16 @@ fun SpendsCalendar(
         map
     }
 
-    var displayMode by remember(budgetInfo != null) { mutableStateOf(if (budgetInfo == null) CalendarDisplayMode.CALENDAR else CalendarDisplayMode.HEATMAP) }
-    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showDetailSheet by remember { mutableStateOf(false) }
+    val hasMap = LocalPeriodSpendingMap.current != null
+    var displayMode by androidx.compose.runtime.saveable.rememberSaveable(budgetInfo != null) { mutableStateOf(if (budgetInfo == null) CalendarDisplayMode.CALENDAR else CalendarDisplayMode.HEATMAP) }
+    val localDateSaver = remember {
+        androidx.compose.runtime.saveable.Saver<LocalDate?, String>(
+            save = { it?.toString().orEmpty() },
+            restore = { it.takeIf(String::isNotBlank)?.let(LocalDate::parse) }
+        )
+    }
+    var selectedDate by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = localDateSaver) { mutableStateOf<LocalDate?>(null) }
+    var showDetailSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val cardBg = blendColors(
@@ -448,14 +511,19 @@ fun SpendsCalendar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (displayMode == CalendarDisplayMode.HEATMAP) Icons.Default.GridView else Icons.Default.CalendarToday,
+                        imageVector = when (displayMode) {
+                            CalendarDisplayMode.HEATMAP -> Icons.Default.GridView
+                            CalendarDisplayMode.CALENDAR -> Icons.Default.CalendarToday
+                            CalendarDisplayMode.MAP -> Icons.Default.Map
+                        },
                         tint = MaterialTheme.colorScheme.primary,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (displayMode == CalendarDisplayMode.HEATMAP) stringResource(R.string.loc_financial_rhythm) else stringResource(R.string.loc_spending_calendar),
+                        text = stringResource(if (displayMode == CalendarDisplayMode.CALENDAR && !hasMap)
+                            R.string.loc_spending_calendar else R.string.loc_financial_rhythm),
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = titleFontSize),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -467,9 +535,19 @@ fun SpendsCalendar(
                 Spacer(modifier = Modifier.width(4.dp))
 
                 // Expressive Dual-View Switcher Connected Button Group
-                if (budgetInfo != null) ExpressiveDualViewSwitcher(
+                if (budgetInfo != null && !hasMap) ExpressiveDualViewSwitcher(
                     currentMode = displayMode,
                     onModeSelected = { displayMode = it }
+                )
+            }
+
+            if (hasMap) {
+                Spacer(Modifier.height(8.dp))
+                ExpressiveDualViewSwitcher(
+                    currentMode = displayMode,
+                    onModeSelected = { displayMode = it },
+                    includeHeatmap = budgetInfo != null,
+                    includeMap = true
                 )
             }
 
@@ -478,15 +556,21 @@ fun SpendsCalendar(
             @OptIn(ExperimentalMaterial3ExpressiveApi::class)
             val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
+            val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
             AnimatedContent(
                 targetState = displayMode,
                 transitionSpec = {
-                    if (targetState == CalendarDisplayMode.CALENDAR) {
-                        (slideInHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { width -> width / 3 } + fadeIn(animationSpec = effectsSpec))
-                            .togetherWith(slideOutHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { width -> -width / 3 } + fadeOut(animationSpec = effectsSpec))
+                    val spatial = com.example.vibefinance.theme.VibeMotion.defaultSpatial<androidx.compose.ui.unit.IntOffset>()
+                    if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL) {
+                        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    } else if (motion == com.example.vibefinance.ui.preferences.MotionLevel.REDUCED) {
+                        fadeIn(effectsSpec) togetherWith fadeOut(effectsSpec)
+                    } else if (targetState.ordinal > initialState.ordinal) {
+                        (slideInHorizontally(animationSpec = spatial) { width -> width / 3 } + fadeIn(animationSpec = effectsSpec))
+                            .togetherWith(slideOutHorizontally(animationSpec = spatial) { width -> -width / 3 } + fadeOut(animationSpec = effectsSpec))
                     } else {
-                        (slideInHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { width -> -width / 3 } + fadeIn(animationSpec = effectsSpec))
-                            .togetherWith(slideOutHorizontally(animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy)) { width -> width / 3 } + fadeOut(animationSpec = effectsSpec))
+                        (slideInHorizontally(animationSpec = spatial) { width -> -width / 3 } + fadeIn(animationSpec = effectsSpec))
+                            .togetherWith(slideOutHorizontally(animationSpec = spatial) { width -> width / 3 } + fadeOut(animationSpec = effectsSpec))
                     }
                 },
                 label = "dualViewModeTransition"
@@ -504,123 +588,104 @@ fun SpendsCalendar(
                             }
                         )
                     }
+                    CalendarDisplayMode.MAP -> PeriodSpendingMapPreview(
+                        transactions = state.transactions, start = startLocal, end = endLocal, now = now
+                    )
                     CalendarDisplayMode.CALENDAR -> {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            // Budget comparisons are omitted when no budget is configured.
-                            if (budgetInfo != null) Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.4f))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                LegendChip(color = Color(0xFF40AC02), label = stringResource(R.string.loc_healthy))
-                                LegendChip(color = Color(0xFFFABC20), label = stringResource(R.string.loc_moderate))
-                                LegendChip(color = Color(0xFFC70909), label = stringResource(R.string.loc_over_limit))
+                        val primaryColor = MaterialTheme.colorScheme.primary
+                        val healthyPalette = getHarmonizedPalette(Color(0xFF40AC02), primaryColor, isDark)
+                        val moderatePalette = getHarmonizedPalette(Color(0xFFFABC20), primaryColor, isDark)
+                        val overLimitPalette = getHarmonizedPalette(Color(0xFFC70909), primaryColor, isDark)
+                        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val showDualMonths = maxWidth >= 560.dp
+                            val upcomingMonth = remember(months) { months.lastOrNull()?.plusMonths(1) }
+                            val displayMonths = remember(months, showDualMonths, upcomingMonth) {
+                                if (showDualMonths && months.size % 2 == 1 && upcomingMonth != null) {
+                                    months + upcomingMonth
+                                } else {
+                                    months
+                                }
                             }
 
-                            Spacer(modifier = Modifier.height(16.dp))
-
-                            Layout(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                measurePolicy = verticalGridMeasurePolicy(7),
-                                content = {
-                                    months.forEach { month ->
-                                        // 1. Month Header
-                                        Box(
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                // Budget comparisons are omitted when no budget is configured.
+                                if (budgetInfo != null) Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 520.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.4f))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    LegendChip(color = healthyPalette.main, label = stringResource(R.string.loc_healthy))
+                                    LegendChip(color = moderatePalette.main, label = stringResource(R.string.loc_moderate))
+                                    LegendChip(color = overLimitPalette.main, label = stringResource(R.string.loc_over_limit))
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                val rows = remember(displayMonths, showDualMonths) {
+                                    if (showDualMonths) displayMonths.chunked(2) else displayMonths.map { listOf(it) }
+                                }
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    rows.forEach { rowMonths ->
+                                        Row(
                                             modifier = Modifier
-                                                .layoutId("fullWidth")
-                                                .height(CELL_SIZE),
-                                            contentAlignment = Alignment.BottomStart
+                                                .fillMaxWidth()
+                                                .then(
+                                                    if (rowMonths.size == 2) Modifier.testTag("CalendarDualMonthRow")
+                                                    else Modifier
+                                                ),
+                                            horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+                                            verticalAlignment = Alignment.Top
                                         ) {
-                                            val calendarLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-                                            val monthStr = remember(month, calendarLocale) {
-                                                month.format(DateTimeFormatter.ofPattern("MMMM yyyy", calendarLocale))
-                                            }
-                                            Text(
-                                                text = monthStr,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.padding(start = 8.dp)
-                                            )
-                                        }
-
-                                        // 2. Weekday Headers
-                                        val headers = listOf(java.time.DayOfWeek.SUNDAY) + java.time.DayOfWeek.values().take(6)
-                                        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-                                        val localizedHeaders = headers.map {
-                                            com.example.vibefinance.ui.components.datepicker.prettyWeekDay(it, locale)
-                                        }
-                                        localizedHeaders.forEach { h ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .height(CELL_SIZE)
-                                                    .fillMaxWidth(),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = h,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-                                                    textAlign = TextAlign.Center
-                                                )
-                                            }
-                                        }
-
-                                        // 3. Days Grid
-                                        val daysInMonth = month.lengthOfMonth()
-                                        val firstDayOfWeek = month.atDay(1).dayOfWeek.value // Mon = 1, ..., Sun = 7
-                                        val blanksCount = firstDayOfWeek % 7
-
-                                        // Blanks at start
-                                        repeat(blanksCount) {
-                                            Box(modifier = Modifier.size(CELL_SIZE))
-                                        }
-
-                                        // Month Days
-                                        for (dayNum in 1..daysInMonth) {
-                                            val cellDay = month.atDay(dayNum)
-                                            val spent = daySpending[cellDay] ?: 0.0
-                                            val percent = if (dailyBudget > 0.0) (spent / dailyBudget).toFloat() else 0f
-                                            val zIndexVal = if (spent > 0.0) -percent + 1000f else 0f
-                                            val isSelected = selectedDate == cellDay
-                                            val isToday = cellDay == today
-                                            val isInPeriod = !cellDay.isBefore(startLocal) && !cellDay.isAfter(endLocal)
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .height(CELL_SIZE)
-                                                    .fillMaxWidth()
-                                                    .testTag("CalendarDay_$cellDay")
-                                                    .zIndex(zIndexVal)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable {
-                                                        com.example.vibefinance.util.VibeHaptics.selection(calendarView)
-                                                        selectedDate = cellDay
-                                                        showDetailSheet = true
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                DayCell(
-                                                    day = cellDay,
-                                                    spent = spent,
-                                                    dailyBudget = dailyBudget,
-                                                    isDarkTheme = isDark,
-                                                    percent = percent,
-                                                    isSelected = isSelected,
-                                                    isToday = isToday,
-                                                    isInPeriod = isInPeriod,
-                                                    hasPaymentDue = cardAccounts.any { calculator.dueDate(it, month) == cellDay }
-                                                )
+                                            rowMonths.forEach { month ->
+                                                val isUpcomingMonth = showDualMonths && month == upcomingMonth && month !in months
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f, fill = showDualMonths)
+                                                        .widthIn(max = 380.dp)
+                                                        .then(
+                                                            if (isUpcomingMonth) Modifier.testTag("CalendarUpcomingMonth")
+                                                            else Modifier
+                                                        )
+                                                ) {
+                                                    CalendarMonthGrid(
+                                                        month = month,
+                                                        locale = locale,
+                                                        startLocal = startLocal,
+                                                        endLocal = endLocal,
+                                                        today = today,
+                                                        daySpending = daySpending,
+                                                        dailyBudget = dailyBudget,
+                                                        selectedDate = selectedDate,
+                                                        isDark = isDark,
+                                                        cardAccounts = cardAccounts,
+                                                        calculator = calculator,
+                                                        calendarCashflowByDate = calendarCashflowByDate,
+                                                        onSelectDate = { cellDay ->
+                                                            com.example.vibefinance.util.VibeHaptics.selection(calendarView)
+                                                            selectedDate = cellDay
+                                                            showDetailSheet = true
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -680,6 +745,12 @@ fun SpendsCalendar(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+
+                com.example.vibefinance.ui.calendar.CalendarDayLinkedCashflowSection(
+                    items = calendarCashflowByDate[date].orEmpty(),
+                    accounts = state.accounts,
+                    onIntent = onIntent,
+                )
 
                 cardAccounts.filter { calculator.dueDate(it, YearMonth.from(date)) == date }.sortedBy { it.name }.forEach { card ->
                     val cycle = calculator.statementCycle(card, date)
@@ -836,6 +907,115 @@ fun SpendsCalendar(
 }
 
 @Composable
+private fun CalendarMonthGrid(
+    month: YearMonth,
+    locale: Locale,
+    startLocal: LocalDate,
+    endLocal: LocalDate,
+    today: LocalDate,
+    daySpending: Map<LocalDate, Double>,
+    dailyBudget: Double,
+    selectedDate: LocalDate?,
+    isDark: Boolean,
+    cardAccounts: List<com.example.vibefinance.data.entity.AccountEntity>,
+    calculator: com.example.vibefinance.util.CreditCardCycleCalculator,
+    calendarCashflowByDate: Map<LocalDate, List<com.example.vibefinance.data.calendar.PendingCalendarCashflowItem>> = emptyMap(),
+    onSelectDate: (LocalDate) -> Unit
+) {
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        measurePolicy = verticalGridMeasurePolicy(7),
+        content = {
+            // 1. Month Header
+            Box(
+                modifier = Modifier
+                    .layoutId("fullWidth")
+                    .height(CELL_SIZE),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                val monthStr = remember(month, locale) {
+                    month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+                }
+                Text(
+                    text = monthStr,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+
+            // 2. Weekday Headers
+            val headers = remember { listOf(java.time.DayOfWeek.SUNDAY) + java.time.DayOfWeek.values().take(6) }
+            val localizedHeaders = remember(locale) {
+                headers.map { com.example.vibefinance.ui.components.datepicker.prettyWeekDay(it, locale) }
+            }
+            localizedHeaders.forEach { h ->
+                Box(
+                    modifier = Modifier
+                        .height(CELL_SIZE)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = h,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // 3. Days Grid
+            val daysInMonth = month.lengthOfMonth()
+            val firstDayOfWeek = month.atDay(1).dayOfWeek.value // Mon = 1, ..., Sun = 7
+            val blanksCount = firstDayOfWeek % 7
+
+            repeat(blanksCount) {
+                Box(modifier = Modifier.size(CELL_SIZE))
+            }
+
+            for (dayNum in 1..daysInMonth) {
+                val cellDay = month.atDay(dayNum)
+                val spent = daySpending[cellDay] ?: 0.0
+                val percent = if (dailyBudget > 0.0) (spent / dailyBudget).toFloat() else 0f
+                val zIndexVal = if (spent > 0.0) -percent + 1000f else 0f
+                val isSelected = selectedDate == cellDay
+                val isToday = cellDay == today
+                val isInPeriod = !cellDay.isBefore(startLocal) && !cellDay.isAfter(endLocal)
+
+                Box(
+                    modifier = Modifier
+                        .height(CELL_SIZE)
+                        .fillMaxWidth()
+                        .testTag("CalendarDay_$cellDay")
+                        .zIndex(zIndexVal)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectDate(cellDay) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    val linkedDayItems = calendarCashflowByDate[cellDay].orEmpty()
+                    DayCell(
+                        day = cellDay,
+                        spent = spent,
+                        dailyBudget = dailyBudget,
+                        isDarkTheme = isDark,
+                        percent = percent,
+                        isSelected = isSelected,
+                        isToday = isToday,
+                        isInPeriod = isInPeriod,
+                        hasPaymentDue = cardAccounts.any { calculator.dueDate(it, month) == cellDay },
+                        hasCalendarIncome = linkedDayItems.any { it.rule.type == com.example.vibefinance.data.calendar.CalendarCashflowType.INCOME },
+                        hasCalendarExpense = linkedDayItems.any { it.rule.type == com.example.vibefinance.data.calendar.CalendarCashflowType.EXPENSE },
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
 private fun LegendChip(
     color: Color,
     label: String
@@ -872,7 +1052,9 @@ private fun DayCell(
     isSelected: Boolean,
     isToday: Boolean,
     isInPeriod: Boolean,
-    hasPaymentDue: Boolean = false
+    hasPaymentDue: Boolean = false,
+    hasCalendarIncome: Boolean = false,
+    hasCalendarExpense: Boolean = false,
 ) {
     val hasSpending = isInPeriod && spent > 0.0
 
@@ -963,6 +1145,29 @@ private fun DayCell(
                 )
             }
             
+            if (hasCalendarIncome || hasCalendarExpense) {
+                Row(
+                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (hasCalendarIncome) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF10B981))
+                        )
+                    }
+                    if (hasCalendarExpense) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error)
+                        )
+                    }
+                }
+            }
             if (hasPaymentDue) Icon(Icons.Default.CreditCard, stringResource(R.string.calendar_due_badge),
                 modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(12.dp), tint = MaterialTheme.colorScheme.primary)
             Column(

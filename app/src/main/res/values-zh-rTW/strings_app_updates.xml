@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_about">關於</string>
+    <string name="update_installed_version">VibeFinance %1$s（%2$d）</string>
+    <string name="update_check">檢查更新</string>
+    <string name="update_checking">正在檢查更新…</string>
+    <string name="update_available">版本 %1$s 已推出</string>
+    <string name="update_current">目前已是最新版本。</string>
+    <string name="update_no_stable">GitHub 暫時沒有穩定版。</string>
+    <string name="update_invalid_release">GitHub 發佈缺少有效的 APK 版本資料。請稍後再試。</string>
+    <string name="update_unavailable">無法檢查更新。請確認網絡連線後再試。</string>
+    <string name="update_open_release">查看 GitHub 發佈</string>
+    <string name="update_open_play">到 Google Play 檢查更新</string>
+    <string name="update_unknown_source">無法確認安裝來源。請到原先下載 VibeFinance 的地方檢查更新。</string>
+    <string name="update_open_failed">無法開啟更新頁面。</string>
+    <string name="update_download_and_install">下載並安裝更新</string>
+    <string name="update_downloading">正在下載更新…</string>
+    <string name="update_downloading_progress">正在下載更新… %1$d%%</string>
+    <string name="update_verifying_apk">正在驗證 APK 簽章…</string>
+    <string name="update_install_permission_hint">請先允許 VibeFinance「安裝未知應用程式」，返回後再點選立即安裝。</string>
+    <string name="update_open_install_permission">開啟安裝權限設定</string>
+    <string name="update_install_now">立即安裝</string>
+    <string name="update_download_failed">下載或簽章驗證失敗，請重試或改用瀏覽器開啟 GitHub 發佈頁。</string>
+    <string name="update_changelog_title">更新日誌</string>
+    <string name="update_changelog_title_version">更新日誌 · v%1$s</string>
+    <string name="update_changelog_expand">展開完整更新日誌</string>
+    <string name="update_changelog_collapse">收合更新日誌</string>
+</resources>

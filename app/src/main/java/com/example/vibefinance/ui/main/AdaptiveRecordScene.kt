@@ -38,6 +38,8 @@ internal fun AdaptiveRecordScene(
      * card flight), so the pane switches without the default cross-fade underneath it.
      */
     instantDetail: Boolean = false,
+    placeholderContent: (@Composable () -> Unit)? = null,
+    onDualPaneChanged: ((Boolean) -> Unit)? = null,
     detailContent: @Composable (Long) -> Unit
 ) {
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -45,46 +47,82 @@ internal fun AdaptiveRecordScene(
         val adaptiveInfo = currentWindowAdaptiveInfo()
         val verticalSeparatingHinge = adaptiveInfo.windowPosture.hingeList.firstOrNull { it.isSeparating && it.isVertical }
         val canShowBoth = verticalSeparatingHinge != null || maxWidth >= 724.dp
-
-        val directive = calculatePaneScaffoldDirective(adaptiveInfo).copy(
-            maxHorizontalPartitions = if (canShowBoth) 2 else 1,
-            maxVerticalPartitions = 1,
-            horizontalPartitionSpacerSize = if (verticalSeparatingHinge != null) 0.dp else 16.dp,
-            defaultPanePreferredWidth = if (canShowBoth && maxWidth < 800.dp) 340.dp else 400.dp
-        )
-        val strategy = rememberListDetailSceneStrategy<NavKey>(directive = directive)
-        val stack = listOfNotNull<NavKey>(RecordList, selectedId?.let(::RecordDetail))
-
-        val isImeVisible = WindowInsets.isImeVisible
-        val backEnabled = !canShowBoth && (selectedId != null) && !hasActiveDialog && !isImeVisible
-        BackHandler(enabled = backEnabled) {
-            onClose()
+        LaunchedEffect(canShowBoth) {
+            onDualPaneChanged?.invoke(canShowBoth)
         }
 
-        val instant: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation3.scene.Scene<NavKey>>.() -> androidx.compose.animation.ContentTransform =
-            { androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None) }
-        // Side by side, each detail page plays its own staggered content entrance, so the pane
-        // itself switches without a cross-fade. A single pane keeps the default navigation motion.
-        val instantPane = instantDetail || canShowBoth
-        NavDisplay(backStack = stack, onBack = onClose, sceneStrategy = strategy,
-            transitionSpec = if (instantPane) instant else androidx.navigation3.ui.defaultTransitionSpec(),
-            popTransitionSpec = if (instantPane) instant else androidx.navigation3.ui.defaultPopTransitionSpec(),
-            entryProvider = entryProvider {
-                entry<RecordList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = {
-                    Box(Modifier.fillMaxSize().testTag("InspectionPlaceholder"), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                        Text(stringResource(R.string.adaptive_choose_record))
-                    }
-                })) { listContent() }
-                entry<RecordDetail>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
-                    Box(Modifier.fillMaxSize().testTag("InspectionDetail")) {
-                        detailContent(key.id)
-                        if (!canShowBoth) SmallFloatingActionButton(onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onClose() },
-                            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
-                                .padding(16.dp).navigationBarsPadding().testTag("InspectionBack")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.adaptive_back_to_list))
+        val preferredListWidth = if (canShowBoth && maxWidth < 800.dp) 340.dp else 400.dp
+        if (canShowBoth) {
+            // Side-by-side dual pane: keep the list pane mounted in a stable slot so switching
+            // between placeholder, add pane, and detail records never disposes or replays the
+            // list pane's animations (e.g., LinearWavyProgressIndicator or ContentEntrance).
+            Row(modifier = Modifier.fillMaxSize()) {
+                val leftPaneModifier = if (verticalSeparatingHinge != null) {
+                    Modifier.weight(1f).fillMaxHeight()
+                } else {
+                    Modifier.width(preferredListWidth).fillMaxHeight()
+                }
+                Box(modifier = leftPaneModifier) {
+                    listContent()
+                }
+                if (verticalSeparatingHinge == null) {
+                    Spacer(modifier = Modifier.width(16.dp))
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (selectedId != null) {
+                        Box(Modifier.fillMaxSize().testTag("InspectionDetail")) {
+                            detailContent(selectedId)
+                        }
+                    } else {
+                        Box(
+                            Modifier.fillMaxSize().testTag("InspectionPlaceholder"),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            if (placeholderContent != null) placeholderContent()
+                            else Text(stringResource(R.string.adaptive_choose_record))
                         }
                     }
                 }
-            })
+            }
+        } else {
+            val directive = calculatePaneScaffoldDirective(adaptiveInfo).copy(
+                maxHorizontalPartitions = 1,
+                maxVerticalPartitions = 1,
+                horizontalPartitionSpacerSize = 16.dp,
+                defaultPanePreferredWidth = preferredListWidth
+            )
+            val strategy = rememberListDetailSceneStrategy<NavKey>(directive = directive)
+            val stack = listOfNotNull<NavKey>(RecordList, selectedId?.let(::RecordDetail))
+
+            val isImeVisible = WindowInsets.isImeVisible
+            val backEnabled = (selectedId != null) && !hasActiveDialog && !isImeVisible
+            BackHandler(enabled = backEnabled) {
+                onClose()
+            }
+
+            val instant: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation3.scene.Scene<NavKey>>.() -> androidx.compose.animation.ContentTransform =
+                { androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None) }
+            NavDisplay(backStack = stack, onBack = onClose, sceneStrategy = strategy,
+                transitionSpec = if (instantDetail) instant else androidx.navigation3.ui.defaultTransitionSpec(),
+                popTransitionSpec = if (instantDetail) instant else androidx.navigation3.ui.defaultPopTransitionSpec(),
+                entryProvider = entryProvider {
+                    entry<RecordList>(metadata = ListDetailSceneStrategy.listPane(detailPlaceholder = {
+                        Box(Modifier.fillMaxSize().testTag("InspectionPlaceholder"), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            if (placeholderContent != null) placeholderContent()
+                            else Text(stringResource(R.string.adaptive_choose_record))
+                        }
+                    })) { listContent() }
+                    entry<RecordDetail>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
+                        Box(Modifier.fillMaxSize().testTag("InspectionDetail")) {
+                            detailContent(key.id)
+                            SmallFloatingActionButton(onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onClose() },
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                                    .padding(16.dp).navigationBarsPadding().testTag("InspectionBack")) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.adaptive_back_to_list))
+                            }
+                        }
+                    }
+                })
+        }
     }
 }

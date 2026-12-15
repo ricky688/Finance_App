@@ -1,5 +1,6 @@
 package com.example.vibefinance.util
 
+import com.example.vibefinance.data.BatchTransactionOperation
 import com.example.vibefinance.data.InMemoryDatabase
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,5 +80,115 @@ class SyncBalanceIntegrityTest {
             assertArrayEquals(bytes, file.readBytes())
             assertEquals(37.25, InMemoryDatabase.accounts.value.first { it.id == 1L }.balance, 0.001)
         }
+    }
+
+    @Test fun deletionPersistsAndOlderDriveCopyCannotRestoreTheTransfer() {
+        val olderDriveCopy = fixture()
+        InMemoryDatabase.applySyncedData(context, olderDriveCopy)
+        val tx = InMemoryDatabase.transactions.value.single()
+        val undo = requireNotNull(InMemoryDatabase.batchTransactions(listOf(tx), BatchTransactionOperation.Delete))
+        InMemoryDatabase.reloadAfterFullRestore(context)
+
+        val deleted = InMemoryDatabase.snapshotForBackup()
+        val outgoing = SyncMergeEngine.merge(deleted, olderDriveCopy)
+        assertFalse(outgoing.localChanged)
+        assertTrue(outgoing.remoteChanged)
+        assertEquals(0, outgoing.mergedJson.getJSONArray("transactions").length())
+
+        val incoming = SyncMergeEngine.merge(olderDriveCopy, outgoing.mergedJson)
+        assertTrue(incoming.localChanged)
+        val accounts = incoming.mergedJson.getJSONArray("accounts")
+        assertEquals(-262.75, accounts.getJSONObject(0).getDouble("balance"), 0.001)
+        assertEquals(-176.55, accounts.getJSONObject(1).getDouble("balance"), 0.001)
+        assertFalse(SyncMergeEngine.merge(incoming.mergedJson, olderDriveCopy).localChanged)
+
+        InMemoryDatabase.restoreTransactionBatch(undo)
+        val restored = SyncMergeEngine.merge(deleted, InMemoryDatabase.snapshotForBackup())
+        assertEquals(1, restored.mergedJson.getJSONArray("transactions").length())
+        assertEquals(37.25, restored.mergedJson.getJSONArray("accounts").getJSONObject(0).getDouble("balance"), 0.001)
+    }
+
+    @Test fun newerEditWinsOverOlderDeleteAndUnrelatedRecordsKeepTheirOwnIds() {
+        val base = fixture()
+        val row = base.getJSONArray("transactions").getJSONObject(0)
+        val key = TransactionSyncMetadata.revisions(listOf(row)).getValue(1L).key
+        val deletion = JSONObject(base.toString()).put("transactions", JSONArray())
+            .put(TransactionSyncMetadata.DELETIONS, JSONObject().put(key, 2000L))
+        val edit = JSONObject(base.toString())
+        val rows = edit.getJSONArray("transactions")
+        rows.getJSONObject(0).put(TransactionSyncMetadata.KEY, key)
+            .put(TransactionSyncMetadata.MODIFIED_AT, 3000L).put("description", "New description")
+
+        val concurrent = JSONObject(base.toString())
+        concurrent.getJSONArray("transactions").getJSONObject(0)
+            .put("description", "Independent record").put("amount", 50.0)
+        val local = SyncMergeEngine.merge(deletion, concurrent).mergedJson
+        val merged = SyncMergeEngine.merge(local, edit)
+        val records = TransactionSyncMetadata.rows(merged.mergedJson.getJSONArray("transactions"))
+        assertEquals(setOf("New description", "Independent record"), records.map { it.getString("description") }.toSet())
+        assertEquals(2, records.map { it.getLong("id") }.distinct().size)
+        assertTrue(merged.mergedJson.getLong("nextTransactionId") > records.maxOf { it.getLong("id") })
+    }
+
+    @Test fun legacyAndVersionedCopiesFoldIntoOneWithoutDoubleCountingBalance() {
+        val cashFixture = JSONObject("""{
+          "creditCardSourceTransfersReconciled":true,
+          "nextAccountId":10,"nextTransactionId":100,"nextSubscriptionId":10,"nextDiscountShopId":10,
+          "accounts":[{"id":1,"name":"Cash","type":"CASH","balance":1000.0}],
+          "transactions":[
+            {"id":1,"amount":500.0,"category":"家用","timestamp":1796236200000,"accountId":1,"description":"Purchase","isExcludedFromDailyBudget":true},
+            {"id":2,"amount":-280.0,"category":"薪資收入","timestamp":1795858680000,"accountId":1,"description":"Purchase","isExcludedFromDailyBudget":false}
+          ],
+          "subscriptions":[],"budgets":[],"categoryLimits":{},
+          "savedAspects":[],"discountShops":[],"notificationTemplates":[]
+        }""")
+        val versionedCopy = JSONObject(cashFixture.toString()).apply {
+            val txs = getJSONArray("transactions")
+            txs.getJSONObject(0)
+                .put(TransactionSyncMetadata.KEY, "11111111-1111-4111-8111-111111111111")
+                .put(TransactionSyncMetadata.MODIFIED_AT, 5000L)
+            txs.getJSONObject(1)
+                .put(TransactionSyncMetadata.KEY, "22222222-2222-4222-8222-222222222222")
+                .put(TransactionSyncMetadata.MODIFIED_AT, 6000L)
+        }
+
+        // Direction 1: versioned local + legacy remote
+        val merged1 = SyncMergeEngine.merge(versionedCopy, cashFixture)
+        assertEquals(2, merged1.mergedJson.getJSONArray("transactions").length())
+        assertEquals(1000.0, merged1.mergedJson.getJSONArray("accounts").getJSONObject(0).getDouble("balance"), 0.001)
+
+        // Direction 2: legacy local + versioned remote
+        val merged2 = SyncMergeEngine.merge(cashFixture, versionedCopy)
+        assertEquals(2, merged2.mergedJson.getJSONArray("transactions").length())
+        assertEquals(1000.0, merged2.mergedJson.getJSONArray("accounts").getJSONObject(0).getDouble("balance"), 0.001)
+    }
+
+    @Test fun safeDuplicateCleanupRemovesExactDuplicatesWithoutChangingBalances() {
+        val duplicated = JSONObject("""{
+          "creditCardSourceTransfersReconciled":true,
+          "nextAccountId":10,"nextTransactionId":100,"nextSubscriptionId":10,"nextDiscountShopId":10,
+          "accounts":[{"id":1,"name":"Cash","type":"CASH","balance":1500.0}],
+          "transactions":[
+            {"id":1,"amount":500.0,"category":"家用","timestamp":1796236200000,"accountId":1,"description":"Purchase","isExcludedFromDailyBudget":true,"syncKey":"11111111-1111-4111-8111-111111111111","syncModifiedAt":5000},
+            {"id":2,"amount":500.0,"category":"家用","timestamp":1796236200000,"accountId":1,"description":"Purchase","isExcludedFromDailyBudget":true,"syncKey":"33333333-3333-4333-8333-333333333333","syncModifiedAt":0},
+            {"id":3,"amount":-280.0,"category":"薪資收入","timestamp":1795858680000,"accountId":1,"description":"Purchase","isExcludedFromDailyBudget":false,"syncKey":"22222222-2222-4222-8222-222222222222","syncModifiedAt":6000},
+            {"id":4,"amount":-280.0,"category":"薪資收入","timestamp":1795858680000,"accountId":1,"description":"Purchase","isExcludedFromDailyBudget":false,"syncKey":"44444444-4444-4444-8444-444444444444","syncModifiedAt":0}
+          ],
+          "subscriptions":[],"budgets":[],"categoryLimits":{},
+          "savedAspects":[],"discountShops":[],"notificationTemplates":[]
+        }""")
+        InMemoryDatabase.applySyncedData(context, duplicated)
+        assertEquals(2, InMemoryDatabase.findExactDuplicateTransactionIds().size)
+
+        val removed = InMemoryDatabase.removeExactDuplicatesWithoutChangingBalances()
+        assertEquals(2, removed)
+        assertEquals(2, InMemoryDatabase.transactions.value.size)
+        assertEquals(1500.0, InMemoryDatabase.accounts.value.first { it.id == 1L }.balance, 0.001)
+        assertEquals(0, InMemoryDatabase.findExactDuplicateTransactionIds().size)
+
+        // Syncing against the old duplicated Drive copy must not bring duplicates back or drift balance
+        val afterSync = SyncMergeEngine.merge(InMemoryDatabase.snapshotForBackup(), duplicated)
+        assertEquals(2, afterSync.mergedJson.getJSONArray("transactions").length())
+        assertEquals(1500.0, afterSync.mergedJson.getJSONArray("accounts").getJSONObject(0).getDouble("balance"), 0.001)
     }
 }

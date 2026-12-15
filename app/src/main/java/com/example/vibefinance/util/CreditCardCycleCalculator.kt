@@ -50,19 +50,19 @@ class CreditCardCycleCalculator(
         val closingMonth = if (date(month, day) < due) month else month.minusMonths(1)
         return window(date(closingMonth.minusMonths(1), day).plusDays(1), date(closingMonth, day))
     }
+    companion object {
+        val VALID_OFFSET_RANGE: IntRange = -12..12
+    }
+
     fun transactionsInCycle(account: AccountEntity, transactions: List<TransactionEntity>, cycle: Cycle): Sequence<TransactionEntity> {
         val now = clock.millis()
-        val previous = shiftCycle(account, cycle, -1)
-        val next = shiftCycle(account, cycle, 1)
+        val sourceByOffset = mutableMapOf(0 to cycle)
         return transactions.asSequence().filter { tx ->
             if (tx.accountId != account.id || tx.toAccountId != null || tx.isBalanceAdjustment || tx.timestamp > now) {
                 return@filter false
             }
-            val source = when (tx.statementCycleOffset) {
-                -1 -> next
-                1 -> previous
-                else -> cycle
-            }
+            val offset = (tx.statementCycleOffset ?: 0).coerceIn(VALID_OFFSET_RANGE)
+            val source = sourceByOffset.getOrPut(offset) { shiftCycle(account, cycle, -offset) }
             tx.timestamp >= source.startMillis && tx.timestamp < source.endExclusiveMillis
         }
     }

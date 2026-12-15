@@ -18,6 +18,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.animateContentSize
@@ -185,7 +188,7 @@ fun shouldStackBento(
     maxWidth: Dp,
     bentoSpacing: Dp,
     fontScale: Float,
-    isUltraNarrowThreshold: Dp = 340.dp,
+    isUltraNarrowThreshold: Dp = 300.dp,
     remTextWidthAt12sp: Float = 0f,
     spentTextWidthAt12sp: Float = 0f,
     candidateAvailableWidthPx: Float = Float.MAX_VALUE,
@@ -291,33 +294,39 @@ fun calculatePeriodTotalDays(startDate: Long, endDate: Long): Int {
 }
 
 @Composable
-fun getCategoryDisplayName(category: String): String {
+fun getCategoryDisplayName(category: String): String =
+    categoryDisplayNameResource(category)?.let { stringResource(it) } ?: category
+
+internal fun categoryDisplayNameResource(category: String): Int? {
     val normalized = category.trim().replaceFirst(Regex("^[^\\p{L}\\p{N}]+"), "").lowercase(Locale.US).trim()
     return when (normalized) {
-        "food", "food & drink", "restaurant", "food & dining" -> stringResource(R.string.cat_food)
-        "transport", "transit", "commute", "bus", "taxi" -> stringResource(R.string.cat_transport)
-        "shopping", "clothing" -> stringResource(R.string.cat_shopping)
-        "groceries", "supermarket" -> stringResource(R.string.cat_groceries)
-        "electronics", "gadgets" -> stringResource(R.string.cat_electronics)
-        "entertainment", "movie", "games", "gaming" -> stringResource(R.string.cat_entertainment)
-        "utilities", "electricity", "water", "bills" -> stringResource(R.string.cat_utilities)
-        "housing", "rent" -> stringResource(R.string.cat_housing)
-        "health", "medical", "health & medical" -> stringResource(R.string.cat_health)
-        "software / ai", "software", "ai", "subscription", "recurring" -> stringResource(R.string.cat_software_ai)
-        "education", "tuition" -> stringResource(R.string.cat_education)
-        "salary", "paycheck", "wages", "income" -> stringResource(R.string.cat_salary)
-        "bonus", "reward" -> stringResource(R.string.cat_bonus)
-        "investment", "dividend", "stocks" -> stringResource(R.string.cat_investment)
-        "transfer" -> stringResource(R.string.filter_transfer)
-        "part-time", "freelance", "side hustle" -> stringResource(R.string.loc_cat_part_time)
-        "gift", "redpocket", "allowance" -> stringResource(R.string.loc_cat_gift)
-        "other income" -> stringResource(R.string.loc_cat_other_income)
-        "fitness", "gym" -> stringResource(R.string.loc_cat_fitness)
-        "travel", "holiday" -> stringResource(R.string.loc_cat_travel)
-        "others", "other" -> stringResource(R.string.cat_others)
-        else -> category
+        "food", "food & drink", "restaurant", "food & dining" -> R.string.cat_food
+        "transport", "transit", "commute", "bus", "taxi" -> R.string.cat_transport
+        "shopping", "clothing" -> R.string.cat_shopping
+        "groceries", "supermarket" -> R.string.cat_groceries
+        "electronics", "gadgets" -> R.string.cat_electronics
+        "entertainment", "movie", "games", "gaming" -> R.string.cat_entertainment
+        "utilities", "electricity", "water", "bills" -> R.string.cat_utilities
+        "housing", "rent" -> R.string.cat_housing
+        "health", "medical", "health & medical" -> R.string.cat_health
+        "software / ai", "software", "ai", "subscription", "recurring" -> R.string.cat_software_ai
+        "education", "tuition" -> R.string.cat_education
+        "salary", "paycheck", "wages", "income" -> R.string.cat_salary
+        "bonus", "reward" -> R.string.cat_bonus
+        "investment", "dividend", "stocks" -> R.string.cat_investment
+        "transfer" -> R.string.filter_transfer
+        "part-time", "freelance", "side hustle" -> R.string.loc_cat_part_time
+        "gift", "redpocket", "allowance" -> R.string.loc_cat_gift
+        "other income" -> R.string.loc_cat_other_income
+        "fitness", "gym" -> R.string.loc_cat_fitness
+        "travel", "holiday" -> R.string.loc_cat_travel
+        "others", "other" -> R.string.cat_others
+        else -> null
     }
 }
+
+internal fun categoryAnalyticsKey(category: String): Any =
+    categoryDisplayNameResource(category) ?: category.trim().lowercase(Locale.ROOT)
 
 val LEFT_COLUMN_CARD_KEYS = setOf(
     "daily-hero",
@@ -711,7 +720,8 @@ fun HomeScreen(
                                                         onOpenBudgetDialog = onOpenBudgetDialog,
                                                         onViewAllClick = onViewAllClick,
                                                         onCategoryClick = onCategoryClick,
-                                                        onPayCard = onPayCard
+                                                        onPayCard = onPayCard,
+                                                        onIntent = onIntent
                                                     )
                                                 }
                                             }
@@ -823,6 +833,7 @@ fun HomeScreen(
                                                         onViewAllClick = onViewAllClick,
                                                         onCategoryClick = onCategoryClick,
                                                         onPayCard = onPayCard,
+                                                        onIntent = onIntent,
                                                         categoryChartMinHeight = categoryChartMinHeight
                                                     )
                                                 }
@@ -852,7 +863,8 @@ fun HomeScreen(
                                                 onOpenBudgetDialog = onOpenBudgetDialog,
                                                 onViewAllClick = onViewAllClick,
                                                 onCategoryClick = onCategoryClick,
-                                                onPayCard = onPayCard
+                                                onPayCard = onPayCard,
+                                                onIntent = onIntent
                                             )
                                         }
                                     }
@@ -905,7 +917,8 @@ fun HomeScreen(
                                                 onOpenBudgetDialog = onOpenBudgetDialog,
                                                 onViewAllClick = onViewAllClick,
                                                 onCategoryClick = onCategoryClick,
-                                                onPayCard = onPayCard
+                                                onPayCard = onPayCard,
+                                                onIntent = onIntent
                                             )
                                         }
                                     }
@@ -957,6 +970,7 @@ private fun DailyCardContent(
     onViewAllClick: () -> Unit,
     onCategoryClick: (String) -> Unit,
     onPayCard: (Long) -> Unit,
+    onIntent: (FinanceIntent) -> Unit = {},
     modifier: Modifier = Modifier,
     categoryChartMinHeight: Dp = 0.dp
 ) {
@@ -1216,7 +1230,7 @@ private fun DailyCardContent(
         }
         "daily-calendar" -> {
             com.example.vibefinance.ui.common.PageContentEntrance("calendar", modifier = modifier) {
-                SpendsCalendar(state = state, onPayCard = onPayCard)
+                SpendsCalendar(state = state, onPayCard = onPayCard, onIntent = onIntent)
             }
         }
     }
@@ -1332,15 +1346,13 @@ fun CategoryDonutChart(
     val primaryColor = MaterialTheme.colorScheme.primary
     
     val categorySpending = remember(state.transactions) {
-        val map = mutableMapOf<String, Double>()
-        state.transactions.forEach { tx ->
-            if (tx.toAccountId == null && !tx.isExcludedFromDailyBudget && tx.amount > 0) {
-                map[tx.category] = (map[tx.category] ?: 0.0) + tx.amount
-            }
-        }
-        map.toList().sortedByDescending { it.second }
+        state.transactions.filter {
+            it.toAccountId == null && !it.isBalanceAdjustment && !it.isExcludedFromDailyBudget && it.amount > 0
+        }.groupBy { categoryAnalyticsKey(it.category) }.values
+            .map { entries -> entries.first().category to entries.sumOf { it.amount } }
+            .sortedByDescending { it.second }
     }
-    
+
     val totalSpending = remember(categorySpending) {
         categorySpending.sumOf { it.second }
     }
@@ -1354,26 +1366,8 @@ fun CategoryDonutChart(
     }
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
-    
-    // Animate stroke width and alpha for each category segment on focus / unfocus
-    val isAnyFocused = selectedCategory != null
-    val categoryAnimProps = categorySpending.associate { (cat, _) ->
-        val isFocused = selectedCategory == cat
-        val targetStroke = if (isFocused) 24.dp else if (isAnyFocused) 12.dp else 16.dp
-        val targetAlpha = if (isFocused || !isAnyFocused) 1.0f else 0.22f
-
-        val strokeState = animateDpAsState(
-            targetValue = targetStroke,
-            animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-            label = "stroke_$cat"
-        )
-        val alphaState = animateFloatAsState(
-            targetValue = targetAlpha,
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-            label = "alpha_$cat"
-        )
-        cat to (strokeState to alphaState)
-    }
+    val minimalMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
 
     val pressState = com.example.vibefinance.ui.common.rememberExpressiveCardPress()
     val cardShape = pressState.shape
@@ -1399,8 +1393,8 @@ fun CategoryDonutChart(
             val fontScale = LocalDensity.current.fontScale
             val stackLegendItems = shouldStackCategoryLegendItem(maxWidth, fontScale)
             val horizontalPadding = if (stackLegendItems) 16.dp else 20.dp
-            val donutSize = if (maxWidth < 300.dp) 104.dp else if (stackLegendItems) 110.dp else 118.dp
-            val contentSpacing = if (stackLegendItems) 10.dp else 12.dp
+            val donutSize = com.example.vibefinance.ui.components.computeAdaptiveDonutSize(maxWidth, stackLegendItems)
+            val contentSpacing = if (stackLegendItems) 12.dp else 16.dp
 
             Column(
                 modifier = Modifier
@@ -1465,77 +1459,34 @@ fun CategoryDonutChart(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(contentSpacing)
                 ) {
-                    // Interactive Animated Donut Chart Canvas
-                    Box(
-                        modifier = Modifier
-                            .size(donutSize)
-                            .pointerInput(categorySpending, totalSpending) {
-                                detectTapGestures { offset ->
-                                    if (totalSpending > 0) {
-                                        val cx = size.width / 2f
-                                        val cy = size.height / 2f
-                                        val dx = offset.x - cx
-                                        val dy = offset.y - cy
-                                        var angle = Math.toDegrees(kotlin.math.atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                                        var relAngle = (angle - (-90f)) % 360f
-                                        if (relAngle < 0f) relAngle += 360f
-
-                                        var currentAngle = 0f
-                                        for ((category, amount) in categorySpending) {
-                                            val sweep = ((amount / totalSpending) * 360f).toFloat()
-                                            if (relAngle >= currentAngle && relAngle < currentAngle + sweep) {
-                                                selectedCategory = category
-                                                onCategoryClick(category)
-                                                break
-                                            }
-                                            currentAngle += sweep
-                                        }
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
+                    // Interactive M3 Expressive Animated Donut Chart Ring
+                    com.example.vibefinance.ui.components.ExpressiveDonutRing(
+                        segments = categorySpending,
+                        total = totalSpending,
+                        categoryColors = categoryColors,
+                        selectedCategory = selectedCategory,
+                        donutSize = donutSize,
+                        accessibilityDescription = stringResource(R.string.category_analytics_title),
+                        onCategoryTap = { category ->
+                            selectedCategory = category
+                            onCategoryClick(category)
+                        },
+                        onCenterTap = { selectedCategory = null },
+                        modifier = Modifier.testTag("DailyCategoryDonutRing")
                     ) {
-                        Canvas(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            if (totalSpending == 0.0) {
-                                drawArc(
-                                    color = Color.Gray.copy(alpha = 0.15f),
-                                    startAngle = 0f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                            } else {
-                                var startAngle = -90f
-                                categorySpending.forEach { (category, amount) ->
-                                    val sweepAngle = ((amount / totalSpending) * 360f).toFloat()
-                                    val color = categoryColors[category] ?: Color.Gray
-
-                                    val (strokeState, alphaState) = categoryAnimProps[category]
-                                        ?: (mutableStateOf(16.dp) to mutableStateOf(1f))
-
-                                    val animatedStrokePx = strokeState.value.toPx()
-                                    val animatedAlpha = alphaState.value
-
-                                    drawArc(
-                                        color = color.copy(alpha = animatedAlpha),
-                                        startAngle = startAngle,
-                                        sweepAngle = sweepAngle,
-                                        useCenter = false,
-                                        style = Stroke(width = animatedStrokePx, cap = StrokeCap.Round)
-                                    )
-                                    startAngle += sweepAngle
-                                }
-                            }
-                        }
-
-                        // Animated Center Content transition on focus/unfocus
                         AnimatedContent(
                             targetState = selectedCategory,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.85f))
-                                    .togetherWith(fadeOut(animationSpec = tween(180)) + scaleOut(targetScale = 0.85f))
+                                if (minimalMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    (fadeIn(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                                        scaleIn(com.example.vibefinance.theme.VibeMotion.fastSpatial(), initialScale = 0.88f))
+                                        .togetherWith(
+                                            fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                                                scaleOut(com.example.vibefinance.theme.VibeMotion.fastSpatial(), targetScale = 0.88f)
+                                        )
+                                }
                             },
                             label = "centerDonutText"
                         ) { currentCategory ->
@@ -1545,34 +1496,51 @@ fun CategoryDonutChart(
                             ) {
                                 if (selectedItem != null) {
                                     val percent = if (totalSpending > 0) (selectedItem.second / totalSpending * 100).toInt() else 0
+                                    val itemColor = categoryColors[selectedItem.first] ?: MaterialTheme.colorScheme.primary
+                                    val amountText = String.format(Locale.US, "$%,.0f", selectedItem.second)
+                                    val amountFontSize = com.example.vibefinance.ui.components.computeDonutCenterAmountFontSize(amountText, donutSize)
                                     Text(
-                                        text = selectedItem.first,
+                                        text = getCategoryDisplayName(selectedItem.first),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = categoryColors[selectedItem.first] ?: MaterialTheme.colorScheme.primary,
-                                        maxLines = 1
+                                        color = itemColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = String.format(Locale.US, "$%.0f", selectedItem.second),
-                                        style = MaterialTheme.typography.titleMedium,
+                                    com.example.vibefinance.ui.components.RollingNumberText(
+                                        text = amountText,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = amountFontSize),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Text(
-                                        text = "$percent%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = itemColor.copy(alpha = 0.16f),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "$percent%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = itemColor,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
                                 } else {
+                                    val amountText = String.format(Locale.US, "$%,.0f", totalSpending)
+                                    val amountFontSize = com.example.vibefinance.ui.components.computeDonutCenterAmountFontSize(amountText, donutSize)
                                     Text(
                                         text = stringResource(R.string.total_spent),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = String.format(Locale.US, "$%.0f", totalSpending),
-                                        style = MaterialTheme.typography.titleMedium,
+                                    com.example.vibefinance.ui.components.RollingNumberText(
+                                        text = amountText,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = amountFontSize),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -1594,17 +1562,17 @@ fun CategoryDonutChart(
                             )
                         } else {
                             categorySpending.take(5).forEach { (category, amount) ->
-                                val color = categoryColors[category] ?: Color.Gray
+                                val color = categoryColors[category] ?: MaterialTheme.colorScheme.outlineVariant
                                 val isFocused = selectedCategory == category
 
                                 val rowBgColor by animateColorAsState(
                                     targetValue = if (isFocused) color.copy(alpha = 0.18f) else Color.Transparent,
-                                    animationSpec = tween(250),
+                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
                                     label = "rowBg_$category"
                                 )
                                 val dotSize by animateDpAsState(
                                     targetValue = if (isFocused) 14.dp else 10.dp,
-                                    animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
                                     label = "dotSize_$category"
                                 )
 
@@ -1613,8 +1581,8 @@ fun CategoryDonutChart(
                                     val percent = (amount / limit * 100).toInt()
                                     when {
                                         percent >= 100 -> MaterialTheme.colorScheme.error to stringResource(R.string.loc_over_limit_percent, percent)
-                                        percent >= 80 -> Color(0xFFE65100) to stringResource(R.string.loc_warning_percent, percent)
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) to stringResource(R.string.loc_percent_of_limit, percent)
+                                        percent >= 80 -> MaterialTheme.colorScheme.tertiary to stringResource(R.string.loc_warning_percent, percent)
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f) to stringResource(R.string.loc_percent_of_limit, percent)
                                     }
                                 } else {
                                     null

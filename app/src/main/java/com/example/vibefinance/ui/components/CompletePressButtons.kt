@@ -469,11 +469,16 @@ internal fun CompletePressToggleButton(
 
 private val SplitOuterCorner = CornerSize(50)
 private val SplitInnerCorner = CornerSize(4.dp)
-private val SplitPillShape = RoundedCornerShape(SplitOuterCorner)
-private val SplitLeadingRestShape = RoundedCornerShape(SplitOuterCorner, SplitInnerCorner, SplitInnerCorner, SplitOuterCorner)
-private val SplitTrailingRestShape = RoundedCornerShape(SplitInnerCorner, SplitOuterCorner, SplitOuterCorner, SplitInnerCorner)
+private val SplitPressedCorner = CornerSize(12.dp)
+internal val SplitPillShape = RoundedCornerShape(SplitOuterCorner)
+internal val SplitPressedShape = RoundedCornerShape(SplitPressedCorner)
+internal val SplitLeadingRestShape = RoundedCornerShape(SplitOuterCorner, SplitInnerCorner, SplitInnerCorner, SplitOuterCorner)
+internal val SplitTrailingRestShape = RoundedCornerShape(SplitInnerCorner, SplitOuterCorner, SplitOuterCorner, SplitInnerCorner)
 
-/** SplitButton leading half: 50% outer / 4dp inner at rest, morphing to 50% full pill on press (180ms/220ms). */
+/**
+ * SplitButton leading half: 50% outer / 4dp inner at rest, morphing to 12dp rounded-square on press
+ * (matching Material 3 Expressive button shape morphing).
+ */
 @Composable
 internal fun CompletePressSplitLeadingButton(
     onClick: () -> Unit,
@@ -485,7 +490,7 @@ internal fun CompletePressSplitLeadingButton(
 ) {
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val progress by rememberCompletePressProgress(source, enabled)
-    val shape = completePressShape(SplitLeadingRestShape, SplitPillShape, progress)
+    val shape = completePressShape(SplitLeadingRestShape, SplitPressedShape, progress)
     val shapes = SplitButtonShapes(shape = shape, pressedShape = shape, checkedShape = null)
     val bounceModifier = rememberPostPressIconBounce(
         selected = false,
@@ -519,7 +524,10 @@ internal fun CompletePressSplitLeadingButton(
     }
 }
 
-/** SplitButton trailing half: 4dp inner / 50% outer at rest, morphing to 50% full pill when pressed or checked. */
+/**
+ * SplitButton trailing half: 4dp inner / 50% outer at rest, spring-morphing to a full pill circle
+ * when checked (menu expanded) and to 12dp rounded-square while pressed.
+ */
 @Composable
 internal fun CompletePressSplitTrailingButton(
     checked: Boolean,
@@ -536,11 +544,15 @@ internal fun CompletePressSplitTrailingButton(
         com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
     val checkedProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = if (minimalMotion) androidx.compose.animation.core.snap() else tween(ReleaseShapeDurationMillis),
+        animationSpec = if (minimalMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            com.example.vibefinance.theme.VibeMotion.fastSpatial()
+        },
         label = "splitTrailingCheckedShape"
     )
     val resting = interpolateRoundedShape(SplitTrailingRestShape, SplitPillShape, checkedProgress)
-    val shape = completePressShape(resting, SplitPillShape, progress)
+    val shape = completePressShape(resting, SplitPressedShape, progress)
     val shapes = SplitButtonShapes(shape = shape, pressedShape = shape, checkedShape = shape)
     val bounceModifier = rememberPostPressIconBounce(
         selected = checked,

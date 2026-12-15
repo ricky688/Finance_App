@@ -13,4 +13,13 @@
     <string name="statement_cycle_closing">Closes %1$s</string>
     <string name="statement_cycle_saved">Statement period updated.</string>
     <string name="statement_cycle_save_failed">Could not update the statement period. Reopen the transaction and try again.</string>
+    <string name="statement_cycle_push_all_next">Push expenses to next period</string>
+    <string name="statement_cycle_push_confirm_title">Push %1$d expenses to next period?</string>
+    <string name="statement_cycle_push_confirm_body">Move %1$d expenses (%2$s) to the statement closing %3$s.\n\nRefunds and credits stay in this period. Original transaction dates, daily budget, and total card balance will not change.</string>
+    <string name="statement_cycle_push_confirm_action">Push to next period</string>
+    <string name="statement_cycle_push_done">Moved %1$d expenses to next period</string>
+    <string name="statement_cycle_push_undo">Undo</string>
+    <string name="statement_cycle_push_undone">Restored %1$d expenses to their previous period.</string>
+    <string name="statement_cycle_offset_plus">+%1$d periods</string>
+    <string name="statement_cycle_offset_minus">%1$d periods</string>
 </resources>

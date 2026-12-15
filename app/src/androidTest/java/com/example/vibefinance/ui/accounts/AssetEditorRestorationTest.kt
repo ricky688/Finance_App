@@ -43,6 +43,7 @@ class AssetEditorRestorationTest {
         val label = if (edit) CARD.name else text(R.string.ah_add_asset)
         rule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
         rule.onNodeWithText(label).performScrollTo().performClick()
+        if (edit) rule.onNodeWithTag("AssetOverviewEdit").performClick()
         waitForSheet()
         return restoration
     }
@@ -99,15 +100,17 @@ class AssetEditorRestorationTest {
     @Test fun editDraft_survivesSavedStateRestore_withoutLosingAccountIdentityOrCustomization() {
         val restoration = show(edit = true)
         replace(R.string.ah_account_card_name, "Edited 卡")
+        rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         replace(R.string.assets_identity_nickname, "New nickname")
         replace(R.string.assets_identity_last_four, "9876")
         selectNetwork()
         restoration.emulateSavedInstanceStateRestore()
         waitForSheet()
         networkField().performScrollTo().assertTextContains("UnionPay")
-        checkField(R.string.ah_account_card_name, "Edited 卡")
         checkField(R.string.assets_identity_nickname, "New nickname")
         checkField(R.string.assets_identity_last_four, "9876")
+        rule.onNodeWithTag("AssetEditorTab:DATA").performClick()
+        checkField(R.string.ah_account_card_name, "Edited 卡")
         assertTrue(saves.isEmpty())
         rule.onNodeWithTag("AssetEditorSave").performClick()
         rule.waitUntil(5_000) { saves.size == 1 }
@@ -140,7 +143,8 @@ class AssetEditorRestorationTest {
             rule.waitForIdle()
             assertEquals(bounds, sheet.fetchSemanticsNode().boundsInRoot)
         }
-        rule.onNodeWithContentDescription(text(R.string.btn_close)).performClick()
+        if (edit) rule.onNodeWithTag("AssetEditorCancel").performClick()
+        else rule.onNodeWithContentDescription(text(R.string.btn_close)).performClick()
         // A top-edge drag may pan a custom photo. Such a real draft change requires confirmation.
         rule.waitUntil(8_000) {
             rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().isEmpty() ||

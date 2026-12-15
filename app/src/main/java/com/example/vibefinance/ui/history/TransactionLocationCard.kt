@@ -69,6 +69,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -272,6 +273,7 @@ internal class SharedMapHost {
     var location by mutableStateOf<TransactionLocationInfo?>(null)
     var interactive by mutableStateOf(false)
     var cornerRadius by mutableStateOf(28.dp)
+    var bottomOverlayInsetPx by mutableIntStateOf(0)
     var onMapClick by mutableStateOf<((Double, Double) -> Unit)?>(null)
     var onPreviewClick by mutableStateOf<(() -> Unit)?>(null)
     val content: @Composable (Modifier) -> Unit = movableContentOf { modifier: Modifier ->
@@ -287,6 +289,7 @@ internal class SharedMapHost {
                 cornerRadius = cornerRadius,
                 onMapClick = onMapClick,
                 onPreviewClick = onPreviewClick,
+                overviewBottomInsetPx = bottomOverlayInsetPx,
             )
         }
     }
@@ -307,6 +310,7 @@ internal fun SharedTransactionMap(
     modifier: Modifier,
     interactive: Boolean = false,
     cornerRadius: Dp = 28.dp,
+    bottomOverlayInsetPx: Int = 0,
     onMapClick: ((Double, Double) -> Unit)? = null,
     onPreviewClick: (() -> Unit)? = null,
 ) {
@@ -323,6 +327,7 @@ internal fun SharedTransactionMap(
             cornerRadius = cornerRadius,
             onMapClick = onMapClick,
             onPreviewClick = onPreviewClick,
+            overviewBottomInsetPx = bottomOverlayInsetPx,
         )
         return
     }
@@ -331,6 +336,7 @@ internal fun SharedTransactionMap(
         host.location = location
         host.interactive = interactive
         host.cornerRadius = cornerRadius
+        host.bottomOverlayInsetPx = bottomOverlayInsetPx
         host.onMapClick = onMapClick
         host.onPreviewClick = onPreviewClick
     }
@@ -418,23 +424,29 @@ internal fun TransactionFullScreenMapOverlay(
     val mapsBtnAnim = remember(transaction.id) { Animatable(if (minimalMotion) 1f else 0f) }
     val controlCardAnim = remember(transaction.id) { Animatable(if (minimalMotion) 1f else 0f) }
     val saveRowAnim = remember(transaction.id) { Animatable(if (minimalMotion) 1f else 0f) }
+    var bottomControlInsetPx by remember { mutableIntStateOf(0) }
 
     androidx.compose.runtime.LaunchedEffect(transaction.id, minimalMotion) {
-        if (minimalMotion) return@LaunchedEffect
-        // Let the shared map expand before floating overlay buttons pop into view.
-        delay(140L)
-        launch { exitBtnAnim.animateTo(1f, VibeMotion.defaultSpatial()) }
-        delay(55L)
-        launch { mapsBtnAnim.animateTo(1f, VibeMotion.defaultSpatial()) }
-        delay(55L)
-        launch { controlCardAnim.animateTo(1f, VibeMotion.slowSpatial()) }
-        delay(60L)
-        launch { saveRowAnim.animateTo(1f, VibeMotion.defaultSpatial()) }
+        if (minimalMotion) {
+            exitBtnAnim.snapTo(1f)
+            mapsBtnAnim.snapTo(1f)
+            controlCardAnim.snapTo(1f)
+            saveRowAnim.snapTo(1f)
+            return@LaunchedEffect
+        }
+        // Brief settle for the shared map expand, then crisp M3E spatial entrance.
+        delay(45L)
+        launch { exitBtnAnim.animateTo(1f, VibeMotion.fastSpatial()) }
+        launch { mapsBtnAnim.animateTo(1f, VibeMotion.fastSpatial()) }
+        delay(35L)
+        launch { controlCardAnim.animateTo(1f, VibeMotion.defaultSpatial()) }
+        delay(35L)
+        launch { saveRowAnim.animateTo(1f, VibeMotion.fastSpatial()) }
     }
 
-    val topPopDropPx = with(LocalDensity.current) { 14.dp.toPx() }
-    val bottomCardRisePx = with(LocalDensity.current) { 40.dp.toPx() }
-    val buttonPopRisePx = with(LocalDensity.current) { 14.dp.toPx() }
+    val topPopDropPx = with(LocalDensity.current) { 10.dp.toPx() }
+    val bottomCardRisePx = with(LocalDensity.current) { 28.dp.toPx() }
+    val buttonPopRisePx = with(LocalDensity.current) { 10.dp.toPx() }
 
     Box(
         modifier = modifier
@@ -449,6 +461,7 @@ internal fun TransactionFullScreenMapOverlay(
             modifier = Modifier.fillMaxSize(),
             interactive = true,
             cornerRadius = cornerRadius,
+            bottomOverlayInsetPx = bottomControlInsetPx,
             onMapClick = { lat, lng ->
                 VibeHaptics.lightTick(view)
                 updateCoordinates(lat, lng)
@@ -482,7 +495,7 @@ internal fun TransactionFullScreenMapOverlay(
                 .graphicsLayer {
                     val p = exitBtnAnim.value
                     alpha = p.coerceIn(0f, 1f)
-                    val s = lerp(0.80f, 1f, p)
+                    val s = lerp(0.92f, 1f, p)
                     scaleX = s
                     scaleY = s
                     translationY = -topPopDropPx * (1f - p)
@@ -521,7 +534,7 @@ internal fun TransactionFullScreenMapOverlay(
                 .graphicsLayer {
                     val p = mapsBtnAnim.value
                     alpha = p.coerceIn(0f, 1f)
-                    val s = lerp(0.80f, 1f, p)
+                    val s = lerp(0.92f, 1f, p)
                     scaleX = s
                     scaleY = s
                     translationY = -topPopDropPx * (1f - p)
@@ -553,6 +566,7 @@ internal fun TransactionFullScreenMapOverlay(
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .onSizeChanged { bottomControlInsetPx = it.height }
                 .then(bottomInsets)
                 .padding(16.dp)
                 .widthIn(max = 560.dp)
@@ -560,7 +574,7 @@ internal fun TransactionFullScreenMapOverlay(
                 .graphicsLayer {
                     val p = controlCardAnim.value
                     alpha = p.coerceIn(0f, 1f)
-                    val s = lerp(0.94f, 1f, p)
+                    val s = lerp(0.95f, 1f, p)
                     scaleX = s
                     scaleY = s
                     translationY = bottomCardRisePx * (1f - p)

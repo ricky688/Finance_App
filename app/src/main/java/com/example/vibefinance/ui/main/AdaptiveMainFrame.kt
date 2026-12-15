@@ -1,17 +1,11 @@
 @file:OptIn(
-    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
-    androidx.compose.animation.ExperimentalSharedTransitionApi::class
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class
 )
 
 package com.example.vibefinance.ui.main
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -34,14 +28,19 @@ import androidx.window.core.layout.computeWindowSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlin.math.roundToInt
 import com.example.vibefinance.R
 import com.example.vibefinance.theme.VibeMotion
 import com.example.vibefinance.ui.components.VibeFinanceIcon
@@ -206,8 +205,48 @@ internal fun AdaptiveMainFrame(
                                 TabItem.HISTORY to Triple(R.string.nav_history, Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List)
                             )
                             val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
+                            var tabsContainerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                            val slotOffsets = remember { mutableStateMapOf<TabItem, Offset>() }
+                            val pillOffsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+                            var hasInitializedPill by remember { mutableStateOf(false) }
+                            val targetOffset = slotOffsets[selectedTab]
 
-                            SharedTransitionLayout(modifier = Modifier.fillMaxWidth()) {
+                            LaunchedEffect(targetOffset, minimalMotion) {
+                                val next = targetOffset ?: return@LaunchedEffect
+                                if (!hasInitializedPill || minimalMotion) {
+                                    pillOffsetAnim.snapTo(next)
+                                    hasInitializedPill = true
+                                } else {
+                                    pillOffsetAnim.animateTo(next, VibeMotion.defaultSpatial())
+                                }
+                            }
+
+                            // Draw the active indicator pill behind the WideNavigationRailItem Column
+                            // rather than inside a SharedTransitionLayout overlay so it slides
+                            // cleanly underneath icons instead of painting over them mid-transition.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { tabsContainerCoords = it }
+                            ) {
+                                if (hasInitializedPill) {
+                                    Box(
+                                        Modifier
+                                            .offset {
+                                                IntOffset(
+                                                    pillOffsetAnim.value.x.roundToInt(),
+                                                    pillOffsetAnim.value.y.roundToInt()
+                                                )
+                                            }
+                                            .size(56.dp, 32.dp)
+                                            .background(
+                                                MaterialTheme.colorScheme.secondaryContainer,
+                                                CircleShape
+                                            )
+                                            .semantics(mergeDescendants = true) {}
+                                            .testTag("RailActiveIndicatorPill")
+                                    )
+                                }
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -227,48 +266,19 @@ internal fun AdaptiveMainFrame(
                                             indicatorPadding = PaddingValues(0.dp),
                                             icon = {
                                                 Box(
-                                                    modifier = Modifier.size(56.dp, 32.dp),
+                                                    modifier = Modifier
+                                                        .size(56.dp, 32.dp)
+                                                        .onGloballyPositioned { iconCoords ->
+                                                            val parent = tabsContainerCoords
+                                                            if (parent != null && parent.isAttached && iconCoords.isAttached) {
+                                                                val pos = parent.localPositionOf(iconCoords, Offset.Zero)
+                                                                if (slotOffsets[tab] != pos) {
+                                                                    slotOffsets[tab] = pos
+                                                                }
+                                                            }
+                                                        },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    AnimatedContent(
-                                                        targetState = selectedTab == tab,
-                                                        transitionSpec = {
-                                                            fadeIn(
-                                                                if (minimalMotion) snap()
-                                                                else VibeMotion.fastEffects()
-                                                            ) togetherWith fadeOut(
-                                                                if (minimalMotion) snap()
-                                                                else VibeMotion.fastEffects()
-                                                            )
-                                                        },
-                                                        label = "RailIndicator_${tab.name}"
-                                                    ) { isSelected ->
-                                                        if (isSelected) {
-                                                            val sharedPillModifier = if (minimalMotion) {
-                                                                Modifier
-                                                            } else {
-                                                                Modifier.sharedBounds(
-                                                                    sharedContentState = rememberSharedContentState("rail-active-indicator-pill"),
-                                                                    animatedVisibilityScope = this,
-                                                                    boundsTransform = { _, _ -> VibeMotion.defaultSpatial() },
-                                                                    resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds
-                                                                )
-                                                            }
-                                                            Box(
-                                                                Modifier
-                                                                    .then(sharedPillModifier)
-                                                                    .size(56.dp, 32.dp)
-                                                                    .background(
-                                                                        MaterialTheme.colorScheme.secondaryContainer,
-                                                                        CircleShape
-                                                                    )
-                                                                    .semantics(mergeDescendants = true) {}
-                                                                    .testTag("RailActiveIndicatorPill")
-                                                            )
-                                                        } else {
-                                                            Spacer(Modifier.size(56.dp, 32.dp))
-                                                        }
-                                                    }
                                                     BottomNavigationIcon(
                                                         tab = tab,
                                                         selected = selectedTab == tab,
@@ -348,18 +358,10 @@ internal fun AdaptiveMainFrame(
                                             .size(44.dp)
                                             .testTag("RailGoogleDriveSync")
                                     ) {
-                                        if (isSyncing) {
-                                            LoadingIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Default.CloudDone,
-                                                contentDescription = stringResource(R.string.google_drive_sync_title),
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
+                                        com.example.vibefinance.ui.components.SyncStatusIndicator(
+                                            isSyncing = isSyncing,
+                                            contentDescription = stringResource(R.string.google_drive_sync_title)
+                                        )
                                     }
                                 }
 

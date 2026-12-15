@@ -13,11 +13,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Sync
@@ -40,12 +46,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vibefinance.R
+import com.example.vibefinance.data.InMemoryDatabase
 import com.example.vibefinance.ui.components.AppSwitch
 import com.example.vibefinance.util.GoogleDriveAuthState
 import com.example.vibefinance.util.GoogleDriveSyncEngine
 import com.example.vibefinance.util.GoogleDriveSyncStatus
 import com.example.vibefinance.util.VibeHaptics
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -60,6 +69,13 @@ fun GoogleDriveSyncCard(
 
     val authState by GoogleDriveSyncEngine.authState.collectAsStateWithLifecycle()
     val syncStatus by GoogleDriveSyncEngine.syncStatus.collectAsStateWithLifecycle()
+    val allTransactions by InMemoryDatabase.transactions.collectAsStateWithLifecycle()
+    val duplicateCount = remember(allTransactions) {
+        InMemoryDatabase.findExactDuplicateTransactionIds(allTransactions).size
+    }
+    var showDedupDialog by remember { mutableStateOf(false) }
+    var dedupBusy by remember { mutableStateOf(false) }
+    var dedupResultCount by remember { mutableStateOf<Int?>(null) }
 
     var autoSyncEnabled by remember {
         mutableStateOf(GoogleDriveSyncEngine.isAutoSyncEnabled(context))
@@ -378,6 +394,113 @@ fun GoogleDriveSyncCard(
                     }
                 }
             }
+
+            if (duplicateCount > 0 || dedupResultCount != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (duplicateCount > 0) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (duplicateCount > 0) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.25f)
+                        } else {
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("SyncDuplicateCleanupCard")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (duplicateCount > 0) {
+                            Text(
+                                text = stringResource(R.string.sync_dedup_banner_title, duplicateCount),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = stringResource(R.string.sync_dedup_banner_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            com.example.vibefinance.ui.components.CompletePressFilledTonalButton(
+                                onClick = {
+                                    VibeHaptics.selection(view)
+                                    showDedupDialog = true
+                                },
+                                enabled = !dedupBusy && !isSyncing,
+                                shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CleaningServices,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.sync_dedup_action_button))
+                            }
+                        } else if (dedupResultCount != null) {
+                            Text(
+                                text = stringResource(R.string.sync_dedup_done_toast, dedupResultCount!!),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    if (showDedupDialog && duplicateCount > 0) {
+        AlertDialog(
+            onDismissRequest = { if (!dedupBusy) showDedupDialog = false },
+            title = { Text(stringResource(R.string.sync_dedup_dialog_title, duplicateCount)) },
+            text = { Text(stringResource(R.string.sync_dedup_dialog_body, duplicateCount)) },
+            confirmButton = {
+                com.example.vibefinance.ui.components.CompletePressButton(
+                    onClick = {
+                        if (dedupBusy) return@CompletePressButton
+                        VibeHaptics.selection(view)
+                        dedupBusy = true
+                        coroutineScope.launch {
+                            try {
+                                val removed = withContext(Dispatchers.IO) {
+                                    InMemoryDatabase.removeExactDuplicatesWithoutChangingBalances()
+                                }
+                                dedupResultCount = removed
+                                showDedupDialog = false
+                                if (removed > 0 && authState.isAuthenticated) {
+                                    GoogleDriveSyncEngine.sync(context, silent = false)
+                                }
+                            } finally {
+                                dedupBusy = false
+                            }
+                        }
+                    },
+                    enabled = !dedupBusy,
+                    shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.sync_dedup_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                com.example.vibefinance.ui.components.CompletePressTextButton(
+                    onClick = { showDedupDialog = false },
+                    enabled = !dedupBusy,
+                    shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(R.string.btn_cancel))
+                }
+            }
+        )
     }
 }

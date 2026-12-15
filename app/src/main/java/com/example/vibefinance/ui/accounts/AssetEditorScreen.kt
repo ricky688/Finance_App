@@ -11,9 +11,21 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.example.vibefinance.ui.motion.predictiveBackPage
+import com.example.vibefinance.ui.motion.sharedTransitionBounds
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -52,6 +64,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,6 +148,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.Saver
+import com.example.vibefinance.data.investment.InvestmentHolding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -324,6 +341,18 @@ fun AssetEditorScreen(
         }
     val coroutineScope = rememberCoroutineScope()
     val editorScrollState = rememberScrollState()
+    val appearanceScrollState = rememberScrollState()
+    val settingsScrollState = rememberScrollState()
+    val hasSections = editingAccount != null
+    var section by rememberSaveable(editorState.sessionId) { mutableStateOf(AssetEditorSectionTab.DATA) }
+    var quickAdjustExpanded by rememberSaveable(editorState.sessionId) { mutableStateOf(false) }
+    var holdingsExpanded by rememberSaveable(editorState.sessionId) { mutableStateOf(false) }
+    var holdingsChanged by rememberSaveable(editorState.sessionId) { mutableStateOf(false) }
+    var focusLastFour by remember { mutableStateOf(false) }
+    val lastFourFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
+    val hideAmounts = state.hideAmounts || LocalExperience.current.hideAmounts
     var showDeleteConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -351,7 +380,7 @@ fun AssetEditorScreen(
 
     var creditLimitText by
         rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.creditLimit?.toString() ?: "5000")
+            mutableStateOf(openingAccount?.creditLimit?.toString() ?: if (hasSections) "" else "5000")
         }
     var billingDateText by
         rememberSaveable(editorState.sessionId) {
@@ -403,7 +432,7 @@ fun AssetEditorScreen(
     var newAliasInput by rememberSaveable { mutableStateOf("") }
     val defaultAccountName = stringResource(R.string.ah_new_account)
     val invalidLastFour =
-        cardLast4Text.isNotEmpty() &&
+        typeState != AccountType.INVESTMENT && cardLast4Text.isNotEmpty() &&
             (cardLast4Text.length != 4 || cardLast4Text.any { it !in '0'..'9' })
     var selectedCardProtocol by rememberSaveable {
         mutableStateOf(
@@ -445,9 +474,8 @@ fun AssetEditorScreen(
     val tempBitmapToCrop = remember(cropSourcePath) { cropSourcePath?.let(::loadCropBitmap) }
     var showCropDialog by rememberSaveable { mutableStateOf(false) }
 
-    val galleryLauncher =
-        rememberLauncherForActivityResult(contract = ActivityResultContracts.GetContent()) {
-            uri: Uri? ->
+    val launchGalleryPicker =
+        com.example.vibefinance.ui.common.rememberPreferredFilePicker("image/*") { uri: Uri? ->
             if (uri != null) {
                 try {
                     val imagesDir = File(context.filesDir, "account_images")
@@ -697,18 +725,21 @@ fun AssetEditorScreen(
                 (currentResult is AccountSaveResult.Failed &&
                     currentResult.requestId == pendingSaveRequest)
         ) {
-            if (draftSignature != baseline) showDiscard = true
+            if (draftSignature != baseline || holdingsChanged) showDiscard = true
             else {
                 editorState.close()
                 onDismissCreate?.invoke()
             }
         }
     }
+    LaunchedEffect(editorState.requestedOverviewId, saving) {
+        if (editorState.isOpen && editorState.requestedOverviewId != null && !saving) closeEditor()
+    }
     val imeVisible = WindowInsets.isImeVisible
     // M3 predictive back: the page shrinks and rounds with the gesture before closing.
     val predictiveBack = com.example.vibefinance.ui.motion.rememberPredictiveBackPage(
         enabled =
-            !imeVisible &&
+            editorState.isOpen && !imeVisible &&
                 !showCropDialog &&
                 !showAppPickerDialog &&
                 !showDeleteConfirmDialog &&
@@ -721,16 +752,52 @@ fun AssetEditorScreen(
     ) {
         closeEditor()
     }
+    var draftInvestmentHoldings by
+        rememberSaveable(
+            editorState.sessionId,
+            stateSaver = Saver<List<InvestmentHolding>, ArrayList<InvestmentHolding>>(
+                save = { ArrayList(it) },
+                restore = { it.toList() },
+            ),
+        ) {
+            mutableStateOf(
+                editingAccount?.id?.let {
+                    com.example.vibefinance.data.investment.InvestmentHoldingsStore.holdingsForAccount(it)
+                } ?: emptyList()
+            )
+        }
+    LaunchedEffect(context, editingAccount?.id) {
+        com.example.vibefinance.data.investment.InvestmentHoldingsStore.initialize(context)
+        val id = editingAccount?.id
+        if (id != null && !holdingsChanged && draftInvestmentHoldings.isEmpty()) {
+            draftInvestmentHoldings =
+                com.example.vibefinance.data.investment.InvestmentHoldingsStore.holdingsForAccount(id)
+        }
+    }
+
     LaunchedEffect(currentResult) {
         if (currentResult is AccountSaveResult.Saved && !completed) {
             completed = true
+            if (currentResult.account.type == AccountType.INVESTMENT) {
+                com.example.vibefinance.data.investment.InvestmentHoldingsStore.replaceHoldingsForAccount(
+                    currentResult.account.id,
+                    draftInvestmentHoldings
+                )
+            } else {
+                com.example.vibefinance.data.investment.InvestmentHoldingsStore.removeHoldingsForAccount(
+                    currentResult.account.id
+                )
+            }
             editorState.close()
             onAccountCreated?.invoke(currentResult.account)
         }
     }
     if (showDiscard)
         AlertDialog(
-            onDismissRequest = { showDiscard = false },
+            onDismissRequest = {
+                showDiscard = false
+                editorState.cancelOverviewRequest()
+            },
             title = { Text(stringResource(R.string.asset_editor_discard_title)) },
             text = { Text(stringResource(R.string.asset_editor_discard_message)) },
             confirmButton = {
@@ -747,7 +814,10 @@ fun AssetEditorScreen(
             },
             dismissButton = {
                 CompletePressTextButton(
-                    onClick = { showDiscard = false },
+                    onClick = {
+                        showDiscard = false
+                        editorState.cancelOverviewRequest()
+                    },
                     modifier = Modifier.testTag("AssetEditorKeepEditing"),
                 ) {
                     Text(stringResource(R.string.asset_editor_keep_editing))
@@ -757,7 +827,11 @@ fun AssetEditorScreen(
     val submit: () -> Unit = {
         // Read the mutable request ID at invocation time: two events in one frame must not
         // submit twice before the disabled button has had a chance to recompose.
-        if (
+        if (invalidLastFour && hasSections) {
+            focusManager.clearFocus()
+            section = AssetEditorSectionTab.SETTINGS
+            focusLastFour = true
+        } else if (
             !invalidLastFour &&
                 (pendingSaveRequest == null ||
                     (currentResult is AccountSaveResult.Failed &&
@@ -765,7 +839,7 @@ fun AssetEditorScreen(
         ) {
             val name = nameText.trim().ifEmpty { defaultAccountName }
             val balance = balanceText.toDoubleOrNull() ?: 0.0
-            val limit = creditLimitText.toDoubleOrNull() ?: 0.0
+            val limit = creditLimitText.toDoubleOrNull() ?: if (hasSections) null else 0.0
             val billing = billingDateText.toIntOrNull()?.takeIf { it in 1..31 }
             val payment = paymentDateText.toIntOrNull()?.takeIf { it in 1..31 }
             val deadline = paymentDeadlineText.toIntOrNull()?.takeIf { it in 1..31 }
@@ -816,6 +890,16 @@ fun AssetEditorScreen(
             onIntent(FinanceIntent.SaveAccount(acc, originalBalance, pendingSaveRequest))
         }
     }
+    val saveButton: @Composable () -> Unit = {
+        CompletePressButton(
+            onClick = submit,
+            enabled = !saving && (hasSections || !invalidLastFour),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("AssetEditorSave"),
+            shapes = AppButtonDefaults.largeShapes(),
+        ) {
+            Text(stringResource(if (saving) R.string.asset_editor_saving else R.string.btn_save))
+        }
+    }
     // Adding in the pane: staggered entrance on open and staggered exit on close. Elsewhere this
     // wrapper is inert (no stagger state is provided to the sections).
     com.example.vibefinance.ui.motion.StaggeredPane(
@@ -836,47 +920,90 @@ fun AssetEditorScreen(
         containerColor = animatedContainerColor,
         contentWindowInsets = if (inPane) WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            TopAppBar(
-                windowInsets = if (inPane) WindowInsets(0) else androidx.compose.material3.TopAppBarDefaults.windowInsets,
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = if (inPane) Color.Transparent else MaterialTheme.colorScheme.surface
-                ),
-                modifier = Modifier.paneEntrance(0).graphicsLayer {
-                    alpha = topBarAlpha
-                    translationY = topBarOffsetY.toPx()
-                },
-                title = {
-                    Text(
-                        if (editingAccount == null) stringResource(R.string.ah_add_asset_card)
-                        else stringResource(R.string.ah_modify_account, editingAccount.name),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Column {
+                TopAppBar(
+                    windowInsets = if (inPane) WindowInsets(0) else androidx.compose.material3.TopAppBarDefaults.windowInsets,
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (inPane) Color.Transparent else MaterialTheme.colorScheme.surface
+                    ),
+                    modifier = Modifier.paneEntrance(0).graphicsLayer {
+                        alpha = topBarAlpha
+                        translationY = topBarOffsetY.toPx()
+                    },
+                    title = {
+                        val title = if (editingAccount == null) stringResource(R.string.ah_add_asset_card)
+                            else stringResource(R.string.ah_modify_account, editingAccount.name)
+                        if (editingAccount == null) {
+                            Text(title)
+                        } else {
+                            Row(
+                                modifier = if (minimalMotion || inPane) Modifier
+                                    else Modifier.sharedTransitionBounds("asset-identity:${editingAccount.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    if (typeState == AccountType.CC || typeState == AccountType.DEBIT) Icons.Default.CreditCard
+                                    else Icons.Default.AccountBalance,
+                                    contentDescription = null,
+                                )
+                                Column {
+                                    Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (cardLast4Text.length == 4 && typeState != AccountType.CASH) {
+                                        Text("•••• $cardLast4Text", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        if (!hasSections) IconButton(onClick = closeEditor, enabled = !saving) {
+                            Icon(Icons.Default.Close, stringResource(R.string.btn_close))
+                        }
+                    },
+                    actions = { if (!hasSections) saveButton() },
+                )
+                if (hasSections) {
+                    ExpressiveConnectedButtonGroup(
+                        items = AssetEditorSectionTab.entries,
+                        selectedIndex = section.ordinal,
+                        onItemSelected = { index ->
+                            if (!saving && section.ordinal != index) {
+                                focusManager.clearFocus()
+                                section = AssetEditorSectionTab.entries[index]
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp).paneEntrance(1),
+                        itemModifierProvider = { index -> Modifier.testTag("AssetEditorTab:${AssetEditorSectionTab.entries[index].name}") },
+                        labelProvider = { stringResource(it.label) },
                     )
-                },
-                navigationIcon = {
-                    IconButton(onClick = closeEditor, enabled = !saving) {
-                        Icon(Icons.Default.Close, stringResource(R.string.btn_close))
-                    }
-                },
-                actions = {
-                    CompletePressFilledTonalButton(
-                        onClick = submit,
-                        enabled = !saving && !invalidLastFour,
-                        modifier =
-                            Modifier.heightIn(min = 48.dp)
-                                .padding(end = 8.dp)
-                                .testTag("AssetEditorSave"),
-                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.largeShapes(),
-                    ) {
+                    if (currentResult is AccountSaveResult.Failed) {
                         Text(
-                            stringResource(
-                                if (saving) R.string.asset_editor_saving else R.string.btn_save
-                            ),
-                            maxLines = 1,
+                            currentResult.message,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp).testTag("AssetEditorSaveError"),
                         )
                     }
-                },
-            )
+                }
+            }
+        },
+        bottomBar = {
+            if (hasSections) {
+                val insets = if (inPane) WindowInsets.ime else WindowInsets.navigationBars.union(WindowInsets.ime)
+                Surface(color = if (inPane) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface) {
+                    Row(
+                        Modifier.fillMaxWidth().windowInsetsPadding(insets).padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CompletePressTextButton(
+                            onClick = closeEditor, enabled = !saving,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("AssetEditorCancel"),
+                        ) { Text(stringResource(android.R.string.cancel)) }
+                        saveButton()
+                    }
+                }
+            }
         },
     ) { padding ->
         // Shared element first: the form's staggered entrance waits until the card has landed.
@@ -918,7 +1045,8 @@ fun AssetEditorScreen(
                                 CreditCardCycleBadges(
                                     AccountEntity(id = editingAccountId ?: 0L, name = "", type = typeState, balance = 0.0, icon = "",
                                         creditLimit = creditLimitText.toDoubleOrNull(), billingDate = billingDateText.toIntOrNull(),
-                                        paymentDate = paymentDateText.toIntOrNull(), paymentDeadline = paymentDeadlineText.toIntOrNull()), state.transactions)
+                                        paymentDate = paymentDateText.toIntOrNull(), paymentDeadline = paymentDeadlineText.toIntOrNull()),
+                                    state.transactions, showAmounts = !hideAmounts)
                             }
                         }
                     }
@@ -1157,7 +1285,7 @@ fun AssetEditorScreen(
                                         balanceText.toDoubleOrNull() ?: 0.0,
                                     )
                                 RollingNumberText(
-                                    text = formattedBalance,
+                                    text = if (hideAmounts) "••••" else formattedBalance,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = currentTextColor,
@@ -1169,6 +1297,299 @@ fun AssetEditorScreen(
             }
         }
 
+            val nameField: @Composable () -> Unit = {
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    label = { Text(stringResource(R.string.ah_account_card_name)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector =
+                                when (typeState) {
+                                    AccountType.BANK -> Icons.Default.AccountBalance
+                                    AccountType.CASH -> Icons.Default.Savings
+                                    AccountType.DEBIT -> Icons.Default.CreditCard
+                                    AccountType.CC -> Icons.Default.CreditCard
+                                    AccountType.INVESTMENT -> Icons.AutoMirrored.Filled.TrendingUp
+                                },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    },
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().assetEditorBringIntoView(),
+                )
+            }
+            val balanceField: @Composable () -> Unit = {
+                OutlinedTextField(
+                    visualTransformation =
+                        if (hideAmounts)
+                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                        else androidx.compose.ui.text.input.VisualTransformation.None,
+                    value = balanceText,
+                    onValueChange = { balanceText = it },
+                    supportingText = if (typeState == AccountType.CC) {
+                        { Text(stringResource(R.string.ah_credit_balance_help)) }
+                    } else null,
+                    label = {
+                        Text(
+                            if (typeState == AccountType.CC)
+                                stringResource(R.string.ah_current_debt_amount)
+                            else stringResource(R.string.ah_current_balance_amount)
+                        )
+                    },
+                    prefix = { Text("$ ", fontWeight = FontWeight.Bold) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().assetEditorBringIntoView(),
+                )
+            }
+            val quickAdjust: @Composable () -> Unit = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.ah_quick_adjust),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val quickAdjustScrollState = rememberScrollState()
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .horizontalFadingEdge(quickAdjustScrollState, 16.dp)
+                                .horizontalScroll(quickAdjustScrollState),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(50.0, 100.0, 500.0, 1000.0).forEach { delta ->
+                            SuggestionChip(
+                                onClick = {
+                                    haptic.performHapticFeedback(
+                                        HapticFeedbackType.TextHandleMove
+                                    )
+                                    val curr = balanceText.toDoubleOrNull() ?: 0.0
+                                    balanceText =
+                                        String.format(Locale.US, "%.2f", curr + delta)
+                                },
+                                label = {
+                                    Text(
+                                        "+$${delta.toInt()}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors =
+                                    SuggestionChipDefaults.suggestionChipColors(
+                                        containerColor =
+                                            MaterialTheme.colorScheme.primaryContainer.copy(
+                                                alpha = 0.65f
+                                            ),
+                                        labelColor =
+                                            MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                        }
+                        listOf(50.0, 100.0).forEach { delta ->
+                            SuggestionChip(
+                                onClick = {
+                                    haptic.performHapticFeedback(
+                                        HapticFeedbackType.TextHandleMove
+                                    )
+                                    val curr = balanceText.toDoubleOrNull() ?: 0.0
+                                    balanceText =
+                                        String.format(
+                                            Locale.US,
+                                            "%.2f",
+                                            (curr - delta).coerceAtLeast(0.0),
+                                        )
+                                },
+                                label = {
+                                    Text(
+                                        "-$${delta.toInt()}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                colors =
+                                    SuggestionChipDefaults.suggestionChipColors(
+                                        containerColor =
+                                            MaterialTheme.colorScheme.errorContainer.copy(
+                                                alpha = 0.5f
+                                            ),
+                                        labelColor =
+                                            MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        visualTransformation =
+                            if (hideAmounts)
+                                androidx.compose.ui.text.input
+                                    .PasswordVisualTransformation()
+                            else androidx.compose.ui.text.input.VisualTransformation.None,
+                        value = quickAdjustAmountText,
+                        onValueChange = { quickAdjustAmountText = it },
+                        label = { Text(stringResource(R.string.ah_custom_adjust)) },
+                        placeholder = { Text(stringResource(R.string.ah_adjust_example)) },
+                        keyboardOptions =
+                            KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors =
+                            OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).assetEditorBringIntoView(),
+                    )
+                    CompletePressFilledTonalButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val currentVal = balanceText.toDoubleOrNull() ?: 0.0
+                            val delta = quickAdjustAmountText.toDoubleOrNull() ?: 0.0
+                            balanceText =
+                                String.format(Locale.US, "%.2f", currentVal + delta)
+                        },
+                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.largeShapes(),
+                        modifier = Modifier.height(56.dp),
+                    ) {
+                        Text(
+                            "+",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    CompletePressFilledTonalButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val currentVal = balanceText.toDoubleOrNull() ?: 0.0
+                            val delta = quickAdjustAmountText.toDoubleOrNull() ?: 0.0
+                            balanceText =
+                                String.format(
+                                    Locale.US,
+                                    "%.2f",
+                                    (currentVal - delta).coerceAtLeast(0.0),
+                                )
+                        },
+                        colors =
+                            ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            ),
+                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.largeShapes(),
+                        modifier = Modifier.height(56.dp),
+                    ) {
+                        Text(
+                            "-",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            val accentOptions: @Composable () -> Unit = {
+                Text(
+                    text =
+                        stringResource(
+                            com.example.vibefinance.R.string.assets_identity_accent
+                        ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf(
+                            null to
+                                com.example.vibefinance.R.string
+                                    .assets_identity_accent_default,
+                            "primary" to
+                                com.example.vibefinance.R.string
+                                    .assets_identity_accent_primary,
+                            "secondary" to
+                                com.example.vibefinance.R.string
+                                    .assets_identity_accent_secondary,
+                            "tertiary" to
+                                com.example.vibefinance.R.string
+                                    .assets_identity_accent_tertiary,
+                        )
+                        .forEach { (key, labelRes) ->
+                            val accent = accountAccent(typeState, key)
+                            FilterChip(
+                                selected = selectedAccentColorKey == key,
+                                onClick = {
+                                    haptic.performHapticFeedback(
+                                        HapticFeedbackType.TextHandleMove
+                                    )
+                                    selectedAccentColorKey = key
+                                },
+                                label = {
+                                    Text(
+                                        stringResource(labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Box(
+                                        Modifier.size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.background)
+                                            .border(
+                                                1.dp,
+                                                accent.foreground.copy(alpha = 0.45f),
+                                                CircleShape,
+                                            )
+                                    )
+                                },
+                            )
+                        }
+                }
+            }
+            val investmentFields: @Composable () -> Unit = {
+                Text(
+                    stringResource(R.string.assets_investment_notice),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                AssetEditorInvestmentHoldingsSection(
+                    accountId = editingAccount?.id ?: 0L,
+                    holdings = draftInvestmentHoldings,
+                    onHoldingsChange = {
+                        holdingsChanged = holdingsChanged || it != draftInvestmentHoldings
+                        draftInvestmentHoldings = it
+                    },
+                    onApplyValuationToBalance = { totalHkd ->
+                        balanceText = String.format(Locale.US, "%.2f", totalHkd)
+                    }
+                )
+            }
             val basicContent: @Composable () -> Unit = {
                 AssetEditorSection {
 
@@ -1209,33 +1630,7 @@ fun AssetEditorScreen(
                             )
                         }
 
-                        OutlinedTextField(
-                            value = nameText,
-                            onValueChange = { nameText = it },
-                            label = { Text(stringResource(R.string.ah_account_card_name)) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector =
-                                        when (typeState) {
-                                            AccountType.BANK -> Icons.Default.AccountBalance
-                                            AccountType.CASH -> Icons.Default.Savings
-                                            AccountType.DEBIT -> Icons.Default.CreditCard
-                                            AccountType.CC -> Icons.Default.CreditCard
-                                            AccountType.INVESTMENT -> Icons.AutoMirrored.Filled.TrendingUp
-                                        },
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                            colors =
-                                OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().assetEditorBringIntoView(),
-                        )
+                        if (!hasSections) nameField()
 
                         OutlinedTextField(
                             value = nicknameText,
@@ -1390,116 +1785,59 @@ fun AssetEditorScreen(
                                     modifier = Modifier.widthIn(min = 100.dp),
                                 )
                             }
-                            if (typeState == AccountType.INVESTMENT) {
-                                Text(
-                                    stringResource(R.string.assets_investment_notice),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            if (!hasSections && typeState == AccountType.INVESTMENT) investmentFields()
                         }
 
-                        OutlinedTextField(
-                            value = cardLast4Text,
-                            onValueChange = {
-                                if (it.length <= 4 && it.all { char -> char in '0'..'9' })
-                                    cardLast4Text = it
-                            },
-                            label = {
-                                Text(
-                                    stringResource(
-                                        com.example.vibefinance.R.string.assets_identity_last_four
-                                    )
-                                )
-                            },
-                            placeholder = { Text(stringResource(R.string.ah_last_four_example)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            isError = invalidLastFour,
-                            supportingText =
-                                if (invalidLastFour) {
-                                    {
-                                        Text(
-                                            stringResource(
-                                                com.example.vibefinance.R.string
-                                                    .assets_identity_last_four_error
-                                            )
-                                        )
-                                    }
-                                } else null,
-                            colors =
-                                OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().assetEditorBringIntoView(),
-                        )
-
-                        Text(
-                            text =
-                                stringResource(
-                                    com.example.vibefinance.R.string.assets_identity_accent
-                                ),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            listOf(
-                                    null to
-                                        com.example.vibefinance.R.string
-                                            .assets_identity_accent_default,
-                                    "primary" to
-                                        com.example.vibefinance.R.string
-                                            .assets_identity_accent_primary,
-                                    "secondary" to
-                                        com.example.vibefinance.R.string
-                                            .assets_identity_accent_secondary,
-                                    "tertiary" to
-                                        com.example.vibefinance.R.string
-                                            .assets_identity_accent_tertiary,
-                                )
-                                .forEach { (key, labelRes) ->
-                                    val accent = accountAccent(typeState, key)
-                                    FilterChip(
-                                        selected = selectedAccentColorKey == key,
-                                        onClick = {
-                                            haptic.performHapticFeedback(
-                                                HapticFeedbackType.TextHandleMove
-                                            )
-                                            selectedAccentColorKey = key
-                                        },
-                                        label = {
-                                            Text(
-                                                stringResource(labelRes),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Box(
-                                                Modifier.size(16.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent.background)
-                                                    .border(
-                                                        1.dp,
-                                                        accent.foreground.copy(alpha = 0.45f),
-                                                        CircleShape,
-                                                    )
-                                            )
-                                        },
-                                    )
+                        if (typeState != AccountType.INVESTMENT) {
+                            LaunchedEffect(focusLastFour) {
+                                if (focusLastFour) {
+                                    lastFourFocus.requestFocus()
+                                    focusLastFour = false
                                 }
+                            }
+                            OutlinedTextField(
+                                value = cardLast4Text,
+                                onValueChange = {
+                                    if (it.length <= 4 && it.all { char -> char in '0'..'9' })
+                                        cardLast4Text = it
+                                },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            com.example.vibefinance.R.string.assets_identity_last_four
+                                        )
+                                    )
+                                },
+                                placeholder = { Text(stringResource(R.string.ah_last_four_example)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = invalidLastFour,
+                                supportingText =
+                                    if (invalidLastFour) {
+                                        {
+                                            Text(
+                                                stringResource(
+                                                    com.example.vibefinance.R.string
+                                                        .assets_identity_last_four_error
+                                                )
+                                            )
+                                        }
+                                    } else null,
+                                colors =
+                                    OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().focusRequester(lastFourFocus).assetEditorBringIntoView(),
+                            )
                         }
+
+                        if (!hasSections) accentOptions()
                     }
 
-                    // Bento 2: Balance & Quick Adjust
-
-                    Column(
+                    // The add flow still groups balance with its initial account details.
+                    if (!hasSections) Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -1536,195 +1874,9 @@ fun AssetEditorScreen(
                                 letterSpacing = 1.2.sp,
                             )
                         }
-                        OutlinedTextField(
-                            visualTransformation =
-                                if (
-                                    com.example.vibefinance.ui.preferences.LocalExperience.current
-                                        .hideAmounts
-                                )
-                                    androidx.compose.ui.text.input.PasswordVisualTransformation()
-                                else androidx.compose.ui.text.input.VisualTransformation.None,
-                            value = balanceText,
-                            onValueChange = { balanceText = it },
-                            supportingText = if (typeState == AccountType.CC) {
-                                { Text(stringResource(R.string.ah_credit_balance_help)) }
-                            } else null,
-                            label = {
-                                Text(
-                                    if (typeState == AccountType.CC)
-                                        stringResource(R.string.ah_current_debt_amount)
-                                    else stringResource(R.string.ah_current_balance_amount)
-                                )
-                            },
-                            prefix = { Text("$ ", fontWeight = FontWeight.Bold) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            colors =
-                                OutlinedTextFieldDefaults.colors(
-                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().assetEditorBringIntoView(),
-                        )
+                        balanceField()
 
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.ah_quick_adjust),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            val quickAdjustScrollState = rememberScrollState()
-                            Row(
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .horizontalFadingEdge(quickAdjustScrollState, 16.dp)
-                                        .horizontalScroll(quickAdjustScrollState),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                listOf(50.0, 100.0, 500.0, 1000.0).forEach { delta ->
-                                    SuggestionChip(
-                                        onClick = {
-                                            haptic.performHapticFeedback(
-                                                HapticFeedbackType.TextHandleMove
-                                            )
-                                            val curr = balanceText.toDoubleOrNull() ?: 0.0
-                                            balanceText =
-                                                String.format(Locale.US, "%.2f", curr + delta)
-                                        },
-                                        label = {
-                                            Text(
-                                                "+$${delta.toInt()}",
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors =
-                                            SuggestionChipDefaults.suggestionChipColors(
-                                                containerColor =
-                                                    MaterialTheme.colorScheme.primaryContainer.copy(
-                                                        alpha = 0.65f
-                                                    ),
-                                                labelColor =
-                                                    MaterialTheme.colorScheme.onPrimaryContainer,
-                                            ),
-                                        shape = RoundedCornerShape(12.dp),
-                                    )
-                                }
-                                listOf(50.0, 100.0).forEach { delta ->
-                                    SuggestionChip(
-                                        onClick = {
-                                            haptic.performHapticFeedback(
-                                                HapticFeedbackType.TextHandleMove
-                                            )
-                                            val curr = balanceText.toDoubleOrNull() ?: 0.0
-                                            balanceText =
-                                                String.format(
-                                                    Locale.US,
-                                                    "%.2f",
-                                                    (curr - delta).coerceAtLeast(0.0),
-                                                )
-                                        },
-                                        label = {
-                                            Text(
-                                                "-$${delta.toInt()}",
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        colors =
-                                            SuggestionChipDefaults.suggestionChipColors(
-                                                containerColor =
-                                                    MaterialTheme.colorScheme.errorContainer.copy(
-                                                        alpha = 0.5f
-                                                    ),
-                                                labelColor =
-                                                    MaterialTheme.colorScheme.onErrorContainer,
-                                            ),
-                                        shape = RoundedCornerShape(12.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                visualTransformation =
-                                    if (
-                                        com.example.vibefinance.ui.preferences.LocalExperience
-                                            .current
-                                            .hideAmounts
-                                    )
-                                        androidx.compose.ui.text.input
-                                            .PasswordVisualTransformation()
-                                    else androidx.compose.ui.text.input.VisualTransformation.None,
-                                value = quickAdjustAmountText,
-                                onValueChange = { quickAdjustAmountText = it },
-                                label = { Text(stringResource(R.string.ah_custom_adjust)) },
-                                placeholder = { Text(stringResource(R.string.ah_adjust_example)) },
-                                keyboardOptions =
-                                    KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                colors =
-                                    OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f).assetEditorBringIntoView(),
-                            )
-                            CompletePressFilledTonalButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val currentVal = balanceText.toDoubleOrNull() ?: 0.0
-                                    val delta = quickAdjustAmountText.toDoubleOrNull() ?: 0.0
-                                    balanceText =
-                                        String.format(Locale.US, "%.2f", currentVal + delta)
-                                },
-                                shapes = com.example.vibefinance.ui.components.AppButtonDefaults.largeShapes(),
-                                modifier = Modifier.height(56.dp),
-                            ) {
-                                Text(
-                                    "+",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            CompletePressFilledTonalButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val currentVal = balanceText.toDoubleOrNull() ?: 0.0
-                                    val delta = quickAdjustAmountText.toDoubleOrNull() ?: 0.0
-                                    balanceText =
-                                        String.format(
-                                            Locale.US,
-                                            "%.2f",
-                                            (currentVal - delta).coerceAtLeast(0.0),
-                                        )
-                                },
-                                colors =
-                                    ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                    ),
-                                shapes = com.example.vibefinance.ui.components.AppButtonDefaults.largeShapes(),
-                                modifier = Modifier.height(56.dp),
-                            ) {
-                                Text(
-                                    "-",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
+                        quickAdjust()
                     }
 
                     // Bento 3: CC Limits (if CC)
@@ -1766,11 +1918,7 @@ fun AssetEditorScreen(
                             }
                             OutlinedTextField(
                                 visualTransformation =
-                                    if (
-                                        com.example.vibefinance.ui.preferences.LocalExperience
-                                            .current
-                                            .hideAmounts
-                                    )
+                                    if (hideAmounts)
                                         androidx.compose.ui.text.input
                                             .PasswordVisualTransformation()
                                     else androidx.compose.ui.text.input.VisualTransformation.None,
@@ -1816,7 +1964,7 @@ fun AssetEditorScreen(
                                     label = "utilColorSpring",
                                 )
 
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!hideAmounts) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1847,6 +1995,36 @@ fun AssetEditorScreen(
                                     },
                                 )
                             }
+                        }
+                    }
+                }
+            }
+            val billingDayPair: @Composable () -> Unit = {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val sideBySide = maxWidth >= 280.dp && LocalDensity.current.fontScale <= 1.3f
+                    val statement: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit = { modifier, shape ->
+                        AssetEditorDayPicker(
+                            R.string.acc_statement_date, billingDateText, billingDayDropdownExpanded,
+                            { billingDayDropdownExpanded = it }, { billingDateText = it },
+                            modifier, shape,
+                        )
+                    }
+                    val payment: @Composable (Modifier, androidx.compose.ui.graphics.Shape) -> Unit = { modifier, shape ->
+                        AssetEditorDayPicker(
+                            R.string.ah_payment_due, paymentDateText, paymentDayDropdownExpanded,
+                            { paymentDayDropdownExpanded = it }, { paymentDateText = it },
+                            modifier, shape,
+                        )
+                    }
+                    if (sideBySide) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            statement(Modifier.weight(1f), RoundedCornerShape(20.dp, 6.dp, 6.dp, 20.dp))
+                            payment(Modifier.weight(1f), RoundedCornerShape(6.dp, 20.dp, 20.dp, 6.dp))
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            statement(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp))
+                            payment(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp))
                         }
                     }
                 }
@@ -2067,194 +2245,87 @@ fun AssetEditorScreen(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ExposedDropdownMenuBox(
-                                    expanded = billingDayDropdownExpanded,
-                                    onExpandedChange = {
-                                        billingDayDropdownExpanded = !billingDayDropdownExpanded
-                                    },
-                                    modifier = Modifier.weight(1f).assetEditorBringIntoView(),
-                                ) {
-                                    OutlinedTextField(
-                                        value = billingDateText,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = {
-                                            Text(
-                                                stringResource(
-                                                    com.example.vibefinance.R.string
-                                                        .acc_statement_date
-                                                )
-                                            )
-                                        },
-                                        placeholder = {
-                                            Text(
-                                                stringResource(
-                                                    com.example.vibefinance.R.string
-                                                        .acc_statement_day_select
-                                                )
-                                            )
-                                        },
-                                        trailingIcon = {
-                                            ExposedDropdownMenuDefaults.TrailingIcon(
-                                                expanded = billingDayDropdownExpanded
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = billingDayDropdownExpanded,
-                                        onDismissRequest = { billingDayDropdownExpanded = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(
-                                                        com.example.vibefinance.R.string
-                                                            .acc_statement_day_clear
-                                                    )
-                                                )
-                                            },
-                                            onClick = {
-                                                billingDateText = ""
-                                                billingDayDropdownExpanded = false
-                                            },
-                                        )
-                                        (1..31).forEach { day ->
-                                            DropdownMenuItem(
-                                                text = { Text(day.toString()) },
-                                                onClick = {
-                                                    billingDateText = day.toString()
-                                                    billingDayDropdownExpanded = false
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
+                            if (!hasSections) billingDayPair()
 
-                                ExposedDropdownMenuBox(
-                                    expanded = paymentDayDropdownExpanded,
-                                    onExpandedChange = {
-                                        paymentDayDropdownExpanded = !paymentDayDropdownExpanded
-                                    },
-                                    modifier = Modifier.weight(1f).assetEditorBringIntoView(),
-                                ) {
-                                    OutlinedTextField(
-                                        value = paymentDateText,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text(stringResource(R.string.ah_payment_due)) },
-                                        placeholder = {
-                                            Text(
-                                                stringResource(
-                                                    com.example.vibefinance.R.string
-                                                        .acc_statement_day_select
-                                                )
+                            AssetEditorDayPicker(
+                                R.string.ah_payment_deadline_day, paymentDeadlineText, paymentDeadlineDayDropdownExpanded,
+                                { paymentDeadlineDayDropdownExpanded = it }, { paymentDeadlineText = it },
+                                Modifier.fillMaxWidth(), RoundedCornerShape(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            val protocolField: @Composable () -> Unit = {
+                if (typeState != AccountType.INVESTMENT) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier.size(28.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(
+                                                alpha = 0.7f
                                             )
-                                        },
-                                        trailingIcon = {
-                                            ExposedDropdownMenuDefaults.TrailingIcon(
-                                                expanded = paymentDayDropdownExpanded
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                                    )
-                                    ExposedDropdownMenu(
-                                        expanded = paymentDayDropdownExpanded,
-                                        onDismissRequest = { paymentDayDropdownExpanded = false },
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(
-                                                        com.example.vibefinance.R.string
-                                                            .acc_statement_day_clear
-                                                    )
-                                                )
-                                            },
-                                            onClick = {
-                                                paymentDateText = ""
-                                                paymentDayDropdownExpanded = false
-                                            },
-                                        )
-                                        (1..31).forEach { day ->
-                                            DropdownMenuItem(
-                                                text = { Text(day.toString()) },
-                                                onClick = {
-                                                    paymentDateText = day.toString()
-                                                    paymentDayDropdownExpanded = false
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            ExposedDropdownMenuBox(
-                                expanded = paymentDeadlineDayDropdownExpanded,
-                                onExpandedChange = {
-                                    paymentDeadlineDayDropdownExpanded =
-                                        !paymentDeadlineDayDropdownExpanded
-                                },
-                                modifier = Modifier.fillMaxWidth(),
+                                        ),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                OutlinedTextField(
-                                    value = paymentDeadlineText,
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    label = {
-                                        Text(stringResource(R.string.ah_payment_deadline_day))
-                                    },
-                                    placeholder = {
-                                        Text(
-                                            stringResource(
-                                                com.example.vibefinance.R.string
-                                                    .acc_statement_day_select
-                                            )
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        ExposedDropdownMenuDefaults.TrailingIcon(
-                                            expanded = paymentDeadlineDayDropdownExpanded
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                                Icon(
+                                    imageVector = Icons.Default.CreditCard,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
                                 )
-                                ExposedDropdownMenu(
-                                    expanded = paymentDeadlineDayDropdownExpanded,
-                                    onDismissRequest = {
-                                        paymentDeadlineDayDropdownExpanded = false
-                                    },
-                                ) {
+                            }
+                            Text(
+                                text = stringResource(R.string.ah_protocol),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                letterSpacing = 1.2.sp,
+                            )
+                        }
+
+                        ExposedDropdownMenuBox(
+                            expanded = protocolDropdownExpanded,
+                            onExpandedChange = {
+                                protocolDropdownExpanded = !protocolDropdownExpanded
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            OutlinedTextField(
+                                value = cardDesignOptionLabel(selectedCardProtocol),
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text(stringResource(R.string.ah_protocol)) },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                        expanded = protocolDropdownExpanded
+                                    )
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            )
+                            ExposedDropdownMenu(
+                                expanded = protocolDropdownExpanded,
+                                onDismissRequest = { protocolDropdownExpanded = false },
+                            ) {
+                                listOf("None", "Visa", "Mastercard", "UnionPay", "JCB").forEach { p
+                                    ->
                                     DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                stringResource(
-                                                    com.example.vibefinance.R.string
-                                                        .acc_statement_day_clear
-                                                )
-                                            )
-                                        },
+                                        text = { Text(cardDesignOptionLabel(p)) },
                                         onClick = {
-                                            paymentDeadlineText = ""
-                                            paymentDeadlineDayDropdownExpanded = false
+                                            selectedCardProtocol = p
+                                            protocolDropdownExpanded = false
                                         },
                                     )
-                                    (1..31).forEach { day ->
-                                        DropdownMenuItem(
-                                            text = { Text(day.toString()) },
-                                            onClick = {
-                                                paymentDeadlineText = day.toString()
-                                                paymentDeadlineDayDropdownExpanded = false
-                                            },
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -2263,6 +2334,7 @@ fun AssetEditorScreen(
             }
             val designContent: @Composable () -> Unit = {
                 AssetEditorSection {
+                    if (hasSections) accentOptions()
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2392,78 +2464,9 @@ fun AssetEditorScreen(
                         }
                     }
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier.size(28.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(
-                                                alpha = 0.7f
-                                            )
-                                        ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CreditCard,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.ah_protocol),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                letterSpacing = 1.2.sp,
-                            )
-                        }
+                    if (!hasSections) protocolField()
 
-                        ExposedDropdownMenuBox(
-                            expanded = protocolDropdownExpanded,
-                            onExpandedChange = {
-                                protocolDropdownExpanded = !protocolDropdownExpanded
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            OutlinedTextField(
-                                value = cardDesignOptionLabel(selectedCardProtocol),
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text(stringResource(R.string.ah_protocol)) },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(
-                                        expanded = protocolDropdownExpanded
-                                    )
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                            )
-                            ExposedDropdownMenu(
-                                expanded = protocolDropdownExpanded,
-                                onDismissRequest = { protocolDropdownExpanded = false },
-                            ) {
-                                listOf("None", "Visa", "Mastercard", "UnionPay", "JCB").forEach { p
-                                    ->
-                                    DropdownMenuItem(
-                                        text = { Text(cardDesignOptionLabel(p)) },
-                                        onClick = {
-                                            selectedCardProtocol = p
-                                            protocolDropdownExpanded = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
+
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -2545,7 +2548,7 @@ fun AssetEditorScreen(
                             CompletePressOutlinedButton(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    galleryLauncher.launch("image/*")
+                                    launchGalleryPicker()
                                 },
                                 shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
                                 modifier = Modifier.weight(1f),
@@ -3498,19 +3501,67 @@ fun AssetEditorScreen(
                             }
                         }
                     }
-                    PageContentEntrance("editor-automation", modifier = Modifier.paneEntrance(6), delayMillis = 100) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.asset_editor_automation),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            automationContent()
+                    if (typeState != AccountType.INVESTMENT) {
+                        PageContentEntrance("editor-automation", modifier = Modifier.paneEntrance(6), delayMillis = 100) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.asset_editor_automation),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                automationContent()
+                            }
                         }
                     }
-                    if (editingAccount != null) {
+                    Spacer(Modifier.height(48.dp))
+                }
+            }
+            val sectionContent: @Composable (AssetEditorSectionTab) -> Unit = { current ->
+                when (current) {
+                    AssetEditorSectionTab.DATA -> {
+                        nameField()
+                        balanceField()
+                        if (typeState == AccountType.CC) billingDayPair()
+                        CompletePressTextButton(
+                            onClick = { quickAdjustExpanded = !quickAdjustExpanded },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text(stringResource(R.string.ah_quick_adjust)) }
+                        AnimatedVisibility(
+                            visible = quickAdjustExpanded,
+                            enter = if (minimalMotion) androidx.compose.animation.EnterTransition.None
+                                else androidx.compose.animation.expandVertically(VibeMotion.defaultSpatial()) + fadeIn(VibeMotion.defaultEffects()),
+                            exit = if (minimalMotion) androidx.compose.animation.ExitTransition.None
+                                else androidx.compose.animation.shrinkVertically(VibeMotion.defaultSpatial()) + fadeOut(VibeMotion.fastEffects()),
+                        ) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { quickAdjust() } }
+                        if (typeState == AccountType.INVESTMENT) {
+                            CompletePressTextButton(onClick = { holdingsExpanded = !holdingsExpanded }) {
+                                Text(stringResource(R.string.inv_editor_section_title))
+                            }
+                            AnimatedVisibility(
+                                visible = holdingsExpanded,
+                                enter = if (minimalMotion) androidx.compose.animation.EnterTransition.None
+                                    else androidx.compose.animation.expandVertically(VibeMotion.defaultSpatial()) + fadeIn(VibeMotion.defaultEffects()),
+                                exit = if (minimalMotion) androidx.compose.animation.ExitTransition.None
+                                    else androidx.compose.animation.shrinkVertically(VibeMotion.defaultSpatial()) + fadeOut(VibeMotion.fastEffects()),
+                            ) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { investmentFields() } }
+                        }
+                    }
+                    AssetEditorSectionTab.APPEARANCE -> {
+                        if (!isWide) previewCard()
+                        designContent()
+                    }
+                    AssetEditorSectionTab.SETTINGS -> {
+                        basicContent()
+                        if (typeState == AccountType.CC) {
+                            billingContent()
+                            cyclePreview()
+                        }
+                        if (typeState != AccountType.INVESTMENT) {
+                            AssetEditorSection { protocolField() }
+                            automationContent()
+                        }
                         PageContentEntrance("editor-delete", modifier = Modifier.paneEntrance(7), delayMillis = 110) {
                             CompletePressOutlinedButton(
                                 onClick = { showDeleteConfirmDialog = true },
@@ -3528,7 +3579,25 @@ fun AssetEditorScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(48.dp))
+                }
+            }
+            val sectionScroll: @Composable (AssetEditorSectionTab) -> Unit = { current ->
+                val scroll = when (current) {
+                    AssetEditorSectionTab.DATA -> editorScrollState
+                    AssetEditorSectionTab.APPEARANCE -> appearanceScrollState
+                    AssetEditorSectionTab.SETTINGS -> settingsScrollState
+                }
+                ScrollBlurContainer(
+                    scrollState = scroll, modifier = Modifier.fillMaxSize(),
+                    vertical = true, tagPrefix = "AssetEditorScroll", blurActive = editorBlurActive,
+                ) { sourceModifier ->
+                    Column(
+                        sourceModifier.fillMaxWidth()
+                            .verticalScroll(scroll, overscrollEffect = null)
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("AssetEditorScrollContent"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) { sectionContent(current) }
                 }
             }
             // Appearance Studio: on wide windows the left pane keeps the card preview fixed and puts
@@ -3549,8 +3618,8 @@ fun AssetEditorScreen(
                             .testTag("AssetEditorPreviewPane")
                     ) {
                         previewCard()
-                        cyclePreview()
-                        Column(
+                        if (!hasSections) cyclePreview()
+                        if (!hasSections) Column(
                             Modifier.weight(1f)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
@@ -3573,7 +3642,17 @@ fun AssetEditorScreen(
                             }
                         }
                     }
-                ScrollBlurContainer(
+                if (hasSections) {
+                    AnimatedContent(
+                        targetState = section,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        transitionSpec = {
+                            if (minimalMotion) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                            else fadeIn(VibeMotion.defaultEffects()) togetherWith fadeOut(VibeMotion.fastEffects())
+                        },
+                        label = "Asset editor section",
+                    ) { current -> sectionScroll(current) }
+                } else ScrollBlurContainer(
                     scrollState = editorScrollState,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     vertical = true,
@@ -3603,6 +3682,48 @@ fun AssetEditorScreen(
         }
     }
     }
+    }
+}
+
+private enum class AssetEditorSectionTab(val label: Int) {
+    DATA(R.string.asset_editor_tab_data),
+    APPEARANCE(R.string.asset_editor_tab_appearance),
+    SETTINGS(R.string.settings_title),
+}
+
+@Composable
+private fun AssetEditorDayPicker(
+    label: Int,
+    value: String,
+    expanded: Boolean,
+    onExpanded: (Boolean) -> Unit,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    Box(modifier) {
+        CompletePressFilledTonalButton(
+            onClick = { onExpanded(true) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shapes = AppButtonDefaults.shapes(shape = shape),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
+                Text(value.ifEmpty { stringResource(R.string.ah_none) }, style = MaterialTheme.typography.titleSmall)
+            }
+        }
+        androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { onExpanded(false) }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.acc_statement_day_clear)) },
+                onClick = { onValueChange(""); onExpanded(false) },
+            )
+            (1..31).forEach { day ->
+                DropdownMenuItem(
+                    text = { Text(day.toString()) },
+                    onClick = { onValueChange(day.toString()); onExpanded(false) },
+                )
+            }
+        }
     }
 }
 

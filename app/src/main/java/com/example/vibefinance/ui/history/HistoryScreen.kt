@@ -20,6 +20,9 @@ import androidx.compose.ui.res.stringResource
 import com.example.vibefinance.R
 import com.example.vibefinance.ui.motion.sharedTransitionBounds
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -198,13 +201,18 @@ fun HistoryScreen(
     onClearCategoryFilter: () -> Unit = {},
     onAddTransaction: (() -> Unit)? = null,
     batchResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
+    reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     bottomVisibilityInsetProvider: () -> Dp = { bottomVisibilityInset },
     editResult: (() -> com.example.vibefinance.ui.BatchTransactionResult?)? = null,
     /** Large screens: the add-transaction editor, shown in the detail pane while non-null. */
     addPane: (@Composable () -> Unit)? = null,
     onDismissAddPane: () -> Unit = {},
+    onRequestDefaultAddPane: (() -> Unit)? = null,
     horizontalContentPadding: Dp = 0.dp,
+    requestedDetailId: Long? = null,
+    onDetailRequestConsumed: () -> Unit = {},
+    onEditorActiveChanged: (Boolean) -> Unit = {},
 ) {
     var multiSelect by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val motion = LocalExperience.current.motion
@@ -371,9 +379,7 @@ fun HistoryScreen(
         }
     }
 
-    val filePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
+    val launchFilePicker = com.example.vibefinance.ui.common.rememberPreferredFilePicker("*/*") { uri: Uri? ->
         if (uri != null) {
             val fileName = com.example.vibefinance.util.FinancialDataImportEngine.getFileNameFromUri(context, uri)
             onIntent(FinanceIntent.AnalyzeImportFile(uri, fileName))
@@ -429,7 +435,7 @@ fun HistoryScreen(
             val periodIds = periodFilteredTransactions.mapTo(hashSetOf()) { it.id }
             analyticsTransactions.filter {
                 it.id in periodIds && it.toAccountId == null && !it.isBalanceAdjustment && it.amount > 0 &&
-                    it.category.equals(catFilter, ignoreCase = true)
+                    com.example.vibefinance.ui.components.analyticsCategoryMatches(it.category, catFilter)
             }
         } else {
             periodFilteredTransactions
@@ -465,6 +471,10 @@ fun HistoryScreen(
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var viewingDetailTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var viewingAdjustment by remember { mutableStateOf<TransactionEntity?>(null) }
+    androidx.compose.runtime.SideEffect {
+        onEditorActiveChanged(editingTransaction != null || viewingDetailTransaction != null ||
+            viewingAdjustment != null || batchPicker != null)
+    }
     val optimisticTransactions = remember { mutableStateMapOf<Long, Pair<TransactionEntity, TransactionEntity>>() }
     LaunchedEffect(state.transactions) {
         val byId = state.transactions.associateBy { it.id }
@@ -572,7 +582,27 @@ fun HistoryScreen(
     }
     val useInspector = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
         ?: LocalConfiguration.current.screenWidthDp.dp) >= 600.dp
+    var analyticsExpanded by androidx.compose.runtime.saveable.rememberSaveable(useInspector, categoryFilter) {
+        mutableStateOf(useInspector || categoryFilter != null)
+    }
     var inspectedTransactionId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(requestedDetailId, state.isLoading) {
+        if (requestedDetailId == null || state.isLoading) return@LaunchedEffect
+        state.transactions.firstOrNull { it.id == requestedDetailId }?.let { tx ->
+            selectedCategoryFilter = null
+            periodFilterMode = com.example.vibefinance.ui.components.PeriodFilterMode.ALL
+            searchText = ""
+            searchAccount = null
+            searchCategory = null
+            searchKind = HistoryKind.ALL
+            searchFrom = ""
+            searchThrough = ""
+            searchMinimum = ""
+            searchMaximum = ""
+            if (useInspector) inspectedTransactionId = tx.id else viewingDetailTransaction = tx
+        }
+        onDetailRequestConsumed()
+    }
     var inspectDelete by remember { mutableStateOf<TransactionEntity?>(null) }
     LaunchedEffect(transactionsList, state.isLoading) {
         if (!state.isLoading && transactionsList.none { it.id == inspectedTransactionId }) inspectedTransactionId = null
@@ -671,7 +701,8 @@ fun HistoryScreen(
                         .testTag("HistoryList"),
                     state = historyListState,
                     contentPadding = PaddingValues(top = if (useInspector) 8.dp else topContentPadding.coerceIn(0.dp, 16.dp)),
-                    verticalArrangement = Arrangement.Top
+                    verticalArrangement = Arrangement.Top,
+                    overscrollEffect = null
                 ) {
             if (accountFilterId != null) {
                 item {
@@ -721,6 +752,10 @@ fun HistoryScreen(
                 PageContentEntrance("analytics") {
                     com.example.vibefinance.ui.components.CategoryBreakdownCard(
                         transactions = analyticsTransactions,
+                        expanded = analyticsExpanded || accountTransactions.isEmpty(),
+                        onExpandedChange = if (accountTransactions.isEmpty()) null else { expanded ->
+                            analyticsExpanded = expanded
+                        },
                         onSearch = null,
                         onSelectTransactions = { multiSelect = true; com.example.vibefinance.util.VibeHaptics.heavyLongPress(view) },
                         searchExpanded = false,
@@ -763,7 +798,7 @@ fun HistoryScreen(
                         },
                         canGoToNextMonth = analyticsMonth.isBefore(YearMonth.now(zone)),
                         onImportData = {
-                            filePickerLauncher.launch("*/*")
+                            launchFilePicker()
                         },
                         emptyStateMessage = if (accountTransactions.isEmpty()) stringResource(R.string.no_transactions) else null,
                         emptyStateHint = if (accountTransactions.isEmpty()) stringResource(R.string.analytics_empty_hint) else null,
@@ -921,14 +956,9 @@ fun HistoryScreen(
                                     stiffness = Spring.StiffnessMediumLow
                                 )
                             ) + fadeOut(animationSpec = tween(150)),
-                            modifier = Modifier.animateItem(
-                                placementSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            )
+                            modifier = Modifier.animateItem(placementSpec = null)
                         ) {
-                            PageContentEntrance("transaction:${tx.id}") {
+                            PageContentEntrance("transaction:${tx.id}", spatial = false) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     val isRowSelected = if (multiSelect) {
                                         tx.id in selectedIds
@@ -1483,12 +1513,15 @@ fun HistoryScreen(
                             val currentStoredTx = latestTransaction(tx)
                             val oldStoredTx = state.transactions.firstOrNull { it.id == tx.id } ?: currentStoredTx
                             // Apply the edited time first: reimbursement checks inside read it.
+                            val effectiveCountsTowardDailyBudget = if (editIsRepayment && repaymentExpense != null) {
+                                !repaymentExpense.isExcludedFromDailyBudget
+                            } else editIsDailyBudget
                             val newTx = currentStoredTx.copy(timestamp = editTimestamp).withHistoryEdit(
                                 magnitude = amount,
                                 isIncome = editIsIncome,
                                 category = editCategoryText,
                                 description = editDescriptionText,
-                                countsTowardDailyBudget = editIsDailyBudget,
+                                countsTowardDailyBudget = effectiveCountsTowardDailyBudget,
                                 customIcon = editCustomIcon,
                                 isTransfer = editIsTransfer,
                                 sourceAccountId = if (editIsTransfer) {
@@ -1515,6 +1548,16 @@ fun HistoryScreen(
         val inspectorMapHost = remember { SharedMapHost() }
         val inContentContainer = com.example.vibefinance.ui.main.LocalNavigationSuiteType.current ==
             androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType.WideNavigationRailCollapsed
+        var historyDualPane by remember { mutableStateOf(false) }
+        var hasAutoOpenedHistoryAdd by remember { mutableStateOf(false) }
+        LaunchedEffect(historyDualPane, onRequestDefaultAddPane) {
+            if (historyDualPane && !hasAutoOpenedHistoryAdd && onRequestDefaultAddPane != null &&
+                requestedDetailId == null && inspectedTransactionId == null && addPane == null
+            ) {
+                hasAutoOpenedHistoryAdd = true
+                onRequestDefaultAddPane()
+            }
+        }
         LaunchedEffect(addOpen) {
             if (addOpen) {
                 inspectedTransactionId = null
@@ -1615,7 +1658,46 @@ fun HistoryScreen(
                             { if (addPane != null) onDismissAddPane() else inspectedTransactionId = null },
                             Modifier.fillMaxSize().padding(horizontal = horizontalContentPadding),
                             historyList,
-                            instantDetail = addPane != null
+                            instantDetail = addPane != null,
+                            onDualPaneChanged = { historyDualPane = it },
+                            placeholderContent = {
+                                val quickAddAction = onRequestDefaultAddPane ?: onAddTransaction
+                                Surface(
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                    modifier = Modifier.widthIn(max = 420.dp).padding(24.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(36.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.adaptive_choose_record),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (quickAddAction != null) {
+                                            com.example.vibefinance.ui.components.CompletePressFilledTonalButton(
+                                                onClick = quickAddAction,
+                                                shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes()
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(stringResource(R.string.analytics_add_transaction))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         ) { id ->
                             if (id == ADD_TRANSACTION_PANE_ID) {
                                 Box(Modifier.fillMaxSize().padding(top = topContentPadding, bottom = 16.dp)) { addPane?.invoke() }
@@ -1638,6 +1720,7 @@ fun HistoryScreen(
                                         TransactionDetailPage(
                                             transaction = tx,
                                             accounts = state.accounts,
+                                            allTransactions = state.transactions,
                                             embedded = true,
                                             editing = paneEditing,
                                             editUi = editingTransaction?.takeIf { paneEditing }?.let { transactionEditUi(it) },
@@ -1654,8 +1737,10 @@ fun HistoryScreen(
                                             },
                                             onMoneyBack = { com.example.vibefinance.util.VibeHaptics.selection(view); beginTransactionEdit(tx); editType = HistoryTransactionType.Income; editRepayment = true },
                                             onUnlink = { com.example.vibefinance.util.VibeHaptics.selection(view); beginTransactionEdit(tx); editType = HistoryTransactionType.Income; editRepayment = true; editRepaymentExpenseId = 0L },
-                                            onRecordReimbursement = { amount, desc ->
-                                                onIntent(FinanceIntent.RecordReimbursement(java.util.UUID.randomUUID().toString(), tx, amount, reimbursementAccountId, desc))
+                                            reimbursementResult = reimbursementResult,
+                                            onRecordReimbursement = { reqId, amount, accId, desc ->
+                                                val baseTx = state.transactions.firstOrNull { it.id == tx.id } ?: tx
+                                                onIntent(FinanceIntent.RecordReimbursement(reqId, baseTx, amount, accId, desc))
                                             },
                                             onOpenFullScreenMap = { fullScreenMapTransactionId = tx.id },
                                             modifier = Modifier.padding(top = topContentPadding)
@@ -1758,6 +1843,7 @@ fun HistoryScreen(
                         TransactionDetailDialog(
                             transaction = tx,
                             accounts = state.accounts,
+                            allTransactions = state.transactions,
                             inline = true,
                             onDismissRequest = { viewingDetailTransaction = null },
                             onEdit = {
@@ -1776,8 +1862,23 @@ fun HistoryScreen(
                                 viewingDetailTransaction = updated
                                 onIntent(FinanceIntent.EditTransaction(baseTx, updated))
                             },
-                            onRecordReimbursement = { amount, desc ->
-                                onIntent(FinanceIntent.RecordReimbursement(java.util.UUID.randomUUID().toString(), tx, amount, reimbursementAccountId, desc))
+                            onMoneyBack = {
+                                com.example.vibefinance.util.VibeHaptics.selection(view)
+                                beginTransactionEdit(tx)
+                                editType = HistoryTransactionType.Income
+                                editRepayment = true
+                            },
+                            onUnlink = {
+                                com.example.vibefinance.util.VibeHaptics.selection(view)
+                                beginTransactionEdit(tx)
+                                editType = HistoryTransactionType.Income
+                                editRepayment = true
+                                editRepaymentExpenseId = 0L
+                            },
+                            reimbursementResult = reimbursementResult,
+                            onRecordReimbursement = { reqId, amount, accId, desc ->
+                                val baseTx = state.transactions.firstOrNull { it.id == tx.id } ?: tx
+                                onIntent(FinanceIntent.RecordReimbursement(reqId, baseTx, amount, accId, desc))
                             },
                             onOpenFullScreenMap = { fullScreenMapTransactionId = tx.id },
                         )

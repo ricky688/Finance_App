@@ -213,7 +213,7 @@ fun M3ExpressiveHeatmap(
         )
     }
 
-    var tileShapeMode by remember { mutableStateOf(HeatmapTileShape.SQUIRCLE) }
+    var tileShapeMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(HeatmapTileShape.SQUIRCLE) }
     val activeDate = selectedDate ?: today
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -224,7 +224,7 @@ fun M3ExpressiveHeatmap(
                 verticalAlignment = Alignment.Top
             ) {
                 Column(
-                    modifier = Modifier.weight(1.15f),
+                    modifier = Modifier.weight(1.05f).widthIn(max = 460.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     HeatmapGridSection(
@@ -590,7 +590,7 @@ private fun HeatmapTile(
 
     val tileColor = when (dayData.vibe) {
         DaySpendingVibe.FUTURE -> Color.Transparent
-        DaySpendingVibe.ZERO_SPEND -> if (isDark) Color(0xFF1E2025) else Color(0xFFE2E8F0)
+        DaySpendingVibe.ZERO_SPEND -> MaterialTheme.colorScheme.surfaceContainerHighest
         DaySpendingVibe.UNDER_BUDGET -> Color(0xFF10B981) // Healthy Emerald
         DaySpendingVibe.ON_TARGET -> Color(0xFF38BDF8)   // Electric Sky Blue
         DaySpendingVibe.OVER_BUDGET -> Color(0xFFF43F5E) // Vivid Coral Alert
@@ -609,7 +609,7 @@ private fun HeatmapTile(
 
     val borderColor = when {
         isSelected -> MaterialTheme.colorScheme.primary
-        dayData.isToday -> Color(0xFFF59E0B) // Amber border for today
+        dayData.isToday -> MaterialTheme.colorScheme.tertiary
         dayData.isFuture -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
         shapeMode == HeatmapTileShape.SMOOTH_GLOW && dayData.vibe != DaySpendingVibe.ZERO_SPEND -> tileColor.copy(alpha = 0.5f)
         else -> Color.Transparent

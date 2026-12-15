@@ -21,6 +21,7 @@ When designing or refactoring UI components in VibeFinance, strictly adhere to *
 ## 2. Component Construction & Layout Rules
 
 ### A. Layouts & Container Scaffolding
+0. **Official M3E 1.5.0+ API-First:** Before building custom controls, check `androidx.compose.material3` 1.5.0+ M3E primitives (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, `FloatingToolbar`, `SplitButtonLayout`, `ToggleFloatingActionButton` + `FloatingActionButtonMenu`, `ButtonGroup`, `LoadingIndicator`). See the `material-3-expressive` skill's `references/` for recipes.
 1. **Asymmetrical & Bento Grid Hierarchy:** Group analytical and dashboard metrics using Bento Grid structures with clear visual hierarchy, varying card spans, and consistent inner padding (`16.dp` to `24.dp`).
 2. **Decoupled Gesture Tracks (`ExpressiveSwipeRow`):** For swipeable or dismissible rows (`SwipeToDismissBox` / `ExpressiveSwipeRow`):
    - Keep the outer sliding track background neutral and adaptive (`surfaceVariant` or `surfaceContainer`).

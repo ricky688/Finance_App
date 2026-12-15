@@ -24,6 +24,7 @@ class PaymentNotificationListener : NotificationListenerService() {
         // A notification listener can start before the Activity in a fresh process.
         InMemoryDatabase.initialize(this)
         PendingPaymentStore.initialize(this)
+        com.example.vibefinance.data.investment.InvestmentHoldingsStore.initialize(this)
     }
 
     override fun onListenerConnected() {
@@ -54,6 +55,37 @@ class PaymentNotificationListener : NotificationListenerService() {
 
         // 2. Ignore ongoing / sticky / foreground service notifications (e.g. music playback, timer, download progress, system status, VPN)
         if (sbn.isOngoing) {
+            return
+        }
+
+        // 2b. Dedicated Google Finance stock alert interception (separate Settings toggle;
+        // does not require selecting the Google App in the payment app selector and never logs payments).
+        if (com.example.vibefinance.util.GoogleFinanceNotificationParser.isGoogleFinancePackage(packageName)) {
+            val invSettings = com.example.vibefinance.data.investment.InvestmentHoldingsStore.settings.value
+            if (invSettings.googleFinanceInterceptionEnabled) {
+                val extras = sbn.notification.extras ?: Bundle.EMPTY
+                val gfTitle = (extras.getCharSequence(Notification.EXTRA_TITLE_BIG)
+                    ?: extras.getCharSequence(Notification.EXTRA_TITLE)
+                    ?: "").toString()
+                val gfText = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                    ?: extras.getCharSequence(Notification.EXTRA_TEXT)
+                    ?: "").toString()
+                val postTime = sbn.postTime.takeIf { it > 0L } ?: System.currentTimeMillis()
+                val tracked = com.example.vibefinance.data.investment.InvestmentHoldingsStore.holdings.value
+                val quote = com.example.vibefinance.util.GoogleFinanceNotificationParser.parse(
+                    packageName = packageName,
+                    title = gfTitle,
+                    text = gfText,
+                    trackedHoldings = tracked,
+                    timestampMillis = postTime,
+                )
+                if (quote != null) {
+                    val repo = com.example.vibefinance.data.investment.InvestmentQuoteRepository.getInstance(applicationContext)
+                    CoroutineScope(Dispatchers.IO).launch {
+                        repo.recordExternalQuote(quote)
+                    }
+                }
+            }
             return
         }
 

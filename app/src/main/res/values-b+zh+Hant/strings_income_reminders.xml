@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="income_reminder_title">收入記帳提醒</string>
+    <string name="income_reminder_opt_in">在這部裝置學習我手動記錄收入的時段。</string>
+    <string name="income_reminder_learning">已觀察 %1$d 個手動入帳日。時段重複出現後會提供建議。</string>
+    <string name="income_reminder_notifications_off">允許通知後即可收到已確認的提醒。</string>
+    <string name="income_reminder_notification_settings">通知設定</string>
+    <string name="income_reminder_weekly">%1$s · %2$s</string>
+    <string name="income_reminder_monthly">%1$s · %2$s · %3$s</string>
+    <string name="income_reminder_month_day">每月 %1$d 日</string>
+    <string name="income_reminder_month_end">每月月底</string>
+    <string name="income_reminder_day_field">每月日期（1–31）</string>
+    <string name="income_reminder_review">查看並啟用</string>
+    <string name="income_reminder_edit">編輯提醒</string>
+    <string name="income_reminder_skip">略過</string>
+    <string name="income_reminder_remove">移除提醒</string>
+    <string name="income_reminder_clear">清除學習紀錄</string>
+    <string name="income_reminder_save_error">無法儲存收入提醒設定。</string>
+    <string name="income_reminder_channel">收入記帳提醒</string>
+    <string name="income_reminder_notification">到你平時記錄收入的時間了。</string>
+    <string name="income_reminder_draft">請完成目前的編輯，再開啟新增收入。</string>
+</resources>

@@ -108,6 +108,9 @@ class ExperienceFeaturesTest {
         val expected = query.apply(rows, accounts).size
         rule.setContent { MaterialTheme { HistoryScreen(FinanceUiState(isLoading = false, accounts = accounts, transactions = rows), {}) } }
         val allTime = instrumentation.targetContext.getString(com.example.vibefinance.R.string.category_analytics_all_time)
+        if (rule.onAllNodesWithTag("CategoryAnalyticsRange").fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("CategoryAnalyticsExpand").performClick()
+        }
         rule.onNode(hasText(allTime) and hasAnyAncestor(hasTestTag("CategoryAnalyticsRange"))).performClick()
         rule.onNodeWithTag("CategoryAnalyticsTotal").assertTextEquals("HK$ 52,831.49")
         fun count(number: Int) {
@@ -135,7 +138,7 @@ class ExperienceFeaturesTest {
         count(expected)
         rule.onNodeWithTag("HistoryFiltersClose").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("HistoryFiltersSheet").fetchSemanticsNodes().isEmpty() }
-        rule.onNodeWithTag("CategoryAnalyticsHint").assertTextContains("$expected", substring = true)
+        rule.onNodeWithTag("CategoryAnalyticsHint", useUnmergedTree = true).assertTextContains("$expected", substring = true)
         rule.onAllNodesWithTag("HistorySearch").onFirst().assertTextContains(target.description)
         openSheet(); count(expected)
         rule.onNodeWithTag("HistoryClearFilters").performScrollTo().performClick(); count(868)

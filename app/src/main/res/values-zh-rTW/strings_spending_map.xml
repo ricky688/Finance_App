@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spending_map_tab">地圖</string>
+    <string name="spending_map_title">支出地圖</string>
+    <string name="spending_map_empty">本期沒有已儲存位置的支出</string>
+    <string name="spending_map_mapped_amount">%1$d 筆有位置的支出 · %2$s</string>
+    <string name="spending_map_missing_count">%1$d 筆未儲存位置</string>
+    <string name="spending_map_fit_all">查看全部地點</string>
+    <string name="spending_map_period_records">本期交易</string>
+    <string name="spending_map_place_records">這些地點的交易</string>
+    <string name="history_analytics_summary">%1$s · %2$s</string>
+</resources>

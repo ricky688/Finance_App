@@ -8,4 +8,7 @@
     <string name="asset_editor_basic">基本信息</string>
     <string name="asset_editor_appearance">卡片外观</string>
     <string name="asset_editor_automation">通知与应用绑定</string>
+    <string name="asset_editor_tab_data">资料</string>
+    <string name="asset_editor_tab_appearance">外观</string>
+    <string name="asset_overview_title">账户概览</string>
 </resources>

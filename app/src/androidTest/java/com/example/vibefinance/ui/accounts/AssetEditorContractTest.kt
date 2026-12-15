@@ -199,6 +199,7 @@ class AssetEditorContractTest {
     @Test
     fun deleteIsEditOnly_andRequiresConfirmation() {
         show(PREFILL.copy(id = 72))
+        rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         rule.onNodeWithText(text(R.string.btn_delete)).performScrollTo().performClick()
         assertTrue(requests.isEmpty())
         rule.onNodeWithText(text(R.string.ah_delete_account_title)).assertIsDisplayed()
@@ -210,7 +211,8 @@ class AssetEditorContractTest {
     @Test
     fun wideDarkLargeText_previewHasSeparatePane_whileFormScrolls() {
         show(PREFILL.copy(id = 73), wide = true, large = true, dark = true)
-        rule.onNodeWithTag("AssetEditorPreviewPane").assertWidthIsEqualTo(260.dp)
+        rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
+        rule.onNodeWithTag("AssetEditorPreviewPane").assertIsDisplayed()
         rule.onNodeWithTag("AssetEditorPreview").assertHeightIsEqualTo(160.dp)
         val before = rule.onNodeWithTag("AssetEditorPreview").fetchSemanticsNode().boundsInRoot
         rule.onNodeWithTag("AssetEditorScrollContent").performSemanticsAction(
@@ -246,6 +248,7 @@ class AssetEditorContractTest {
                     cardBgScale = 1f,
                 )
             val restoration = show(account)
+            rule.onNodeWithTag("AssetEditorTab:APPEARANCE").performClick()
             rule.onNodeWithTag("AssetEditorPreview").performTouchInput {
                 pinch(
                     androidx.compose.ui.geometry.Offset(width * .35f, height * .5f),

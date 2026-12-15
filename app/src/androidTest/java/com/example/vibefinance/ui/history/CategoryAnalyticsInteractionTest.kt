@@ -143,6 +143,18 @@ class CategoryAnalyticsInteractionTest {
         awaitSelection("Food")
     }
 
+    @Test fun compactHistoryStartsCollapsedAndGroupedAliasesFilterTogether() {
+        val alias = TransactionEntity(910, 5.0, "Food & Drink", date(0), 1, description = "Food alias")
+        showHistory(transactions = records + alias, expand = false)
+        rule.onNodeWithTag("CategoryAnalyticsRange").assertDoesNotExist()
+        rule.onNodeWithTag("CategoryAnalyticsExpand").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("CategoryAnalyticsLegend_Food").assertIsDisplayed()
+        rule.onNodeWithTag("CategoryAnalyticsLegend_Food & Drink").assertDoesNotExist()
+        selectHistoryCategory("Food")
+        rule.onNodeWithTag("HistoryList").performScrollToNode(hasTestTag("TransactionRow_910"))
+        row(910).assertIsDisplayed()
+    }
+
     @Test fun allTimeWithoutBudgetShowsOlderCategoryRecordsAndExcludesNonExpenses() {
         showHistory()
         range(R.string.category_analytics_month).assertIsSelected()
@@ -176,6 +188,7 @@ class CategoryAnalyticsInteractionTest {
             }
         }
         rule.waitForIdle()
+        expandHistoryAnalytics()
         selectHistoryCategory("Food")
         rule.runOnIdle { transactions.value = records.filter { it.timestamp < date(0, 1) } }
         rule.waitForIdle()
@@ -350,7 +363,8 @@ class CategoryAnalyticsInteractionTest {
         rule.waitForIdle()
     }
     private fun showHistory(accountId: Long? = null, budget: DailyBudgetInfo? = null,
-        transactions: List<TransactionEntity> = records, category: String? = null, onAdd: (() -> Unit)? = null) {
+        transactions: List<TransactionEntity> = records, category: String? = null, onAdd: (() -> Unit)? = null,
+        expand: Boolean = true) {
         rule.setContent {
             VibeFinanceTheme(darkTheme = false) {
                 HistoryScreen(FinanceUiState(isLoading = false, transactions = transactions, budgetInfo = budget),
@@ -358,6 +372,12 @@ class CategoryAnalyticsInteractionTest {
             }
         }
         rule.waitForIdle()
+        if (expand) expandHistoryAnalytics()
+    }
+    private fun expandHistoryAnalytics() {
+        if (rule.onAllNodesWithTag("CategoryAnalyticsRange").fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("CategoryAnalyticsExpand").performClick()
+        }
     }
     private fun range(resource: Int): SemanticsNodeInteraction {
         val text = InstrumentationRegistry.getInstrumentation().targetContext.getString(resource)
@@ -369,7 +389,7 @@ class CategoryAnalyticsInteractionTest {
         rule.onNodeWithTag("HistoryList").performScrollToNode(hasTestTag("TransactionRow_901"))
     }
     private fun returnToChart() {
-        rule.onNodeWithTag("HistoryList").performScrollToNode(hasTestTag("CategoryAnalyticsTitle"))
+        rule.onNodeWithTag("HistoryList").performScrollToNode(hasTestTag("CategoryAnalyticsExpand"))
     }
     private fun row(id: Long) = rule.onNodeWithTag("TransactionRow_$id")
     private fun segment(category: String) = rule.onNodeWithTag("CategoryAnalyticsSegment_$category")

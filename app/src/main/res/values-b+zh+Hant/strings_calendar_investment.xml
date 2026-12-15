@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 偏好檔案選擇器 -->
+    <string name="file_picker_choose_title">選擇檔案管理器</string>
+    <string name="file_picker_choose_subtitle">選擇用來開啟檔案的應用程式；點選「永遠使用」即可設為 VibeFinance 內的預設選檔器。</string>
+    <string name="file_picker_phone_default_badge">手機內建檔案管理器</string>
+    <string name="file_picker_just_once">僅這一次</string>
+    <string name="file_picker_always">永遠使用</string>
+    <string name="file_picker_reset_default">重設預設檔案管理器</string>
+
+    <!-- 系統行事曆收支連動 (#6) -->
+    <string name="cal_settings_title">系統行事曆收支連動</string>
+    <string name="cal_settings_subtitle">僅唯讀已勾選的系統行事曆，可將活動標記為預期收入或支出；所有金額均須你確認後才入帳，絕不自動扣款。</string>
+    <string name="cal_settings_enable">連結系統行事曆</string>
+    <string name="cal_settings_live_reminder">活動結束後 30 分鐘即時通知</string>
+    <string name="cal_settings_live_reminder_desc">已綁定活動一結束即顯示 30 分鐘 Live Notification，方便即時確認或略過。</string>
+    <string name="cal_settings_select_calendars">要讀取的行事曆</string>
+    <string name="cal_settings_pick_events">選擇行事曆活動設定收支</string>
+    <string name="cal_settings_linked_rules">已綁定行事曆規則（%1$d）</string>
+    <string name="cal_type_expense">預期支出</string>
+    <string name="cal_type_income">預期收入</string>
+    <string name="cal_expected_amount">預計金額</string>
+    <string name="cal_actual_amount">實際金額</string>
+    <string name="cal_recurring_badge">重複活動</string>
+    <string name="cal_recurring_detected">偵測到重複性行事曆活動</string>
+    <string name="cal_scope_series">整個重複系列</string>
+    <string name="cal_scope_single">僅此次活動</string>
+    <string name="cal_scope_series_short">重複系列</string>
+    <string name="cal_scope_single_short">單次活動</string>
+    <string name="cal_default_account">確認時預設帳戶</string>
+    <string name="cal_category_label">分類</string>
+    <string name="cal_loading_events">正在載入近期行事曆活動…</string>
+    <string name="cal_no_upcoming_events">已勾選的行事曆中目前沒有近期活動。</string>
+    <string name="cal_pending_card_title">行事曆收支待確認</string>
+    <string name="cal_confirm_dialog_title">確認行事曆記帳</string>
+    <string name="cal_action_confirm_log">確認入帳</string>
+    <string name="cal_action_skip">略過</string>
+    <string name="cal_live_channel_name">行事曆收支即時提醒</string>
+    <string name="cal_live_title_income">活動已結束 · 預期收入：%1$s</string>
+    <string name="cal_live_title_expense">活動已結束 · 預期支出：%1$s</string>
+    <string name="cal_live_body">預計 %1$s，點擊確認或調整實際金額（提醒維持 30 分鐘）。</string>
+
+    <!-- 投資報價連動與 Google Finance (#8) -->
+    <string name="inv_settings_title">投資報價連動（港股／美股／ETF／加密貨幣）</string>
+    <string name="inv_settings_subtitle">預設免金鑰使用 Stooq（港美股／ETF 收盤價）與 CoinGecko（加密貨幣），亦可選配自備免費 BYOK 金鑰取得盤中報價；僅傳送公開代碼，不外洩持股資料。</string>
+    <string name="inv_settings_enable_quotes">啟用投資報價同步</string>
+    <string name="inv_provider_label">股票與 ETF 報價來源</string>
+    <string name="inv_provider_stooq">Stooq（免金鑰收盤價）</string>
+    <string name="inv_provider_twelve_data">Twelve Data（BYOK）</string>
+    <string name="inv_provider_finnhub">Finnhub（BYOK·美股）</string>
+    <string name="inv_crypto_keyless_note">加密貨幣自動使用免金鑰 CoinGecko，限流時自動退回 Binance 公開行情。</string>
+    <string name="inv_byok_twelve_data_label">Twelve Data API Key（僅存於本機）</string>
+    <string name="inv_byok_finnhub_label">Finnhub API Key（僅存於本機）</string>
+    <string name="inv_byok_placeholder">貼上你的免費 API Key</string>
+    <string name="inv_gf_intercept_title">Google Finance 股價通知攔截</string>
+    <string name="inv_gf_intercept_desc">開啟後自動追蹤 Google App 的 Google Finance 股價異動通知並即時更新已連結的投資標的，無需在上方 App 清單手動勾選 Google。</string>
+    <string name="inv_disclaimer_title">投資行情功能免責聲明</string>
+    <string name="inv_disclaimer_body">本功能所提供之第三方免費行情報價及 Google Finance 通知擷取價格，僅供個人記帳與資產估值參考，絕不構成任何投資建議或交易依據。\n\n免費報價可能存在時間延遲（如每日收盤價）、API 限流中斷或通知文案改版導致之解析誤差。報價變動僅更新估值參考，絕不會自動產生日常收支交易或改動每日預算。</string>
+    <string name="inv_disclaimer_accept">我已閱讀並同意啟用</string>
+    <string name="inv_disclaimer_short_footer">免責聲明：報價僅供個人記帳參考，可能有所延遲，不構成任何投資建議。</string>
+    <string name="inv_editor_section_title">連結投資標的（即時建議）</string>
+    <string name="inv_editor_search_label">搜尋代碼或名稱</string>
+    <string name="inv_editor_search_placeholder">例如 0700.HK、MSFT、VOO、BTC</string>
+    <string name="inv_guide_title">填寫指引</string>
+    <string name="inv_guide_body">1. 搜尋並點選標的（例：0700.HK、MSFT、VOO、BTC）。\n2. 輸入「目前總市值」（例：8370）與「持有數量」（例：100），系統會自動換算參考單價（83.70）；亦可留空市值，改由免費報價 API 自動更新。</string>
+    <string name="inv_market_value_optional">目前總市值（選填）</string>
+    <string name="inv_implied_unit_price">已自動換算參考單價：%1$s %2$s</string>
+    <string name="inv_quantity_label">持有數量</string>
+    <string name="inv_avg_cost_optional">平均成本（選填）</string>
+    <string name="inv_add_holding_button">連結 %1$s</string>
+    <string name="inv_live_price_preview">%1$s 參考價：%2$s %3$s（%4$s）</string>
+    <string name="inv_quote_pending">待取得報價</string>
+    <string name="inv_refresh_quotes">重新整理報價</string>
+    <string name="inv_apply_valuation_to_balance">套用目前估算總值（HK$ %1$s）至餘額</string>
+    <string name="inv_class_hk">港股</string>
+    <string name="inv_class_us">美股</string>
+    <string name="inv_class_etf">ETF</string>
+    <string name="inv_class_crypto">加密貨幣</string>
+    <string name="inv_class_manual">手動</string>
+</resources>

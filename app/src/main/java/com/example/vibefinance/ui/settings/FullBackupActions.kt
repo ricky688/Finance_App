@@ -48,7 +48,7 @@ fun rememberFullBackupActions(onRestored: () -> Unit): @Composable () -> Unit {
     })
     val state by viewModel.state.collectAsStateWithLifecycle()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream"), viewModel::export)
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::chooseRestore)
+    val openRestorePicker = com.example.vibefinance.ui.common.rememberPreferredFilePicker("*/*", viewModel::chooseRestore)
     var encrypt by remember(state.phase) { mutableStateOf(false) }
     var secret by remember(state.phase) { mutableStateOf("") }
     var confirmation by remember(state.phase) { mutableStateOf("") }
@@ -182,7 +182,7 @@ fun rememberFullBackupActions(onRestored: () -> Unit): @Composable () -> Unit {
                 Text(stringResource(R.string.backup_title))
             }
             com.example.vibefinance.ui.components.CompletePressOutlinedButton(
-                onClick = { VibeHaptics.lightTick(view); viewModel.awaitRestore(); open.launch(arrayOf("*/*")) },
+                onClick = { VibeHaptics.lightTick(view); viewModel.awaitRestore(); openRestorePicker() },
                 enabled = state.phase == BackupPhase.IDLE,
                 shapes = AppButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().testTag("BackupRestore")

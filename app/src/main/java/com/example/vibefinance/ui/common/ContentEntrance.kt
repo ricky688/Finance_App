@@ -45,6 +45,12 @@ internal val LocalEntranceGate = staticCompositionLocalOf<State<Boolean>?> { nul
 /** True where a parent already runs the staggered entrance (a large-screen add pane). */
 internal val LocalContentEntranceDisabled = staticCompositionLocalOf { false }
 
+/**
+ * Optional tab-scoped entrance state provided by [com.example.vibefinance.ui.main.MainScreen]
+ * so switching away from an already-loaded tab and returning never replays its arrival animation.
+ */
+internal val LocalTabContentEntranceState = staticCompositionLocalOf<ContentEntranceState?> { null }
+
 /** Kept by the page so lazy disposal and financial-data updates cannot replay an arrival. */
 internal class ContentEntranceState {
     val revealed = mutableStateMapOf<String, Boolean>()
@@ -67,6 +73,7 @@ internal fun ContentEntrance(
     modifier: Modifier = Modifier,
     delayMillis: Int = 0,
     tagPrefix: String = "ContentArrival",
+    spatial: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val reducedMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion !=
@@ -120,9 +127,11 @@ internal fun ContentEntrance(
     Box(modifier = modifier.fillMaxWidth().then(tracking).testTag("$tagPrefix:$id")) {
         Box(modifier = Modifier.fillMaxWidth().graphicsLayer {
             alpha = progress.value
-            translationY = travel * (1f - progress.value)
-            scaleX = 0.985f + 0.015f * progress.value
-            scaleY = scaleX
+            if (spatial) {
+                translationY = travel * (1f - progress.value)
+                scaleX = 0.985f + 0.015f * progress.value
+                scaleY = scaleX
+            }
         }) {
             content()
         }
@@ -148,7 +157,9 @@ internal fun ContentEntranceViewport(
     content: @Composable () -> Unit,
 ) {
     val parent = LocalContentEntranceScope.current
+    val tabState = LocalTabContentEntranceState.current
     val ownState = remember { ContentEntranceState() }
+    val resolvedState = parent?.state ?: tabState ?: ownState
     val bounds = remember { mutableStateOf(Rect.Zero) }
     val density = LocalDensity.current
     val topInset = rememberUpdatedState(topVisibilityInset)
@@ -161,8 +172,8 @@ internal fun ContentEntranceViewport(
             Rect(rect.left, top, rect.right, maxOf(top, rect.bottom - bottomInset.value().toPx()))
         }.let { if (parent == null) it else it.intersect(parent.viewport.value) }
     } }
-    val scope = remember(parent, viewport, tagPrefix) { ContentEntranceScope(
-            parent?.state ?: ownState, viewport, tagPrefix ?: parent?.tagPrefix ?: "ContentArrival"
+    val scope = remember(parent, resolvedState, viewport, tagPrefix) { ContentEntranceScope(
+            resolvedState, viewport, tagPrefix ?: parent?.tagPrefix ?: "ContentArrival"
     ) }
     Box(modifier.onGloballyPositioned { bounds.value = it.boundsInWindow() }) {
         CompositionLocalProvider(LocalContentEntranceScope provides scope) {
@@ -177,10 +188,11 @@ internal fun PageContentEntrance(
     id: String,
     modifier: Modifier = Modifier,
     delayMillis: Int = 0,
+    spatial: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scope = checkNotNull(LocalContentEntranceScope.current) { "An entrance needs its page viewport" }
-    ContentEntrance(id, scope.state, { scope.viewport.value }, modifier, delayMillis, scope.tagPrefix) {
+    ContentEntrance(id, scope.state, { scope.viewport.value }, modifier, delayMillis, scope.tagPrefix, spatial) {
         // A lazy item can emit several siblings (for example a card and its bottom spacer).
         // Keep their original vertical layout rather than stacking them in the paint layer.
         Column(Modifier.fillMaxWidth()) { content() }

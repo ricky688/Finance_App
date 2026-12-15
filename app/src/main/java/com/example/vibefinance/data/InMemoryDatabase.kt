@@ -16,6 +16,8 @@ import com.example.vibefinance.data.entity.planCategoryMerge
 import com.example.vibefinance.data.entity.NotificationTemplate
 import com.example.vibefinance.data.entity.TemplateMatchResult
 import com.example.vibefinance.util.LocalAppManager
+import com.example.vibefinance.util.TransactionRevision
+import com.example.vibefinance.util.TransactionSyncMetadata
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
@@ -23,6 +25,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToLong
 
 object InMemoryDatabase {
@@ -44,6 +47,9 @@ object InMemoryDatabase {
     private var nextTransactionId = 1L
     private var nextSubscriptionId = 1L
     private var nextDiscountShopId = 1L
+    private var persistedTransactions = emptyMap<Long, TransactionEntity>()
+    private var transactionRevisions = emptyMap<Long, TransactionRevision>()
+    private var transactionDeletions = emptyMap<String, Long>()
 
     private var appContext: android.content.Context? = null
     internal val diskIoLock = Any()
@@ -275,6 +281,7 @@ object InMemoryDatabase {
         nextSubscriptionId = 1L
         nextDiscountShopId = 1L
         persistToDisk()
+        appContext?.let(com.example.vibefinance.service.IncomeReminders::clearForDataReplacement)
         }
     }
 
@@ -678,8 +685,18 @@ object InMemoryDatabase {
         require(key?.startsWith("notification:") == true) { "Missing notification identity" }
         require(transaction.amount.isFinite() && transaction.amount != 0.0) { "Invalid notification amount" }
         if (transactions.value.any { it.groupId == key }) return@synchronized false
-        val account = accounts.value.firstOrNull { it.id == transaction.accountId }
-            ?: return@synchronized false
+        insertTransactionAndBalances(transaction)
+    }
+
+    internal fun insertManualIncome(transaction: TransactionEntity, onCommitted: () -> Unit) = synchronized(diskIoLock) {
+        require(transaction.amount.isFinite() && transaction.amount < 0 &&
+            transaction.toAccountId == null && !transaction.isReimbursement && !transaction.isBalanceAdjustment)
+        check(insertTransactionAndBalances(transaction)) { "Income account no longer exists" }
+        onCommitted()
+    }
+
+    private fun insertTransactionAndBalances(transaction: TransactionEntity): Boolean {
+        val account = accounts.value.firstOrNull { it.id == transaction.accountId } ?: return false
         val id = nextTransactionId
 
         val toAccount = if (transaction.toAccountId != null && transaction.toAccountId != account.id) {
@@ -719,7 +736,7 @@ object InMemoryDatabase {
         nextTransactionId = id + 1L
         accounts.value = updatedAccounts
         transactions.value = updatedTransactions
-        true
+        return true
     }
 
     /** Upgrade a recently logged outgoing bank transfer into an atomic Octopus Top-Up transfer. */
@@ -885,6 +902,9 @@ object InMemoryDatabase {
         nextTransactionId = transactionIdCursor
         accounts.value = finalAccounts
         transactions.value = stagedTransactions
+        if (replaceExisting) {
+            appContext?.let(com.example.vibefinance.service.IncomeReminders::clearForDataReplacement)
+        }
         drafts.size
         }
         if (replaceExisting) {
@@ -907,6 +927,7 @@ object InMemoryDatabase {
         nextAccountId = 1L
         nextTransactionId = 1L
         persistToDisk()
+        appContext?.let(com.example.vibefinance.service.IncomeReminders::clearForDataReplacement)
         }
     }
 
@@ -925,6 +946,71 @@ object InMemoryDatabase {
 
     fun deleteTransactionWithBalances(id: Long): Boolean = synchronized(diskIoLock) {
         deleteMatchingTransactionsWithBalances { it.id == id }
+    }
+
+    /**
+     * Identifies exact duplicate transaction records (same timestamp, amount, accounts, category,
+     * description, and adjustment/reimbursement flags) introduced by legacy sync key mismatches.
+     * Never flags a transaction ID that is referenced as a parent expense by a reimbursement.
+     */
+    fun findExactDuplicateTransactionIds(source: List<TransactionEntity> = transactions.value): List<Long> {
+        val referencedExpenseIds = source.mapNotNullTo(mutableSetOf()) { it.reimbursementOf }
+        data class ExactDuplicateKey(
+            val timestamp: Long,
+            val amountCents: Long,
+            val accountId: Long,
+            val toAccountId: Long?,
+            val category: String,
+            val description: String,
+            val isBalanceAdjustment: Boolean,
+            val balanceAdjustmentDeltaCents: Long?,
+            val isExcludedFromDailyBudget: Boolean,
+            val reimbursementOf: Long?,
+            val isUnlinkedReimbursement: Boolean,
+        )
+        val duplicates = mutableListOf<Long>()
+        source.groupBy { tx ->
+            ExactDuplicateKey(
+                timestamp = tx.timestamp,
+                amountCents = (tx.amount * 100.0).roundToLong(),
+                accountId = tx.accountId,
+                toAccountId = tx.toAccountId,
+                category = tx.category,
+                description = tx.description,
+                isBalanceAdjustment = tx.isBalanceAdjustment,
+                balanceAdjustmentDeltaCents = tx.balanceAdjustmentDelta?.let { (it * 100.0).roundToLong() },
+                isExcludedFromDailyBudget = tx.isExcludedFromDailyBudget,
+                reimbursementOf = tx.reimbursementOf,
+                isUnlinkedReimbursement = tx.isUnlinkedReimbursement,
+            )
+        }.values.forEach { group ->
+            if (group.size > 1) {
+                val ordered = group.sortedWith(
+                    compareByDescending<TransactionEntity> { it.id in referencedExpenseIds }
+                        .thenBy { it.id }
+                )
+                ordered.drop(1).forEach { dup ->
+                    if (dup.id !in referencedExpenseIds) {
+                        duplicates += dup.id
+                    }
+                }
+            }
+        }
+        return duplicates
+    }
+
+    /**
+     * Removes exact duplicate transaction records WITHOUT modifying any account balances,
+     * and persists deletion tombstones so Google Drive Sync will not restore them.
+     */
+    fun removeExactDuplicatesWithoutChangingBalances(): Int = synchronized(diskIoLock) {
+        val duplicateIds = findExactDuplicateTransactionIds(transactions.value).toSet()
+        if (duplicateIds.isEmpty()) return@synchronized 0
+        val updatedTransactions = transactions.value.filterNot { it.id in duplicateIds }
+        com.example.vibefinance.util.Reimbursements.validate(updatedTransactions)
+        persistToDisk(transactionsSnapshot = updatedTransactions, throwOnFailure = true)
+        transactions.value = updatedTransactions
+        duplicateIds.size
     }
 
     private fun deleteMatchingTransactionsWithBalances(matches: (TransactionEntity) -> Boolean): Boolean {
@@ -1054,7 +1140,16 @@ object InMemoryDatabase {
             require(balance.isFinite()) { "Resulting balance must be finite" }
             account.copy(balance = balance)
         }
-        val updatedTransactions = transactions.value.map { if (it.id == updated.id) updated else it }
+        val updatedTransactions = transactions.value.map {
+            when {
+                it.id == updated.id -> updated
+                // Keep linked repayments aligned if the parent expense's budget-inclusion flag is toggled.
+                it.reimbursementOf == updated.id &&
+                    it.isExcludedFromDailyBudget != updated.isExcludedFromDailyBudget ->
+                    it.copy(isExcludedFromDailyBudget = updated.isExcludedFromDailyBudget)
+                else -> it
+            }
+        }
         com.example.vibefinance.util.Reimbursements.validate(updatedTransactions)
         persistToDisk(accountsSnapshot = updatedAccounts, transactionsSnapshot = updatedTransactions, throwOnFailure = true)
         accounts.value = updatedAccounts
@@ -1089,8 +1184,11 @@ object InMemoryDatabase {
         val now = System.currentTimeMillis()
         val ids = expected.map { it.id }.toSet()
         val updatedTransactions = transactions.value.filterNot { it.id in ids } + replacements
+        val deletedBatch = if (operation is BatchTransactionOperation.Delete) {
+            DeletedTransactionBatch(expected.toList(), now, transactionRevisions.filterKeys { it in ids }.mapValues { it.value.key })
+        } else null
         publishTransactionBatch(expected, replacements, updatedTransactions, now)
-        if (operation is BatchTransactionOperation.Delete) DeletedTransactionBatch(expected.toList(), now) else null
+        deletedBatch
     }
 
     fun restoreTransactionBatch(batch: DeletedTransactionBatch) = synchronized(diskIoLock) {
@@ -1101,13 +1199,14 @@ object InMemoryDatabase {
         require(records.all { it.id > 0 && it.id !in ids && it.accountId in accountIds &&
             (it.toAccountId == null || it.toAccountId in accountIds) }) { "Cannot restore changed accounts or duplicate records" }
         publishTransactionBatch(emptyList(), records, transactions.value + records, batch.appliedThrough,
-            maxOf(nextTransactionId, records.maxOf { it.id } + 1))
+            maxOf(nextTransactionId, records.maxOf { it.id } + 1), restoredSyncKeys = batch.syncKeys)
     }
 
     private fun publishTransactionBatch(
         removed: List<TransactionEntity>, added: List<TransactionEntity>, updatedTransactions: List<TransactionEntity>,
         appliedThrough: Long, nextId: Long = nextTransactionId,
-        subscriptionUpdates: List<SubscriptionEntity>? = null
+        subscriptionUpdates: List<SubscriptionEntity>? = null,
+        restoredSyncKeys: Map<Long, String> = emptyMap()
     ) {
         com.example.vibefinance.util.Reimbursements.validate(updatedTransactions)
         val byId = accounts.value.associateBy { it.id }
@@ -1137,7 +1236,8 @@ object InMemoryDatabase {
             it.copy(balance = balance)
         }
         persistToDisk(accountsSnapshot = updatedAccounts, transactionsSnapshot = updatedTransactions,
-            nextTransactionIdSnapshot = nextId, subscriptionsSnapshot = subscriptionUpdates, throwOnFailure = true)
+            nextTransactionIdSnapshot = nextId, subscriptionsSnapshot = subscriptionUpdates,
+            throwOnFailure = true, restoredSyncKeys = restoredSyncKeys)
         nextTransactionId = nextId
         accounts.value = updatedAccounts
         transactions.value = updatedTransactions
@@ -1145,15 +1245,49 @@ object InMemoryDatabase {
     }
 
     fun setStatementCycleOffset(expected: TransactionEntity, offset: Int?) = synchronized(diskIoLock) {
-        require(offset == null || offset == -1 || offset == 1)
+        val normalized = offset?.takeUnless { it == 0 }
+        require(normalized == null || normalized in com.example.vibefinance.util.CreditCardCycleCalculator.VALID_OFFSET_RANGE)
         val stored = transactions.value.firstOrNull { it.id == expected.id }
         require(stored != null && stored == expected && stored.toAccountId == null &&
             !stored.isBalanceAdjustment && stored.timestamp <= System.currentTimeMillis())
         require(accounts.value.any { it.id == stored.accountId && it.type == AccountType.CC })
-        if (stored.statementCycleOffset == offset) return@synchronized
-        val updated = transactions.value.map { if (it.id == stored.id) it.copy(statementCycleOffset = offset) else it }
+        if (stored.statementCycleOffset == normalized) return@synchronized
+        val updated = transactions.value.map { if (it.id == stored.id) it.copy(statementCycleOffset = normalized) else it }
         persistToDisk(transactionsSnapshot = updated, throwOnFailure = true)
         transactions.value = updated
+    }
+
+    /** Atomically updates statementCycleOffset for multiple credit card transactions in one disk write. */
+    fun batchSetStatementCycleOffsets(updates: Map<TransactionEntity, Int?>): Int = synchronized(diskIoLock) {
+        if (updates.isEmpty()) return@synchronized 0
+        val now = System.currentTimeMillis()
+        val ccAccountIds = accounts.value.asSequence()
+            .filter { it.type == AccountType.CC }
+            .mapTo(mutableSetOf()) { it.id }
+        val byId = transactions.value.associateBy { it.id }
+        val targetOffsets = mutableMapOf<Long, Int?>()
+        updates.forEach { (expected, rawOffset) ->
+            val normalized = rawOffset?.takeUnless { it == 0 }
+            require(normalized == null || normalized in com.example.vibefinance.util.CreditCardCycleCalculator.VALID_OFFSET_RANGE) {
+                "Statement cycle offset out of supported range"
+            }
+            val stored = byId[expected.id]
+            require(
+                stored != null && stored == expected && stored.toAccountId == null &&
+                    !stored.isBalanceAdjustment && stored.timestamp <= now &&
+                    stored.accountId in ccAccountIds
+            ) { "Transaction changed while updating statement period; reopen and try again" }
+            if (stored.statementCycleOffset != normalized) {
+                targetOffsets[stored.id] = normalized
+            }
+        }
+        if (targetOffsets.isEmpty()) return@synchronized 0
+        val updated = transactions.value.map { tx ->
+            if (tx.id in targetOffsets) tx.copy(statementCycleOffset = targetOffsets[tx.id]) else tx
+        }
+        persistToDisk(transactionsSnapshot = updated, throwOnFailure = true)
+        transactions.value = updated
+        targetOffsets.size
     }
 
     fun updateTransaction(transaction: TransactionEntity) = synchronized(diskIoLock) {
@@ -1238,7 +1372,8 @@ object InMemoryDatabase {
         categoryRulesSnapshot: CategoryMergeRules? = null,
         nextAccountIdSnapshot: Long? = null,
         nextTransactionIdSnapshot: Long? = null,
-        throwOnFailure: Boolean = false
+        throwOnFailure: Boolean = false,
+        restoredSyncKeys: Map<Long, String> = emptyMap()
     ) = synchronized(diskIoLock) {
         val ctx = appContext ?: if (throwOnFailure) {
             throw IllegalStateException("Storage is not initialized")
@@ -1284,10 +1419,30 @@ object InMemoryDatabase {
             root.put("accounts", accountsArr)
 
             // transactions
+            val currentTransactions = (transactionsSnapshot ?: transactions.value).associateBy { it.id }
+            val now = System.currentTimeMillis()
+            val deletions = transactionDeletions.toMutableMap()
+            transactionRevisions.forEach { (id, revision) ->
+                if (id !in currentTransactions) {
+                    deletions[revision.key] = maxOf(now, revision.modifiedAt + 1, deletions.getOrDefault(revision.key, 0L) + 1)
+                }
+            }
+            val revisions = currentTransactions.mapValues { (id, tx) ->
+                val previous = transactionRevisions[id]
+                if (previous != null && persistedTransactions[id] == tx) {
+                    previous
+                } else {
+                    val key = previous?.key ?: restoredSyncKeys[id] ?: UUID.randomUUID().toString()
+                    TransactionRevision(key, maxOf(now, (previous?.modifiedAt ?: 0L) + 1, deletions.getOrDefault(key, 0L) + 1))
+                }
+            }
             val txArr = JSONArray()
-            for (tx in transactionsSnapshot ?: transactions.value) {
+            for (tx in currentTransactions.values) {
                 val obj = JSONObject()
                 obj.put("id", tx.id)
+                val revision = revisions.getValue(tx.id)
+                obj.put(TransactionSyncMetadata.KEY, revision.key)
+                obj.put(TransactionSyncMetadata.MODIFIED_AT, revision.modifiedAt)
                 obj.put("amount", tx.amount)
                 tx.reimbursementOf?.let { obj.put("reimbursementOf", it) }
                 obj.put("isUnlinkedReimbursement", tx.isUnlinkedReimbursement)
@@ -1318,6 +1473,7 @@ object InMemoryDatabase {
                 txArr.put(obj)
             }
             root.put("transactions", txArr)
+            root.put(TransactionSyncMetadata.DELETIONS, JSONObject(deletions))
 
             // budgets
             val budgetsArr = JSONArray()
@@ -1411,6 +1567,9 @@ object InMemoryDatabase {
                 fos = atomicFile.startWrite()
                 fos.write(jsonString.toByteArray(Charsets.UTF_8))
                 atomicFile.finishWrite(fos)
+                transactionRevisions = revisions
+                persistedTransactions = currentTransactions
+                transactionDeletions = deletions
             } catch (e: Exception) {
                 if (fos != null) {
                     atomicFile.failWrite(fos)
@@ -1433,6 +1592,9 @@ object InMemoryDatabase {
     internal fun reloadAfterFullRestore(context: android.content.Context) = synchronized(diskIoLock) {
         accounts.value = emptyList()
         transactions.value = emptyList()
+        persistedTransactions = emptyMap()
+        transactionRevisions = emptyMap()
+        transactionDeletions = emptyMap()
         budgets.value = emptyList()
         subscriptions.value = emptyList()
         discountShops.value = emptyList()
@@ -1528,6 +1690,7 @@ object InMemoryDatabase {
             }
 
             // transactions
+            transactionDeletions = TransactionSyncMetadata.deletions(root)
             if (root.has("transactions")) {
                 val arr = root.getJSONArray("transactions")
                 val list = mutableListOf<TransactionEntity>()
@@ -1559,13 +1722,17 @@ object InMemoryDatabase {
                             startLatitude = if (obj.has("startLatitude") && !obj.isNull("startLatitude")) obj.getDouble("startLatitude") else null,
                             startLongitude = if (obj.has("startLongitude") && !obj.isNull("startLongitude")) obj.getDouble("startLongitude") else null,
                             startLocationName = if (obj.has("startLocationName") && !obj.isNull("startLocationName")) obj.getString("startLocationName") else null,
-                            statementCycleOffset = obj.opt("statementCycleOffset")?.toString()?.toIntOrNull()?.takeIf { it == -1 || it == 1 },
+                            statementCycleOffset = obj.opt("statementCycleOffset")?.toString()?.toIntOrNull()?.takeIf {
+                                it in com.example.vibefinance.util.CreditCardCycleCalculator.VALID_OFFSET_RANGE && it != 0
+                            },
                             notificationPackage = if (obj.has("notificationPackage") && !obj.isNull("notificationPackage")) obj.getString("notificationPackage") else null,
                             notificationTitle = if (obj.has("notificationTitle") && !obj.isNull("notificationTitle")) obj.getString("notificationTitle") else null,
                             notificationText = if (obj.has("notificationText") && !obj.isNull("notificationText")) obj.getString("notificationText") else null
                         )
                     )
                 }
+                transactionRevisions = TransactionSyncMetadata.revisions(TransactionSyncMetadata.rows(arr))
+                persistedTransactions = list.associateBy { it.id }
                 transactions.value = list
                 if (list.isNotEmpty()) {
                     val maxId = list.maxOf { it.id }

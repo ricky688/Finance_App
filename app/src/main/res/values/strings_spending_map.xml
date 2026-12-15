@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="spending_map_tab">Map</string>
+    <string name="spending_map_title">Spending map</string>
+    <string name="spending_map_empty">No expenses with a saved location this period</string>
+    <string name="spending_map_mapped_amount">%1$d mapped · %2$s</string>
+    <string name="spending_map_missing_count">%1$d without a saved location</string>
+    <string name="spending_map_fit_all">View all places</string>
+    <string name="spending_map_period_records">Period transactions</string>
+    <string name="spending_map_place_records">Transactions at these places</string>
+    <string name="history_analytics_summary">%1$s · %2$s</string>
+</resources>

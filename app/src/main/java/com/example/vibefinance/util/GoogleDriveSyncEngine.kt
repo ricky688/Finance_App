@@ -52,6 +52,7 @@ object GoogleDriveSyncEngine {
 
     private const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
     private const val SYNC_FILE_NAME = "vibefinance_sync.json"
+    private const val SYNC_WRITE_ATTEMPTS = 3
 
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -152,22 +153,23 @@ object GoogleDriveSyncEngine {
 
     suspend fun sync(context: Context, silent: Boolean = false): Boolean = runSyncAction(context, silent) { token ->
         val existingFileId = findSyncFile(token)
-        val localSnapshot = InMemoryDatabase.snapshotForBackup()
-
-        if (existingFileId != null) {
-            val remoteContent = downloadFile(token, existingFileId)
-            val remoteJson = JSONObject(remoteContent)
-            val mergeResult = SyncMergeEngine.merge(localSnapshot, remoteJson)
-
-            if (mergeResult.localChanged) {
-                InMemoryDatabase.applySyncedData(context, mergeResult.mergedJson)
-            }
-            if (mergeResult.remoteChanged || mergeResult.localChanged) {
-                updateFile(token, existingFileId, mergeResult.mergedJson.toString())
-            }
-        } else {
-            createFile(token, localSnapshot.toString())
+        if (existingFileId == null) {
+            createFile(token, InMemoryDatabase.snapshotForBackup().toString())
+            return@runSyncAction
         }
+
+        repeat(SYNC_WRITE_ATTEMPTS) {
+            val remote = downloadFile(token, existingFileId)
+            val mergeResult = synchronized(InMemoryDatabase.diskIoLock) {
+                SyncMergeEngine.merge(InMemoryDatabase.snapshotForBackup(), remote.content).also {
+                    if (it.localChanged) InMemoryDatabase.applySyncedData(context, it.mergedJson)
+                }
+            }
+            if (!mergeResult.remoteChanged ||
+                updateFile(token, existingFileId, mergeResult.mergedJson.toString(), remote.etag)
+            ) return@runSyncAction
+        }
+        error("Google Drive sync file changed during upload")
     }
 
     /** Overwrites the remote Google Drive sync snapshot with the local database state. */
@@ -185,9 +187,7 @@ object GoogleDriveSyncEngine {
     suspend fun forceDownload(context: Context): Boolean = runSyncAction(context) { token ->
         val existingFileId = findSyncFile(token)
             ?: throw IllegalStateException("No cloud sync backup found")
-        val remoteContent = downloadFile(token, existingFileId)
-        val remoteJson = JSONObject(remoteContent)
-        InMemoryDatabase.applySyncedData(context, remoteJson)
+        InMemoryDatabase.applySyncedData(context, downloadFile(token, existingFileId).content)
     }
 
     private suspend inline fun runSyncAction(
@@ -195,7 +195,8 @@ object GoogleDriveSyncEngine {
         silent: Boolean = false,
         crossinline block: suspend (token: String) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
-        if (_syncStatus.value is GoogleDriveSyncStatus.Syncing) {
+        val previousStatus = _syncStatus.value
+        if (previousStatus is GoogleDriveSyncStatus.Syncing) {
             return@withContext false
         }
 
@@ -213,7 +214,7 @@ object GoogleDriveSyncEngine {
             return@withContext false
         }
 
-        _syncStatus.value = GoogleDriveSyncStatus.Syncing
+        if (!_syncStatus.compareAndSet(previousStatus, GoogleDriveSyncStatus.Syncing)) return@withContext false
 
         try {
             val token = GoogleAuthUtil.getToken(
@@ -252,7 +253,8 @@ object GoogleDriveSyncEngine {
         conn.readTimeout = 15000
 
         try {
-            if (conn.responseCode == 200) {
+            val status = conn.responseCode
+            if (status == 200) {
                 val reader = BufferedReader(InputStreamReader(conn.inputStream))
                 val response = reader.readText()
                 reader.close()
@@ -261,14 +263,16 @@ object GoogleDriveSyncEngine {
                 if (files != null && files.length() > 0) {
                     return files.getJSONObject(0).getString("id")
                 }
-            }
+            } else error("Drive lookup failed with HTTP $status")
         } finally {
             conn.disconnect()
         }
         return null
     }
 
-    private fun downloadFile(token: String, fileId: String): String {
+    private data class DownloadedSync(val content: JSONObject, val etag: String?)
+
+    private fun downloadFile(token: String, fileId: String): DownloadedSync {
         val url = URL("https://www.googleapis.com/drive/v3/files/$fileId?alt=media")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
@@ -281,7 +285,7 @@ object GoogleDriveSyncEngine {
                 val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
                 val content = reader.readText()
                 reader.close()
-                return content
+                return DownloadedSync(JSONObject(content), conn.getHeaderField("ETag"))
             } else {
                 throw Exception("Drive download failed with HTTP ${conn.responseCode}")
             }
@@ -329,12 +333,13 @@ object GoogleDriveSyncEngine {
         }
     }
 
-    private fun updateFile(token: String, fileId: String, content: String) {
+    private fun updateFile(token: String, fileId: String, content: String, etag: String? = null): Boolean {
         val url = URL("https://www.googleapis.com/upload/drive/v3/files/$fileId?uploadType=media")
         val conn = url.openConnection() as HttpURLConnection
         conn.requestMethod = "PATCH"
         conn.setRequestProperty("Authorization", "Bearer $token")
         conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        etag?.let { conn.setRequestProperty("If-Match", it) }
         conn.doOutput = true
         conn.connectTimeout = 15000
         conn.readTimeout = 15000
@@ -345,9 +350,10 @@ object GoogleDriveSyncEngine {
             writer.flush()
             writer.close()
 
-            if (conn.responseCode !in 200..299) {
-                throw Exception("Drive update failed with HTTP ${conn.responseCode}")
-            }
+            val status = conn.responseCode
+            if (status == HttpURLConnection.HTTP_PRECON_FAILED && etag != null) return false
+            if (status !in 200..299) error("Drive update failed with HTTP $status")
+            return true
         } finally {
             conn.disconnect()
         }

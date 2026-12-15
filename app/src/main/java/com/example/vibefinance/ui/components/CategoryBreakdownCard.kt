@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.luminance
 import com.example.vibefinance.theme.ChartColors
+import com.example.vibefinance.ui.home.categoryAnalyticsKey
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +30,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -67,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
@@ -107,7 +111,9 @@ fun CategoryBreakdownCard(
     searchActive: Boolean = false,
     searchExpanded: Boolean = false,
     searchSummary: String? = null,
-    onSelectTransactions: (() -> Unit)? = null
+    onSelectTransactions: (() -> Unit)? = null,
+    expanded: Boolean = true,
+    onExpandedChange: ((Boolean) -> Unit)? = null
 ) {
     var actionsExpanded by remember { mutableStateOf(false) }
     val haptic = rememberVibeHapticFeedback()
@@ -115,15 +121,15 @@ fun CategoryBreakdownCard(
         transactions.filter { it.toAccountId == null && !it.isBalanceAdjustment && it.amount > 0 }
     }
     val totalExpense = remember(expenseTransactions) { expenseTransactions.sumOf { it.amount } }
-    val categoryTotals = remember(expenseTransactions) {
-        expenseTransactions.groupBy { it.category }
-            .mapValues { entry -> entry.value.sumOf { it.amount } }
+    val groupedExpenses = remember(expenseTransactions) {
+        expenseTransactions.groupBy { categoryAnalyticsKey(it.category) }
+            .values.associateBy { it.first().category }
+    }
+    val categoryTotals = remember(groupedExpenses) {
+        groupedExpenses.mapValues { (_, entries) -> entries.sumOf { it.amount } }
             .entries.sortedByDescending { it.value }
     }
-
-    val categoryCounts = remember(expenseTransactions) {
-        expenseTransactions.groupBy { it.category }.mapValues { it.value.size }
-    }
+    val categoryCounts = remember(groupedExpenses) { groupedExpenses.mapValues { it.value.size } }
 
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f || isSystemInDarkTheme()
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -136,7 +142,11 @@ fun CategoryBreakdownCard(
         )
     }
 
-    val activeCategory = selectedCategory
+    val activeCategory = selectedCategory?.let { selected ->
+        categoryTotals.firstOrNull { analyticsCategoryMatches(it.key, selected) }?.key ?: selected
+    }
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val effects = com.example.vibefinance.theme.VibeMotion.fastEffects<Float>()
     var lastVisibleCategory by remember { mutableStateOf<String?>(null) }
     SideEffect {
         if (activeCategory != null) lastVisibleCategory = activeCategory
@@ -146,9 +156,8 @@ fun CategoryBreakdownCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("CategoryAnalyticsCard")
-            .animateContentSize(
-                animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial()
-            ),
+            .then(if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL) Modifier else
+                Modifier.animateContentSize(animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial())),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
         border = BorderStroke(
@@ -164,32 +173,50 @@ fun CategoryBreakdownCard(
         ) {
             // Secondary file actions occupy one touch target; title and hint wrap normally.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                    modifier = Modifier.size(34.dp)) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.PieChart, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                val toggleLabel = stringResource(if (expanded) R.string.settings_section_expanded else R.string.settings_section_collapsed)
+                Row(
+                    modifier = Modifier.weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .then(if (onExpandedChange == null) Modifier else Modifier
+                            .testTag("CategoryAnalyticsExpand")
+                            .semantics { stateDescription = toggleLabel }
+                            .clickable { onExpandedChange(!expanded) }),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                        modifier = Modifier.size(34.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.PieChart, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.category_analytics_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.fillMaxWidth().testTag("CategoryAnalyticsTitle")
-                    )
-                    val localizedCategory = selectedCategory?.let {
-                        com.example.vibefinance.ui.home.getCategoryDisplayName(it)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.category_analytics_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth().testTag("CategoryAnalyticsTitle")
+                        )
+                        val localizedCategory = selectedCategory?.let {
+                            com.example.vibefinance.ui.home.getCategoryDisplayName(it)
+                        }
+                        Text(
+                            text = if (localizedCategory != null) stringResource(R.string.category_analytics_filtering, localizedCategory)
+                                else if (!expanded) stringResource(R.string.history_analytics_summary, periodLabel,
+                                    String.format(Locale.US, "HK$ %,.2f", totalExpense))
+                                else searchSummary ?: stringResource(R.string.category_tap_to_filter),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (localizedCategory != null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().testTag("CategoryAnalyticsHint")
+                        )
                     }
-                    Text(
-                        text = if (localizedCategory != null) stringResource(R.string.category_analytics_filtering, localizedCategory)
-                            else searchSummary ?: stringResource(R.string.category_tap_to_filter),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (localizedCategory != null) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().testTag("CategoryAnalyticsHint")
-                    )
+                    if (onExpandedChange != null) {
+                        Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null,
+                            modifier = Modifier.padding(start = 4.dp).size(20.dp))
+                    }
                 }
                 if (onSelectTransactions != null) {
                     IconButton(onClick = onSelectTransactions, modifier = Modifier.testTag("HistorySelectOpen")) {
@@ -211,7 +238,7 @@ fun CategoryBreakdownCard(
                         }
                     }
                 }
-                if (selectedCategory != null) {
+                if (selectedCategory != null && expanded) {
                     IconButton(
                         onClick = { onSelectCategory?.invoke(null) },
                         modifier = Modifier.testTag("CategoryAnalyticsReset")
@@ -250,6 +277,14 @@ fun CategoryBreakdownCard(
                 }
             }
 
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                    androidx.compose.animation.EnterTransition.None else fadeIn(effects),
+                exit = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                    androidx.compose.animation.ExitTransition.None else fadeOut(effects)
+            ) {
+            Column {
             if (onSelectPeriod != null) {
                 Spacer(modifier = Modifier.height(12.dp))
                 val modes = CategoryAnalyticsPeriodMode.entries.filter {
@@ -537,12 +572,13 @@ fun CategoryBreakdownCard(
                                     onSelectCategory?.invoke(newCat)
                                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 }
+                                .heightIn(min = 48.dp)
                                 .padding(horizontal = horizontalPadding, vertical = 6.dp)
                                 .alpha(rowAlpha),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
                                         .size(dotSize)
@@ -557,24 +593,28 @@ fun CategoryBreakdownCard(
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = String.format(Locale.US, "HK$ %,.2f", entry.value),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                                 Text(
                                     text = String.format(Locale.US, "%.1f%%", percentage),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = String.format(Locale.US, "HK$ %,.0f", entry.value),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
                     }
                 }
             }
+            }
+            }
         }
     }
 }
+
+internal fun analyticsCategoryMatches(first: String, second: String): Boolean =
+    categoryAnalyticsKey(first) == categoryAnalyticsKey(second)

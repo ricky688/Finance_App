@@ -125,7 +125,8 @@ sealed interface FinanceIntent {
         val customIcon: String? = null,
         val latitude: Double? = null,
         val longitude: Double? = null,
-        val locationName: String? = null
+        val locationName: String? = null,
+        val userEnteredIncome: Boolean = false
     ) : FinanceIntent
     data class AddInstallmentTransaction(
         val amount: Double,
@@ -141,6 +142,7 @@ sealed interface FinanceIntent {
     data class EditTransaction(val oldTx: TransactionEntity, val newTx: TransactionEntity,
         val requestId: String? = null, val repaymentExpense: TransactionEntity? = null) : FinanceIntent
     data class SetStatementCycleOffset(val expected: TransactionEntity, val offset: Int?) : FinanceIntent
+    data class BatchSetStatementCycleOffsets(val updates: Map<TransactionEntity, Int?>, val silentToast: Boolean = false) : FinanceIntent
     data class RestoreTransaction(val tx: TransactionEntity) : FinanceIntent
     data class BatchTransactions(val requestId: String, val expected: List<TransactionEntity>,
         val operation: com.example.vibefinance.data.BatchTransactionOperation) : FinanceIntent
@@ -260,6 +262,12 @@ class FinanceViewModel @Inject constructor(
     fun clearRequestedTab() {
         _requestedTab.value = null
     }
+
+    private val _requestedIncomeReminder = MutableStateFlow(false)
+    internal val requestedIncomeReminder = _requestedIncomeReminder.asStateFlow()
+
+    internal fun requestIncomeReminder() { _requestedIncomeReminder.value = true }
+    internal fun clearRequestedIncomeReminder() { _requestedIncomeReminder.value = false }
 
     private val _requestedPaymentCategory = MutableStateFlow<String?>(null)
     val requestedPaymentCategory = _requestedPaymentCategory.asStateFlow()
@@ -483,7 +491,22 @@ class FinanceViewModel @Inject constructor(
                             longitude = intent.longitude,
                             locationName = intent.locationName
                         )
-                        transactionRepository.insertTransaction(tx)
+                        if (intent.userEnteredIncome) {
+                            withContext(Dispatchers.IO) {
+                                com.example.vibefinance.data.InMemoryDatabase.insertManualIncome(tx) {
+                                    try {
+                                        val category = uiState.value.categoryMergeRules.resolve(tx.category, CategoryKind.INCOME)
+                                            .takeUnless { it.isBlank() || it.equals("Income", true) || it.equals("Other Income", true) }
+                                        com.example.vibefinance.data.IncomeReminderStore.get(application)
+                                            .record(java.time.ZonedDateTime.now(), category)
+                                    } catch (_: java.io.IOException) {
+                                        android.util.Log.w("IncomeReminder", "Unable to save learning sample")
+                                    }
+                                }
+                            }
+                        } else {
+                            transactionRepository.insertTransaction(tx)
+                        }
                         
                         // Learn Merchant Categorization Rule
                         if (intent.description.isNotBlank()) {
@@ -493,6 +516,7 @@ class FinanceViewModel @Inject constructor(
                         _uiEvents.emit(FinanceUiEvent.HapticSuccess)
                         _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.feedback_transaction_recorded)))
                     } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
                         _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.feedback_error, e.localizedMessage ?: e.javaClass.simpleName)))
                     }
                 }
@@ -592,6 +616,22 @@ class FinanceViewModel @Inject constructor(
                         }
                         _uiEvents.emit(FinanceUiEvent.HapticSuccess)
                         _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.statement_cycle_saved)))
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.statement_cycle_save_failed)))
+                    }
+                }
+                is FinanceIntent.BatchSetStatementCycleOffsets -> {
+                    try {
+                        val changed = withContext(Dispatchers.IO) {
+                            transactionRepository.batchSetStatementCycleOffsets(intent.updates)
+                        }
+                        if (changed > 0) {
+                            _uiEvents.emit(FinanceUiEvent.HapticSuccess)
+                            if (!intent.silentToast) {
+                                _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.statement_cycle_saved)))
+                            }
+                        }
                     } catch (e: Exception) {
                         if (e is kotlinx.coroutines.CancellationException) throw e
                         _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.statement_cycle_save_failed)))

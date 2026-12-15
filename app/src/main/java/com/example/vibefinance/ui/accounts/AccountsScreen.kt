@@ -89,6 +89,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -101,6 +102,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.Check
@@ -437,11 +439,12 @@ internal fun accountAccent(type: AccountType, key: String?): AccountAccent {
 @Composable
 fun AssetCardItem(
     account: AccountEntity,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     /** Fill the available width at the standard card ratio (1.586:1) instead of 248 x 152dp. */
     fillWidth: Boolean = false,
     elevation: androidx.compose.ui.unit.Dp = 6.dp,
+    hideAmounts: Boolean = false,
 ) {
     val context = LocalContext.current
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -483,7 +486,7 @@ fun AssetCardItem(
         modifier = modifier
             .then(if (fillWidth) Modifier.fillMaxWidth().aspectRatio(1.586f) else Modifier.width(248.dp).height(152.dp))
             .clip(RoundedCornerShape(20.dp))
-            .bouncyClickable(shape = RoundedCornerShape(20.dp)) { onClick() },
+            .then(if (onClick != null) Modifier.bouncyClickable(shape = RoundedCornerShape(20.dp)) { onClick() } else Modifier),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isDefaultLight) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceVariant
@@ -606,23 +609,23 @@ fun AssetCardItem(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = accountBalanceLabel(account),
                             style = MaterialTheme.typography.labelSmall,
                             color = cardInk.copy(alpha = 0.65f),
                             fontWeight = FontWeight.Bold
                         )
-                        com.example.vibefinance.ui.components.RollingNumberText(
-                            text = accountBalanceText(account),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
-                            color = cardInk
+                        androidx.compose.foundation.text.BasicText(
+                            text = if (hideAmounts) "••••" else accountBalanceText(account),
+                            style = MaterialTheme.typography.titleLarge.copy(color = cardInk, fontWeight = FontWeight.Black),
+                            autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 22.sp),
+                            maxLines = 1,
                         )
                     }
 
                     val limit = account.creditLimit
-                    if (account.type == AccountType.CC && limit != null && limit > 0.0) {
+                    if (!hideAmounts && account.type == AccountType.CC && limit != null && limit > 0.0) {
                         val ratio = (account.balance / limit).coerceIn(0.0, 1.0).toFloat()
                         val percent = (ratio * 100).toInt()
                         val indicatorColor = when {
@@ -891,9 +894,11 @@ fun AccountsScreen(
 
     val useInspector = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
         ?: LocalConfiguration.current.screenWidthDp.dp) >= 600.dp
-    var inspectedAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
-    LaunchedEffect(filteredAccounts, state.isLoading) {
-        if (!state.isLoading && filteredAccounts.none { it.id == inspectedAccountId }) inspectedAccountId = null
+    val inspectedAccountId = editorState.overviewAccountId
+    LaunchedEffect(state.accounts, inspectedAccountId, state.isLoading) {
+        if (!state.isLoading && inspectedAccountId != null && state.accounts.none { it.id == inspectedAccountId }) {
+            editorState.closeOverview()
+        }
     }
     val accountList: @Composable () -> Unit = {
     ContentEntranceViewport(
@@ -1141,6 +1146,7 @@ fun AccountsScreen(
                                             contentDescription = stringResource(R.string.ah_add_asset),
                                             modifier = Modifier
                                                 .size(SplitButtonDefaults.TrailingIconSize)
+                                                .then(com.example.vibefinance.ui.components.LocalPostPressIconBounce.current)
                                                 .graphicsLayer { rotationZ = menuArrowRotation }
                                         )
                                     }
@@ -1619,10 +1625,7 @@ fun AccountsScreen(
                                                 isLastInGroup = index == groupAccounts.lastIndex,
                                                 isSelected = isRowSelected,
                                                 onEditClick = {
-                                                    editorState.open(accountId = account.id)
-                                                },
-                                                onEditWithBounds = { bounds ->
-                                                    if (useInspector) inspectedAccountId = account.id else editorState.open(accountId = account.id, sourceBounds = bounds)
+                                                    editorState.showOverview(account.id)
                                                 },
                                                 onBalanceClick = { balanceAccount = account },
                                                 onHistoryClick = { onViewAccountHistory(account.id) },
@@ -1635,13 +1638,7 @@ fun AccountsScreen(
                                                 account = account,
                                                 transactions = state.transactions,
                                                 onEditClick = {
-                                                    editorState.open(accountId = account.id)
-                                                },
-                                                onEditWithBounds = { bounds ->
-                                                    if (useInspector) inspectedAccountId = account.id else editorState.open(accountId = account.id, sourceBounds = bounds)
-                                                },
-                                                onEditButtonWithBounds = { bounds ->
-                                                    editorState.open(accountId = account.id, sourceBounds = bounds)
+                                                    editorState.showOverview(account.id)
                                                 },
                                                 onBalanceClick = { balanceAccount = account },
                                                 onHistoryClick = { onViewAccountHistory(account.id) },
@@ -1674,18 +1671,60 @@ fun AccountsScreen(
         // opens over its own preview. Both use the staggered content entrance (no card flight).
         // Adding clears the selection, so tapping any account (even the one shown before) closes
         // the editor and opens that account's detail.
-        val addingAsset = editorPane != null && editorState.isOpen && editorState.accountId == null
-        LaunchedEffect(addingAsset) { if (addingAsset) inspectedAccountId = null }
-        LaunchedEffect(inspectedAccountId) {
-            val id = inspectedAccountId
-            if (id != null && editorPane != null && editorState.isOpen && editorState.accountId != id) editorState.close()
+        var assetsDualPane by remember { mutableStateOf(false) }
+        var hasAutoOpenedAssetAdd by remember { mutableStateOf(false) }
+        LaunchedEffect(assetsDualPane, editorPane != null) {
+            if (assetsDualPane && editorPane != null && !hasAutoOpenedAssetAdd &&
+                inspectedAccountId == null && !editorState.isOpen && !editorState.isTransitionActive
+            ) {
+                hasAutoOpenedAssetAdd = true
+                editorState.open()
+            }
         }
         val editorShowing = editorPane != null && (editorState.isOpen || editorState.isTransitionActive)
         val paneId = if (editorShowing) editorState.accountId?.takeIf { it == inspectedAccountId } ?: ASSET_EDITOR_PANE_ID
             else inspectedAccountId
         com.example.vibefinance.ui.main.AdaptiveRecordScene(paneId,
-            { if (editorShowing) editorState.close() else inspectedAccountId = null }, modifier, accountList,
-            instantDetail = editorShowing) { id ->
+            { if (!editorShowing) editorState.closeOverview() }, modifier, accountList,
+            hasActiveDialog = editorShowing,
+            instantDetail = editorShowing,
+            onDualPaneChanged = { assetsDualPane = it },
+            placeholderContent = {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.widthIn(max = 420.dp).padding(24.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = stringResource(com.example.vibefinance.R.string.adaptive_choose_record),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        CompletePressFilledTonalButton(
+                            onClick = { editorState.open() },
+                            shapes = AppButtonDefaults.shapes()
+                        ) {
+                            Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(com.example.vibefinance.R.string.btn_add_account))
+                        }
+                    }
+                }
+            }
+        ) { id ->
           Box(Modifier.fillMaxSize()) {
             state.accounts.firstOrNull { it.id == id }?.let { account ->
                 ContentEntranceViewport(
@@ -1702,22 +1741,23 @@ fun AccountsScreen(
                             .padding(top = topContentPadding, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        // Card preview on top of the account's history; tapping it opens the editor
-                        // in this pane with the staggered content entrance.
                         PageContentEntrance("inspect-card:${account.id}") {
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.TopCenter) {
-                                AssetCardItem(
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                AssetOverviewSummary(
                                     account = account,
-                                    onClick = {
-                                        com.example.vibefinance.util.VibeHaptics.selection(hapticView)
-                                        editorState.open(accountId = id)
-                                    },
-                                    fillWidth = true,
-                                    elevation = 0.dp,
-                                    modifier = Modifier
-                                        .widthIn(max = 440.dp)
-                                        .testTag("AccountPaneCardPreview")
+                                    transactions = state.transactions,
+                                    hideAmounts = state.hideAmounts,
+                                    modifier = Modifier.widthIn(max = 440.dp).testTag("AccountPaneCardPreview"),
                                 )
+                                CompletePressButton(
+                                    onClick = { if (!editorState.isOpen) editorState.open(accountId = id) },
+                                    modifier = Modifier.align(Alignment.End).testTag("AssetOverviewEdit"),
+                                    shapes = AppButtonDefaults.shapes(),
+                                ) { Text(stringResource(R.string.btn_edit)) }
                             }
                         }
                         AccountTransactionInspection(
@@ -1745,7 +1785,8 @@ fun AccountsScreen(
             transactions = state.transactions,
             hideAmounts = state.hideAmounts,
             onDismiss = { statementAccountId = null },
-            onSetOffset = { transaction, offset -> onIntent(FinanceIntent.SetStatementCycleOffset(transaction, offset)) }
+            onSetOffset = { transaction, offset -> onIntent(FinanceIntent.SetStatementCycleOffset(transaction, offset)) },
+            onBatchSetOffsets = { updates -> onIntent(FinanceIntent.BatchSetStatementCycleOffsets(updates, silentToast = true)) }
         )
     }
     accountForAppPicker?.let { targetAccount ->
@@ -1848,7 +1889,8 @@ fun AccountsScreen(
     }
 
     if (renderEditor) {
-        AssetEditorHost(state, editorState, onIntent, saveResult, onAccountCreated, onDismissCreate)
+        AssetEditorHost(state, editorState, onIntent, saveResult, onAccountCreated, onDismissCreate,
+            onViewAccountHistory = onViewAccountHistory)
     }
 
 
@@ -3484,6 +3526,7 @@ fun ExpressiveAccountListItem(
                     IconButton(
                         onClick = { onEditButtonWithBounds?.invoke(itemBounds) ?: onEditClick() },
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(32.dp)
                             .clip(CircleShape)
                             .background(
@@ -3492,8 +3535,8 @@ fun ExpressiveAccountListItem(
                             )
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = stringResource(R.string.btn_edit_account),
+                            imageVector = Icons.Default.Info,
+                            contentDescription = stringResource(R.string.asset_overview_title),
                             tint = if (hasCustomTheme) Color.White.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                             modifier = Modifier.size(15.dp)
                         )

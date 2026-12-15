@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.example.vibefinance.data.entity.AccountEntity
 import com.example.vibefinance.data.entity.AccountType
 import com.example.vibefinance.ui.AccountSaveResult
@@ -28,6 +30,12 @@ class AssetEditorState {
         private set
 
     var accountId by mutableStateOf<Long?>(null)
+        private set
+
+    var overviewAccountId by mutableStateOf<Long?>(null)
+        private set
+
+    internal var requestedOverviewId by mutableStateOf<Long?>(null)
         private set
 
     var prefillAccount by mutableStateOf<AccountEntity?>(null)
@@ -52,6 +60,8 @@ class AssetEditorState {
         tab: String? = null,
         sourceBounds: Rect? = null,
     ) {
+        if (overviewAccountId != accountId) overviewAccountId = null
+        requestedOverviewId = null
         this.accountId = accountId
         prefillAccount = prefill
         originPaymentId = paymentId
@@ -63,6 +73,27 @@ class AssetEditorState {
 
     fun close() {
         isOpen = false
+        requestedOverviewId?.let { overviewAccountId = it }
+        requestedOverviewId = null
+    }
+
+    fun showOverview(id: Long) {
+        if (isOpen && accountId != id) {
+            if (accountId != null) {
+                requestedOverviewId = id
+                return
+            }
+            close()
+        }
+        overviewAccountId = id
+    }
+
+    internal fun cancelOverviewRequest() {
+        requestedOverviewId = null
+    }
+
+    fun closeOverview() {
+        overviewAccountId = null
     }
 
     companion object {
@@ -77,6 +108,8 @@ class AssetEditorState {
                         it.originPaymentId.orEmpty(),
                         it.originTab.orEmpty(),
                         it.cardBounds?.let { r -> "${r.left},${r.top},${r.right},${r.bottom}" }.orEmpty(),
+                        it.overviewAccountId ?: -1L,
+                        it.requestedOverviewId ?: -1L,
                     )
                 },
                 restore = { saved ->
@@ -90,6 +123,8 @@ class AssetEditorState {
                                 ?.let(::decodeEditorAccount)
                         originPaymentId = (saved[4] as String).takeIf { it.isNotEmpty() }
                         originTab = (saved[5] as String).takeIf { it.isNotEmpty() }
+                        overviewAccountId = (saved.getOrNull(7) as? Long)?.takeIf { it >= 0L }
+                        requestedOverviewId = (saved.getOrNull(8) as? Long)?.takeIf { it >= 0L }
                         if (saved.size > 6) {
                             cardBounds = (saved[6] as? String)?.takeIf { it.isNotEmpty() }?.split(",")?.let { parts ->
                                 if (parts.size == 4) {
@@ -124,8 +159,17 @@ fun AssetEditorHost(
     transition: Transition<Boolean> = updateTransition(editorState.isOpen, label = "Asset editor"),
     /** Large screens: render inside the Assets right pane, without the window scrim. */
     inPane: Boolean = false,
+    onViewAccountHistory: ((Long) -> Unit)? = null,
+    draftStateHolder: SaveableStateHolder = rememberSaveableStateHolder(),
 ) {
-    if (transition.currentState || transition.targetState) {
+    val sessionId = editorState.sessionId
+    DisposableEffect(sessionId, draftStateHolder) {
+        onDispose {
+            if (sessionId != editorState.sessionId) draftStateHolder.removeState(sessionId)
+        }
+    }
+    val overview = state.accounts.firstOrNull { it.id == editorState.overviewAccountId }
+    val editor: @Composable () -> Unit = {
         DisposableEffect(transition.currentState, transition.targetState) {
             editorState.isTransitionActive = transition.currentState || transition.targetState
             onDispose {
@@ -157,7 +201,7 @@ fun AssetEditorHost(
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = if (inPane) 0f else scrimAlpha))
         ) {
-            key(editorState.sessionId) {
+            draftStateHolder.SaveableStateProvider(sessionId) {
                 AssetEditorScreen(
                     state = state,
                     editorState = editorState,
@@ -171,6 +215,25 @@ fun AssetEditorHost(
                 )
             }
         }
+    }
+    if (!inPane && overview != null) {
+        AssetOverviewDialog(
+            account = overview,
+            transactions = state.transactions,
+            hideAmounts = state.hideAmounts,
+            editing = editorState.isOpen && editorState.accountId == overview.id,
+            onClose = editorState::closeOverview,
+            onEdit = { if (!editorState.isOpen) editorState.open(accountId = overview.id) },
+            onHistory = onViewAccountHistory?.let { showHistory ->
+                {
+                    editorState.closeOverview()
+                    showHistory(overview.id)
+                }
+            },
+            editor = editor,
+        )
+    } else if (transition.currentState || transition.targetState) {
+        editor()
     }
 }
 

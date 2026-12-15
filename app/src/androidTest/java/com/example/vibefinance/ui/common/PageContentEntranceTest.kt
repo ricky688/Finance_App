@@ -158,9 +158,15 @@ class PageContentEntranceTest {
             accounts = accounts.take(1), transactions = transactions), {}) }
         assertArrival("HistoryArrival:analytics")
         scrollToTag("HistoryList", "HistoryArrival:transaction:12")
+        val row = rule.onNodeWithTag("TransactionRow_12")
+        val initialTop = row.fetchSemanticsNode().boundsInRoot.top
         assertArrival("HistoryArrival:transaction:12")
+        assertEquals("A History row must fade in at its final position",
+            initialTop, row.fetchSemanticsNode().boundsInRoot.top, 0.1f)
         assertSettledOnReturn("HistoryList", "HistoryArrival:analytics", "HistoryArrival:transaction:12")
         rule.onNodeWithTag("TransactionRow_12").performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithTag("DetailEditButton").performClick()
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasTestTag("EditTransactionSave")).fetchSemanticsNodes().isNotEmpty()

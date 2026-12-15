@@ -8,4 +8,7 @@
     <string name="asset_editor_basic">Basic information</string>
     <string name="asset_editor_appearance">Card appearance</string>
     <string name="asset_editor_automation">Notification &amp; linked app</string>
+    <string name="asset_editor_tab_data">Details</string>
+    <string name="asset_editor_tab_appearance">Appearance</string>
+    <string name="asset_overview_title">Account overview</string>
 </resources>

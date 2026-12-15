@@ -132,6 +132,8 @@ internal object BackupStateCodec {
         }
         require(files.filter { it.startsWith("media/") }.toSet() == referencedMedia)
         val transactions = records("transactions"); unique(transactions)
+        TransactionSyncMetadata.revisions(transactions)
+        TransactionSyncMetadata.deletions(data)
         transactions.forEach { tx ->
             require(positiveId(tx, "accountId") in accountIds)
             optional(tx, "toAccountId") { require(positiveId(tx, "toAccountId") in accountIds) }
@@ -146,7 +148,8 @@ internal object BackupStateCodec {
             optional(tx, "groupId") { require(tx.get("groupId") is String) }
             optional(tx, "statementCycleOffset") {
                 val offset = tx.get("statementCycleOffset")
-                require(offset is Number && offset.toString().toIntOrNull() in listOf(-1, 1))
+                val parsed = offset.toString().toIntOrNull()
+                require(offset is Number && parsed != null && parsed != 0 && parsed in CreditCardCycleCalculator.VALID_OFFSET_RANGE)
                 require(tx.isNull("toAccountId") && !tx.optBoolean("isBalanceAdjustment"))
             }
             optional(tx, "latitude") { finite(tx, "latitude") }

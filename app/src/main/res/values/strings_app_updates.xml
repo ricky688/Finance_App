@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_about">About</string>
+    <string name="update_installed_version">VibeFinance %1$s (%2$d)</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_current">You’re up to date.</string>
+    <string name="update_no_stable">No stable GitHub release is available yet.</string>
+    <string name="update_invalid_release">The GitHub release is missing valid APK version information. Try again later.</string>
+    <string name="update_unavailable">Couldn’t check for updates. Check your connection and try again.</string>
+    <string name="update_open_release">View GitHub release</string>
+    <string name="update_open_play">Check updates on Google Play</string>
+    <string name="update_unknown_source">The installation source is unknown. Check for updates where you installed VibeFinance.</string>
+    <string name="update_open_failed">Couldn’t open the update page.</string>
+    <string name="update_download_and_install">Download &amp; install update</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_downloading_progress">Downloading update… %1$d%%</string>
+    <string name="update_verifying_apk">Verifying package signature…</string>
+    <string name="update_install_permission_hint">Allow VibeFinance to install unknown apps once, then tap Install now.</string>
+    <string name="update_open_install_permission">Open install permission settings</string>
+    <string name="update_install_now">Install now</string>
+    <string name="update_download_failed">Download or verification failed. Please retry or open the GitHub release page.</string>
+    <string name="update_changelog_title">Changelog</string>
+    <string name="update_changelog_title_version">Changelog · v%1$s</string>
+    <string name="update_changelog_expand">Show full changelog</string>
+    <string name="update_changelog_collapse">Collapse changelog</string>
+</resources>

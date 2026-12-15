@@ -9,6 +9,7 @@ import com.example.vibefinance.ui.components.postPressIconBounce
 import com.example.vibefinance.ui.motion.paneEntrance
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import com.example.vibefinance.ui.motion.sharedTransitionBounds
 import androidx.compose.animation.AnimatedVisibility
@@ -313,10 +314,12 @@ internal fun TransactionDetailPage(
     onCancelEdit: () -> Unit,
     onDelete: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier,
+    allTransactions: List<TransactionEntity> = emptyList(),
     onUpdateTransaction: ((TransactionEntity) -> Unit)? = null,
     onMoneyBack: (() -> Unit)? = null,
     onUnlink: (() -> Unit)? = null,
-    onRecordReimbursement: ((Double, String) -> Unit)? = null,
+    reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
+    onRecordReimbursement: ((String, Double, Long, String) -> Unit)? = null,
     onOpenFullScreenMap: (() -> Unit)? = null,
 ) {
     val hideAmounts = com.example.vibefinance.ui.preferences.LocalExperience.current.hideAmounts
@@ -324,7 +327,14 @@ internal fun TransactionDetailPage(
     var currentTx by remember(transaction) { mutableStateOf(transaction) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showPresetSheet by remember { mutableStateOf(false) }
-    var showSplitSheet by remember(transaction.id) { mutableStateOf(false) }
+    var showSplitSheet by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
+    var showQuickMoneyBack by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
+    val linkedReimbursements = remember(allTransactions, currentTx.id) {
+        allTransactions.filter { it.reimbursementOf == currentTx.id }
+    }
+    val parentExpense = remember(allTransactions, currentTx.reimbursementOf) {
+        currentTx.reimbursementOf?.let { pid -> allTransactions.firstOrNull { it.id == pid } }
+    }
 
     val view = LocalView.current
     val isDark = isSystemInDarkTheme()
@@ -612,8 +622,7 @@ internal fun TransactionDetailPage(
                                                     runCatching { context.startActivity(mapIntent) }
                                                 },
                                                 shapes = AppButtonDefaults.shapes(),
-                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                modifier = Modifier.height(28.dp)
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                             ) {
                                                 Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp).postPressIconBounce())
                                                 Spacer(Modifier.width(4.dp))
@@ -624,8 +633,8 @@ internal fun TransactionDetailPage(
                                                 CompletePressTextButton(
                                                     onClick = onOpenFullScreenMap,
                                                     shapes = AppButtonDefaults.shapes(),
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                    modifier = Modifier.height(28.dp).testTag("OpenFullScreenOsmButton")
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                    modifier = Modifier.heightIn(min = 48.dp).testTag("OpenFullScreenOsmButton")
                                                 ) {
                                                     Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(14.dp).postPressIconBounce())
                                                     Spacer(Modifier.width(4.dp))
@@ -637,8 +646,7 @@ internal fun TransactionDetailPage(
                                                 CompletePressTextButton(
                                                     onClick = { showPresetSheet = true },
                                                     shapes = AppButtonDefaults.shapes(),
-                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                                    modifier = Modifier.height(28.dp)
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                                 ) {
                                                     Icon(Icons.Default.EditLocation, contentDescription = null, modifier = Modifier.size(14.dp).postPressIconBounce())
                                                     Spacer(Modifier.width(2.dp))
@@ -667,7 +675,7 @@ internal fun TransactionDetailPage(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF00C853)))
+                                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
                                                     Text(
                                                         text = startStationName,
                                                         style = MaterialTheme.typography.labelLarge,
@@ -680,7 +688,7 @@ internal fun TransactionDetailPage(
                                                         tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(16.dp)
                                                     )
-                                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFD50000)))
+                                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
                                                     Text(
                                                         text = endStationName,
                                                         style = MaterialTheme.typography.labelLarge,
@@ -698,9 +706,13 @@ internal fun TransactionDetailPage(
                                         }
                                     }
 
+                                    val detailMapHeight = if (embedded) {
+                                        (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.36f)
+                                            .coerceIn(260.dp, 360.dp)
+                                    } else 180.dp
                                     SharedTransactionMap(
                                         location = location,
-                                        modifier = Modifier.fillMaxWidth().height(180.dp),
+                                        modifier = Modifier.fillMaxWidth().height(detailMapHeight).testTag("OsmMapPreviewContainer"),
                                         interactive = false,
                                         onPreviewClick = onOpenFullScreenMap
                                     )
@@ -899,15 +911,7 @@ internal fun TransactionDetailPage(
 
                                 // Daily budget status
                                 if (isExpense) {
-                                    DetailRow(
-                                        icon = if (currentTx.isExcludedFromDailyBudget) Icons.Outlined.EventBusy else Icons.Outlined.EventAvailable,
-                                        label = stringResource(R.string.daily_budget_toggle_title),
-                                        value = if (currentTx.isExcludedFromDailyBudget) {
-                                            stringResource(R.string.daily_budget_toggle_desc_off)
-                                        } else {
-                                            stringResource(R.string.daily_budget_toggle_desc_on)
-                                        }
-                                    )
+                                    BudgetStatusDetailRow(currentTx, onEdit)
                                 }
 
                                 // Reimbursement status
@@ -915,33 +919,59 @@ internal fun TransactionDetailPage(
                                     DetailRow(
                                         icon = Icons.AutoMirrored.Outlined.AssignmentReturn,
                                         label = stringResource(R.string.reimbursement_title),
-                                        value = if (currentTx.reimbursementOf != null) {
-                                            "#${currentTx.reimbursementOf}"
-                                        } else {
-                                            stringResource(R.string.reimbursement_unlink)
-                                        }
+                                        value = formatLinkedParentLabel(parentExpense, currentTx.reimbursementOf)
+                                            ?: stringResource(R.string.reimbursement_unlink)
                                     )
                                 }
                             }
                         }
 
+                        if (isExpense && !isReimbursement && linkedReimbursements.isNotEmpty()) {
+                            ExpenseReimbursementSummaryCard(
+                                expense = currentTx,
+                                linkedReimbursements = linkedReimbursements,
+                                accounts = accounts,
+                                modifier = Modifier.paneEntrance(3).fillMaxWidth()
+                            )
+                        }
+
                         NotificationSourceCard(
                             transaction = currentTx,
+                            accountName = accounts.firstOrNull { it.id == currentTx.accountId }?.name,
                             modifier = Modifier.paneEntrance(3).fillMaxWidth()
                         )
 
                         if (isExpense && !isReimbursement && !currentTx.isBalanceAdjustment && currentTx.timestamp <= System.currentTimeMillis()) {
-                            CompletePressFilledTonalButton(
-                                onClick = {
-                                    VibeHaptics.selection(view)
-                                    showSplitSheet = true
-                                },
-                                shapes = AppButtonDefaults.shapes(),
-                                modifier = Modifier.paneEntrance(4).fillMaxWidth().testTag("TransactionSplitBillButton")
+                            Row(
+                                modifier = Modifier.paneEntrance(4).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
-                                Spacer(Modifier.width(8.dp))
-                                Text(stringResource(R.string.split_bill_action), fontWeight = FontWeight.SemiBold)
+                                CompletePressFilledTonalButton(
+                                    onClick = {
+                                        VibeHaptics.selection(view)
+                                        showSplitSheet = true
+                                    },
+                                    shapes = AppButtonDefaults.shapes(),
+                                    modifier = Modifier.weight(1f).testTag("TransactionSplitBillButton")
+                                ) {
+                                    Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.split_bill_action), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                                if (onRecordReimbursement != null) {
+                                    CompletePressOutlinedButton(
+                                        onClick = {
+                                            VibeHaptics.selection(view)
+                                            showQuickMoneyBack = true
+                                        },
+                                        shapes = AppButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f).testTag("TransactionMoneyBackButton")
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Outlined.AssignmentReturn, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.reimbursement_short_action), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
                             }
                         }
 
@@ -1188,7 +1218,20 @@ internal fun TransactionDetailPage(
         SplitAmountSheet(
             transaction = currentTx,
             onDismiss = { showSplitSheet = false },
+            accounts = accounts,
+            linkedReimbursements = linkedReimbursements,
+            reimbursementResult = reimbursementResult,
             onRecordReimbursement = onRecordReimbursement
+        )
+    }
+    if (showQuickMoneyBack && onRecordReimbursement != null) {
+        QuickMoneyBackDialog(
+            expense = currentTx,
+            accounts = accounts,
+            linkedReimbursements = linkedReimbursements,
+            reimbursementResult = reimbursementResult,
+            onDismiss = { showQuickMoneyBack = false },
+            onSave = onRecordReimbursement
         )
     }
 }
@@ -1201,16 +1244,27 @@ fun TransactionDetailDialog(
     onDismissRequest: () -> Unit,
     onEdit: (TransactionEntity) -> Unit,
     onDelete: (TransactionEntity) -> Unit,
+    allTransactions: List<TransactionEntity> = emptyList(),
     onUpdateTransaction: ((TransactionEntity) -> Unit)? = null,
-    onRecordReimbursement: ((Double, String) -> Unit)? = null,
+    onMoneyBack: (() -> Unit)? = null,
+    onUnlink: (() -> Unit)? = null,
+    reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
+    onRecordReimbursement: ((String, Double, Long, String) -> Unit)? = null,
     inline: Boolean = false,
     onOpenFullScreenMap: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    var currentTx by remember(transaction.id, transaction.latitude, transaction.longitude, transaction.locationName) { mutableStateOf(transaction) }
+    var currentTx by remember(transaction) { mutableStateOf(transaction) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showPresetSheet by remember { mutableStateOf(false) }
-    var showSplitSheet by remember(transaction.id) { mutableStateOf(false) }
+    var showSplitSheet by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
+    var showQuickMoneyBack by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
+    val linkedReimbursements = remember(allTransactions, currentTx.id) {
+        allTransactions.filter { it.reimbursementOf == currentTx.id }
+    }
+    val parentExpense = remember(allTransactions, currentTx.reimbursementOf) {
+        currentTx.reimbursementOf?.let { pid -> allTransactions.firstOrNull { it.id == pid } }
+    }
 
     val view = LocalView.current
     val isDark = isSystemInDarkTheme()
@@ -1451,8 +1505,7 @@ fun TransactionDetailDialog(
                                             runCatching { context.startActivity(mapIntent) }
                                         },
                                         shapes = AppButtonDefaults.shapes(),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(28.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp).postPressIconBounce())
                                         Spacer(Modifier.width(4.dp))
@@ -1463,8 +1516,8 @@ fun TransactionDetailDialog(
                                         CompletePressTextButton(
                                             onClick = onOpenFullScreenMap,
                                             shapes = AppButtonDefaults.shapes(),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp).testTag("OpenFullScreenOsmButton")
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("OpenFullScreenOsmButton")
                                         ) {
                                             Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(14.dp).postPressIconBounce())
                                             Spacer(Modifier.width(4.dp))
@@ -1476,8 +1529,7 @@ fun TransactionDetailDialog(
                                         CompletePressTextButton(
                                             onClick = { showPresetSheet = true },
                                             shapes = AppButtonDefaults.shapes(),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                            modifier = Modifier.height(28.dp)
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                         ) {
                                             Icon(Icons.Default.EditLocation, contentDescription = null, modifier = Modifier.size(14.dp).postPressIconBounce())
                                             Spacer(Modifier.width(2.dp))
@@ -1506,7 +1558,7 @@ fun TransactionDetailDialog(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFF00C853)))
+                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary))
                                             Text(
                                                 text = startStationName,
                                                 style = MaterialTheme.typography.labelLarge,
@@ -1519,7 +1571,7 @@ fun TransactionDetailDialog(
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(16.dp)
                                             )
-                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(0xFFD50000)))
+                                            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
                                             Text(
                                                 text = endStationName,
                                                 style = MaterialTheme.typography.labelLarge,
@@ -1735,15 +1787,7 @@ fun TransactionDetailDialog(
 
                         // Daily budget status
                         if (isExpense) {
-                            DetailRow(
-                                icon = if (currentTx.isExcludedFromDailyBudget) Icons.Outlined.EventBusy else Icons.Outlined.EventAvailable,
-                                label = stringResource(R.string.daily_budget_toggle_title),
-                                value = if (currentTx.isExcludedFromDailyBudget) {
-                                    stringResource(R.string.daily_budget_toggle_desc_off)
-                                } else {
-                                    stringResource(R.string.daily_budget_toggle_desc_on)
-                                }
-                            )
+                            BudgetStatusDetailRow(currentTx, onEdit)
                         }
 
                         // Reimbursement status
@@ -1751,31 +1795,70 @@ fun TransactionDetailDialog(
                             DetailRow(
                                 icon = Icons.AutoMirrored.Outlined.AssignmentReturn,
                                 label = stringResource(R.string.reimbursement_title),
-                                value = if (currentTx.reimbursementOf != null) {
-                                    "#${currentTx.reimbursementOf}"
-                                } else {
-                                    stringResource(R.string.reimbursement_unlink)
-                                }
+                                value = formatLinkedParentLabel(parentExpense, currentTx.reimbursementOf)
+                                    ?: stringResource(R.string.reimbursement_unlink)
                             )
                         }
                     }
                 }
+                if (isExpense && !isReimbursement && linkedReimbursements.isNotEmpty()) {
+                    ExpenseReimbursementSummaryCard(
+                        expense = currentTx,
+                        linkedReimbursements = linkedReimbursements,
+                        accounts = accounts,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 NotificationSourceCard(
                     transaction = currentTx,
+                    accountName = accounts.firstOrNull { it.id == currentTx.accountId }?.name,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (isExpense && !isReimbursement && !currentTx.isBalanceAdjustment && currentTx.timestamp <= System.currentTimeMillis()) {
-                    CompletePressFilledTonalButton(
-                        onClick = {
-                            VibeHaptics.selection(view)
-                            showSplitSheet = true
-                        },
-                        shapes = AppButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth().testTag("TransactionSplitBillButton")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.split_bill_action), fontWeight = FontWeight.SemiBold)
+                        CompletePressFilledTonalButton(
+                            onClick = {
+                                VibeHaptics.selection(view)
+                                showSplitSheet = true
+                            },
+                            shapes = AppButtonDefaults.shapes(),
+                            modifier = Modifier.weight(1f).testTag("TransactionSplitBillButton")
+                        ) {
+                            Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.split_bill_action), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        if (onRecordReimbursement != null) {
+                            CompletePressOutlinedButton(
+                                onClick = {
+                                    VibeHaptics.selection(view)
+                                    showQuickMoneyBack = true
+                                },
+                                shapes = AppButtonDefaults.shapes(),
+                                modifier = Modifier.weight(1f).testTag("TransactionMoneyBackButton")
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.AssignmentReturn, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.reimbursement_short_action), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                if (onMoneyBack != null && currentTx.amount < 0 && currentTx.toAccountId == null && !currentTx.isBalanceAdjustment) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompletePressTextButton(
+                            onClick = { if (!inline) onDismissRequest(); onMoneyBack() },
+                            shapes = AppButtonDefaults.shapes()
+                        ) { Text(stringResource(R.string.reimbursement_choose_expense)) }
+                        if (currentTx.reimbursementOf != null && onUnlink != null) {
+                            CompletePressTextButton(
+                                onClick = { if (!inline) onDismissRequest(); onUnlink() },
+                                shapes = AppButtonDefaults.shapes()
+                            ) { Text(stringResource(R.string.reimbursement_unlink)) }
+                        }
                     }
                 }
             }
@@ -1999,9 +2082,279 @@ fun TransactionDetailDialog(
         SplitAmountSheet(
             transaction = currentTx,
             onDismiss = { showSplitSheet = false },
+            accounts = accounts,
+            linkedReimbursements = linkedReimbursements,
+            reimbursementResult = reimbursementResult,
             onRecordReimbursement = onRecordReimbursement
         )
     }
+    if (showQuickMoneyBack && onRecordReimbursement != null) {
+        QuickMoneyBackDialog(
+            expense = currentTx,
+            accounts = accounts,
+            linkedReimbursements = linkedReimbursements,
+            reimbursementResult = reimbursementResult,
+            onDismiss = { showQuickMoneyBack = false },
+            onSave = onRecordReimbursement
+        )
+    }
+}
+
+private fun formatLinkedParentLabel(
+    parentExpense: TransactionEntity?,
+    reimbursementOf: Long?
+): String? {
+    if (reimbursementOf == null) return null
+    if (parentExpense == null) return "#$reimbursementOf"
+    val label = parentExpense.description.ifBlank { parentExpense.category }
+    return "$label · HK$${String.format(Locale.US, "%,.2f", abs(parentExpense.amount))}"
+}
+
+@Composable
+private fun ExpenseReimbursementSummaryCard(
+    expense: TransactionEntity,
+    linkedReimbursements: List<TransactionEntity>,
+    accounts: List<AccountEntity>,
+    modifier: Modifier = Modifier
+) {
+    val recovered = remember(linkedReimbursements) {
+        linkedReimbursements.fold(java.math.BigDecimal.ZERO) { sum, tx ->
+            sum.add(java.math.BigDecimal.valueOf(abs(tx.amount)).setScale(2, java.math.RoundingMode.HALF_UP))
+        }.toDouble()
+    }
+    val originalAmt = abs(expense.amount)
+    val net = originalAmt - recovered
+    Surface(
+        modifier = modifier.testTag("ExpenseReimbursementSummaryCard"),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.AssignmentReturn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.reimbursement_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                Text(
+                    text = if (net >= -0.005) {
+                        stringResource(R.string.reimbursement_net_cost, net.coerceAtLeast(0.0))
+                    } else {
+                        stringResource(R.string.reimbursement_over_recovered, abs(net))
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            Text(
+                text = stringResource(
+                    R.string.reimbursement_summary_line,
+                    originalAmt,
+                    recovered,
+                    linkedReimbursements.size
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            linkedReimbursements.take(4).forEach { rep ->
+                val accName = accounts.firstOrNull { it.id == rep.accountId }?.name ?: "#${rep.accountId}"
+                Text(
+                    text = "+HK$${String.format(Locale.US, "%,.2f", abs(rep.amount))} · $accName${rep.description.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickMoneyBackDialog(
+    expense: TransactionEntity,
+    accounts: List<AccountEntity>,
+    linkedReimbursements: List<TransactionEntity>,
+    reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult?,
+    onDismiss: () -> Unit,
+    onSave: (requestId: String, amount: Double, accountId: Long, description: String) -> Unit
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val eligibleAccounts = remember(accounts) {
+        accounts.filter { it.type != com.example.vibefinance.data.entity.AccountType.INVESTMENT }
+    }
+    var selectedAccountId by remember(expense.id, accounts) {
+        mutableStateOf(
+            eligibleAccounts.firstOrNull { it.id == expense.accountId && it.type != com.example.vibefinance.data.entity.AccountType.CC }?.id
+                ?: eligibleAccounts.firstOrNull { it.type != com.example.vibefinance.data.entity.AccountType.CC }?.id
+                ?: eligibleAccounts.firstOrNull()?.id
+                ?: expense.accountId
+        )
+    }
+    val outstanding = remember(expense, linkedReimbursements) {
+        com.example.vibefinance.util.Reimbursements.outstanding(expense, linkedReimbursements).toDouble()
+    }
+    val initialAmt = if (outstanding > 0.0) outstanding else abs(expense.amount)
+    val initialNote = expense.description.ifBlank { com.example.vibefinance.ui.home.getCategoryDisplayName(expense.category) }
+    var amountText by remember(expense.id) { mutableStateOf(String.format(Locale.US, "%.2f", initialAmt)) }
+    var noteText by remember(expense.id) { mutableStateOf(initialNote) }
+    var pendingReqId by remember(expense.id) { mutableStateOf<String?>(null) }
+    var errorMsg by remember(expense.id) { mutableStateOf<String?>(null) }
+    val op = reimbursementResult?.takeIf { it.requestId == pendingReqId }
+    val busy = op?.processing == true
+
+    LaunchedEffect(op) {
+        if (op != null && !op.processing) {
+            if (op.success) {
+                VibeHaptics.successConfirm(view)
+                Toast.makeText(context, context.getString(R.string.split_bill_recorded), Toast.LENGTH_SHORT).show()
+                onDismiss()
+            } else if (!op.error.isNullOrBlank()) {
+                errorMsg = op.error
+                pendingReqId = null
+            }
+        }
+    }
+
+    val parsed = amountText.toDoubleOrNull()?.let {
+        runCatching { java.math.BigDecimal.valueOf(it).setScale(2, java.math.RoundingMode.HALF_UP) }.getOrNull()
+    }?.takeIf { it > java.math.BigDecimal.ZERO }
+    val roundUps = remember(initialAmt) { suggestRoundUpTargets(initialAmt) }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        shape = RoundedCornerShape(28.dp),
+        title = { Text(stringResource(R.string.reimbursement_short_action)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.reimbursement_outstanding, outstanding),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (expense.isExcludedFromDailyBudget) {
+                    Text(
+                        stringResource(R.string.reimbursement_excluded_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { next ->
+                        val cleaned = next.filter { it.isDigit() || it == '.' }
+                        if (cleaned.count { it == '.' } <= 1) {
+                            amountText = cleaned
+                            errorMsg = null
+                        }
+                    },
+                    enabled = !busy,
+                    label = { Text(stringResource(R.string.split_bill_actual_received_label)) },
+                    prefix = { Text("HK$") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+                    ),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("QuickMoneyBackAmountField")
+                )
+                if (roundUps.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        roundUps.forEach { target ->
+                            val targetFmt = if (target % 1.0 == 0.0) String.format(Locale.US, "%.0f", target)
+                            else String.format(Locale.US, "%.2f", target)
+                            FilterChip(
+                                selected = parsed?.toDouble()?.let { abs(it - target) < 0.005 } == true,
+                                onClick = { amountText = String.format(Locale.US, "%.2f", target) },
+                                label = { Text(stringResource(R.string.split_bill_chip_roundup, targetFmt)) },
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    enabled = !busy,
+                    label = { Text(stringResource(R.string.edit_description_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (eligibleAccounts.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        eligibleAccounts.forEach { acc ->
+                            FilterChip(
+                                selected = acc.id == selectedAccountId,
+                                onClick = { selectedAccountId = acc.id },
+                                label = { Text(acc.name, maxLines = 1) },
+                                shape = CircleShape
+                            )
+                        }
+                    }
+                }
+                errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            CompletePressButton(
+                enabled = !busy && parsed != null && eligibleAccounts.any { it.id == selectedAccountId },
+                onClick = {
+                    val amt = parsed?.toDouble() ?: return@CompletePressButton
+                    val reqId = java.util.UUID.randomUUID().toString()
+                    pendingReqId = reqId
+                    errorMsg = null
+                    onSave(reqId, amt, selectedAccountId, noteText.trim())
+                },
+                shapes = AppButtonDefaults.shapes(),
+                modifier = Modifier.testTag("QuickMoneyBackSaveBtn")
+            ) { Text(stringResource(R.string.btn_save_reimbursement)) }
+        },
+        dismissButton = {
+            CompletePressTextButton(onClick = { if (!busy) onDismiss() }, shapes = AppButtonDefaults.shapes()) {
+                Text(stringResource(R.string.btn_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun BudgetStatusDetailRow(transaction: TransactionEntity, onEdit: (TransactionEntity) -> Unit) {
+    val excluded = transaction.isExcludedFromDailyBudget
+    DetailRow(
+        icon = if (excluded) Icons.Outlined.EventBusy else Icons.Outlined.EventAvailable,
+        label = stringResource(R.string.daily_budget_toggle_title),
+        value = stringResource(
+            if (excluded) R.string.daily_budget_toggle_desc_off else R.string.daily_budget_toggle_desc_on
+        ),
+        modifier = Modifier.testTag("TransactionBudgetEdit"),
+        onEdit = if (transaction.isBalanceAdjustment) null else ({ onEdit(transaction) })
+    )
 }
 
 @Composable
@@ -2009,10 +2362,19 @@ private fun DetailRow(
     icon: ImageVector,
     label: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEdit: (() -> Unit)? = null
 ) {
+    val editAction = if (onEdit == null) Modifier else Modifier
+        .heightIn(min = 48.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .clickable(
+            role = androidx.compose.ui.semantics.Role.Button,
+            onClickLabel = stringResource(R.string.btn_edit),
+            onClick = onEdit
+        )
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().then(editAction),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -2031,7 +2393,7 @@ private fun DetailRow(
                 text = label,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = if (onEdit == null) 1 else 2
             )
         }
 
@@ -2042,16 +2404,26 @@ private fun DetailRow(
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            maxLines = if (onEdit == null) 1 else 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
         )
+        if (onEdit != null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                Icons.Default.Edit,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
 @Composable
 private fun NotificationSourceCard(
     transaction: com.example.vibefinance.data.entity.TransactionEntity,
+    accountName: String? = null,
     modifier: Modifier = Modifier
 ) {
     val pkg = transaction.notificationPackage?.takeIf { it.isNotBlank() }
@@ -2060,9 +2432,11 @@ private fun NotificationSourceCard(
     if (pkg == null && title == null && body == null) return
 
     val context = LocalContext.current
+    val view = LocalView.current
     val appLabel = remember(pkg) {
         if (pkg == null) "" else com.example.vibefinance.ui.settings.resolveAppLabel(context, pkg)
     }
+    var replayEvent by remember { mutableStateOf<com.example.vibefinance.service.NotificationOverlayEvent?>(null) }
 
     Surface(
         modifier = modifier.testTag("TransactionNotificationSourceCard"),
@@ -2077,6 +2451,7 @@ private fun NotificationSourceCard(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -2093,8 +2468,49 @@ private fun NotificationSourceCard(
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f)
                 )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .testTag("ReplayTxNotificationExtraction")
+                        .clickable {
+                            com.example.vibefinance.util.VibeHaptics.selection(view)
+                            val inferredType = when {
+                                transaction.toAccountId != null -> "TRANSFER"
+                                transaction.isExcludedFromDailyBudget && transaction.category.equals("Income", ignoreCase = true) -> "INCOME"
+                                else -> "EXPENSE"
+                            }
+                            replayEvent = com.example.vibefinance.service.NotificationOverlayEvent(
+                                id = "replay_tx_${transaction.id}",
+                                packageName = pkg.orEmpty(),
+                                appLabel = appLabel.ifBlank { accountName ?: "Notification" },
+                                rawTitle = title.orEmpty(),
+                                rawText = body.orEmpty(),
+                                receivedAt = transaction.timestamp,
+                                amount = kotlin.math.abs(transaction.amount),
+                                merchant = transaction.description,
+                                assetHint = accountName ?: appLabel,
+                                transactionType = inferredType,
+                                isPending = false,
+                                transactionId = transaction.id,
+                                resolvedAccountName = accountName,
+                                resolvedCategory = transaction.category,
+                                isReplay = true
+                            )
+                        }
+                ) {
+                    Text(
+                        text = stringResource(R.string.notif_overlay_replay_short),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
             if (title != null) {
                 Text(
@@ -2114,6 +2530,13 @@ private fun NotificationSourceCard(
                 )
             }
         }
+    }
+
+    replayEvent?.let { evt ->
+        com.example.vibefinance.ui.components.NotificationExtractionDialog(
+            event = evt,
+            onDismiss = { replayEvent = null }
+        )
     }
 }
 

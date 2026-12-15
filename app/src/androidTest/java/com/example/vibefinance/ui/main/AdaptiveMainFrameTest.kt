@@ -160,4 +160,46 @@ class AdaptiveMainFrameTest {
         rule.waitForIdle()
         assertTrue("ACCOUNTS tab invokes onAddAccount", addAccountCalled)
     }
+
+    @Test fun railIndicatorSlidesBehindTabsAndTracksSelectedBounds() {
+        var activeTab by mutableStateOf(TabItem.HOME)
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredSize(1024.dp, 768.dp)) {
+                    AdaptiveMainFrame(
+                        selectedTab = activeTab,
+                        onSelect = { activeTab = it }
+                    ) {
+                        Box(Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        val initialPill = rule.onNodeWithTag("RailActiveIndicatorPill").fetchSemanticsNode().boundsInRoot
+        val homeBounds = rule.onNodeWithTag("RailNav_HOME").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Initial indicator pill ($initialPill) must align inside HOME tab ($homeBounds)",
+            initialPill.top >= homeBounds.top - 1f && initialPill.bottom <= homeBounds.bottom + 1f
+        )
+
+        // Pause clock mid-slide while switching from HOME to HISTORY to confirm single pill slides without obscuring tabs
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("RailNav_HISTORY").performClick()
+        rule.mainClock.advanceTimeBy(80L)
+        assertTrue(rule.onAllNodesWithTag("RailActiveIndicatorPill").fetchSemanticsNodes().size == 1)
+        TabItem.entries.forEach { rule.onNodeWithTag("RailNav_${it.name}").assertIsDisplayed() }
+
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        val historyPill = rule.onNodeWithTag("RailActiveIndicatorPill").fetchSemanticsNode().boundsInRoot
+        val historyBounds = rule.onNodeWithTag("RailNav_HISTORY").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Settled indicator pill ($historyPill) must align inside HISTORY tab ($historyBounds)",
+            historyPill.top >= historyBounds.top - 1f && historyPill.bottom <= historyBounds.bottom + 1f
+        )
+        assertTrue("Indicator pill must move downward from HOME to HISTORY", historyPill.top > initialPill.top)
+    }
 }

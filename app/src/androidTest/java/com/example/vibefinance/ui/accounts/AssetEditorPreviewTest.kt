@@ -47,33 +47,35 @@ class AssetEditorPreviewTest {
         if (edit) {
             rule.onNode(hasScrollAction()).performScrollToNode(hasText(account.name))
             rule.onNodeWithText(account.name).performScrollTo().performClick()
+            rule.onNodeWithTag("AssetOverviewEdit").assertIsDisplayed().performClick()
         }
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().size == 1 }
-        waitForPreview(visible = true)
+        waitForPreview(visible = !edit)
 
         val name = field(R.string.ah_account_card_name)
         name.performScrollTo().performClick()
-        waitForPreview(visible = true)
+        waitForPreview(visible = !edit)
         name.performTextReplacement("旅行 銀行")
+        if (edit) rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         val nickname = field(R.string.assets_identity_nickname)
         nickname.performScrollTo().performClick()
         nickname.performTextReplacement("Travel card")
-        waitForPreview(visible = true)
-
         closeSoftKeyboard()
-        waitForPreview(visible = true)
-        name.performScrollTo().assertTextContains("旅行 銀行")
+        waitForPreview(visible = !edit)
+        if (!edit) name.performScrollTo().assertTextContains("旅行 銀行")
         nickname.performScrollTo().assertTextContains("Travel card")
 
         // A focused field can reopen the IME after Back; numeric fields use the same behavior.
         val digits = field(R.string.assets_identity_last_four)
         digits.performScrollTo().performClick()
-        waitForPreview(visible = true)
+        waitForPreview(visible = !edit)
         digits.performTextReplacement("7890")
         closeSoftKeyboard()
-        waitForPreview(visible = true)
         digits.assertTextContains("7890")
-        rule.onNodeWithContentDescription(context.getString(R.string.btn_close)).performClick()
+        if (edit) rule.onNodeWithTag("AssetEditorTab:APPEARANCE").performClick()
+        waitForPreview(visible = true)
+        if (edit) rule.onNodeWithTag("AssetEditorCancel").performClick()
+        else rule.onNodeWithContentDescription(context.getString(R.string.btn_close)).performClick()
         rule.onNodeWithTag("AssetEditorDiscard").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().isEmpty() }
         assertTrue("Typing and cancelling must never save the account", saves.isEmpty())

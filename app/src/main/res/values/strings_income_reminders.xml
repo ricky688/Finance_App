@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="income_reminder_title">Income reminders</string>
+    <string name="income_reminder_opt_in">Learn from when I manually record income on this device.</string>
+    <string name="income_reminder_learning">Days with a manual income entry: %1$d. Suggestions appear once a pattern repeats.</string>
+    <string name="income_reminder_notifications_off">Allow notifications to receive confirmed reminders.</string>
+    <string name="income_reminder_notification_settings">Notification settings</string>
+    <string name="income_reminder_weekly">%1$s · %2$s</string>
+    <string name="income_reminder_monthly">%1$s · %2$s · %3$s</string>
+    <string name="income_reminder_month_day">Day %1$d of each month</string>
+    <string name="income_reminder_month_end">End of the month</string>
+    <string name="income_reminder_day_field">Day of month (1–31)</string>
+    <string name="income_reminder_review">Review and enable</string>
+    <string name="income_reminder_edit">Edit reminder</string>
+    <string name="income_reminder_skip">Skip</string>
+    <string name="income_reminder_remove">Remove reminder</string>
+    <string name="income_reminder_clear">Clear learned patterns</string>
+    <string name="income_reminder_save_error">Couldn’t save income reminder settings.</string>
+    <string name="income_reminder_channel">Income reminder</string>
+    <string name="income_reminder_notification">Time to record income.</string>
+    <string name="income_reminder_draft">Finish your current edit, then open Add Income.</string>
+</resources>

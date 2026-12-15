@@ -268,3 +268,10 @@ fun AdaptiveContainer(
     }
 }
 ```
+
+---
+
+## 6. On-Demand Reference Recipes (`references/`)
+
+- **Official M3E 1.5.0+ Components:** See [m3e-1.5-components.md](./references/m3e-1.5-components.md) for `MaterialExpressiveTheme`, `MotionScheme.expressive()`, `FloatingToolbar`, `SplitButtonLayout`, `ToggleFloatingActionButton`, `ButtonGroup`, and `LoadingIndicator`.
+- **Tactile & Interactive Recipes:** See [expressive-interactions.md](./references/expressive-interactions.md) for Elastic Neighbor-Push rows, Morphing Icon Buttons, Wavy Sliders, and Expressive Segmented Settings tiles.

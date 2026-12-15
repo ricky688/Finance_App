@@ -29,6 +29,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.vibefinance.data.IncomeReminderStore
+import com.example.vibefinance.service.IncomeReminders
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 import androidx.compose.runtime.CompositionLocalProvider
@@ -59,6 +63,12 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         com.example.vibefinance.util.GoogleDriveSyncEngine.triggerAutoSync(this)
     }
+    override fun onResume() {
+        super.onResume()
+        com.example.vibefinance.data.repository.BudgetRepository.refreshForCurrentDate()
+        lifecycleScope.launch(Dispatchers.IO) { IncomeReminders.refresh(applicationContext) }
+    }
+
     override fun onStop() {
         privacy.onBackground()
         super.onStop()
@@ -240,6 +250,20 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: android.content.Intent?) {
+        if (intent?.action == IncomeReminders.OPEN_ACTION) {
+            val token = intent.getStringExtra(IncomeReminders.TOKEN)
+            intent.removeExtra(IncomeReminders.TOKEN)
+            if (token != null) lifecycleScope.launch {
+                val accepted = withContext(Dispatchers.IO) {
+                    try {
+                        IncomeReminderStore.get(applicationContext).consumeNotification(token)
+                    } catch (_: java.io.IOException) {
+                        false
+                    }
+                }
+                if (accepted) viewModel.requestIncomeReminder()
+            }
+        }
         val paymentId = intent?.getStringExtra(com.example.vibefinance.service.NotificationActionReceiver.EXTRA_EDIT_PAYMENT)
         if (com.example.vibefinance.service.PaymentLoggingNotification.isValidPaymentId(paymentId.orEmpty())) {
             viewModel.requestPaymentCategory(requireNotNull(paymentId))

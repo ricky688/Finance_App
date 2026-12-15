@@ -14,7 +14,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -99,7 +98,9 @@ class CardPaymentNetworkEditorTest {
             // LazyColumn must compose a card below the bank before its name can be clicked.
             rule.onNode(hasScrollAction()).performScrollToNode(hasText(CARD_NAME))
             rule.onNodeWithText(CARD_NAME).performScrollTo().performClick()
+            rule.onNodeWithTag("AssetOverviewEdit").performClick()
             waitFor(hasText(editorTitle))
+            rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
             waitFor(protocolField)
             rule.onNode(protocolField).performScrollTo()
                 .assertIsDisplayed().assertTextContains(expectedNetwork)
@@ -127,11 +128,12 @@ class CardPaymentNetworkEditorTest {
             assertEquals(initialCard.balance, saved.balance, 0.0)
             assertEquals(bank, state.accounts.first { it.id == bank.id })
             waitForEditorToClose()
+            rule.onNodeWithTag("AssetOverviewClose").performClick()
             openCardDesign(label)
         }
 
         // End the regression without leaving an open editor or issuing an extra save.
-        rule.onNodeWithContentDescription(context.getString(R.string.btn_close)).performClick()
+        rule.onNodeWithTag("AssetEditorCancel").performClick()
         waitForEditorToClose()
         assertEquals(2, savedCards.size)
     }

@@ -323,14 +323,26 @@ class HomeScreenBentoTest {
 
     @Test
     fun testAdaptiveStackingTriggerConditions() {
-        // Trigger 1: Ultra-narrow screen width (< 340dp, e.g. 320dp)
+        // Trigger 1: Ultra-narrow screen width (< 300dp, e.g. 280dp / 299dp)
         assertTrue(
-            "Ultra-narrow screen (<340dp) must trigger vertical stacking",
-            shouldStackBento(maxWidth = 320.dp, bentoSpacing = 12.dp, fontScale = 1.0f)
+            "Ultra-narrow screen (<300dp) must trigger vertical stacking",
+            shouldStackBento(maxWidth = 280.dp, bentoSpacing = 12.dp, fontScale = 1.0f)
         )
         assertTrue(
-            "Width 339dp must trigger vertical stacking",
-            shouldStackBento(maxWidth = 339.dp, bentoSpacing = 12.dp, fontScale = 1.0f)
+            "Width 299dp must trigger vertical stacking",
+            shouldStackBento(maxWidth = 299.dp, bentoSpacing = 12.dp, fontScale = 1.0f)
+        )
+        // Standard Galaxy S24 (360dp screen - 32dp padding = 328dp) must keep Days Left & Total Budget Left side-by-side
+        assertFalse(
+            "Standard S24 content width (328dp) should remain side-by-side when amounts fit",
+            shouldStackBento(
+                maxWidth = 328.dp,
+                bentoSpacing = 12.dp,
+                fontScale = 1.0f,
+                remTextWidthAt12sp = 100f,
+                spentTextWidthAt12sp = 90f,
+                candidateAvailableWidthPx = 450f
+            )
         )
 
         // Standard unconstrained width (380dp) with normal amounts -> maintains side-by-side Row

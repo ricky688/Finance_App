@@ -70,6 +70,26 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            ACTION_SKIP_CALENDAR_CASHFLOW -> {
+                val occurrenceKey = intent.getStringExtra(EXTRA_CALENDAR_OCCURRENCE_KEY) ?: return
+                val ruleId = intent.getStringExtra(EXTRA_CALENDAR_RULE_ID) ?: return
+                val result = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        com.example.vibefinance.data.calendar.CalendarLinkStore.initialize(context.applicationContext)
+                        com.example.vibefinance.data.calendar.CalendarLinkStore.markOccurrenceResolved(
+                            occurrenceKey = occurrenceKey,
+                            ruleId = ruleId,
+                            status = com.example.vibefinance.data.calendar.OccurrenceResolutionStatus.SKIPPED,
+                        )
+                        CalendarCashflowNotification.cancel(context, occurrenceKey)
+                    } catch (error: Exception) {
+                        Log.e("CalendarCashflow", "Could not skip calendar cashflow occurrence", error)
+                    } finally {
+                        result?.finish()
+                    }
+                }
+            }
         }
     }
 
@@ -79,11 +99,15 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_CONFIRM_TRANSFER = "com.example.vibefinance.ACTION_CONFIRM_TRANSFER"
         const val ACTION_IGNORE_TRANSFER = "com.example.vibefinance.ACTION_IGNORE_TRANSFER"
         const val ACTION_DECIDE_TRANSFER = "com.example.vibefinance.ACTION_DECIDE_TRANSFER"
+        const val ACTION_OPEN_CALENDAR_CASHFLOW = "com.example.vibefinance.ACTION_OPEN_CALENDAR_CASHFLOW"
+        const val ACTION_SKIP_CALENDAR_CASHFLOW = "com.example.vibefinance.ACTION_SKIP_CALENDAR_CASHFLOW"
         const val EXTRA_TRANSACTION_KEY = "transaction_key"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_EDIT_PAYMENT = "navigate_to_edit_transaction"
         const val EXTRA_PAYMENT_ID = "extra_payment_id"
         const val EXTRA_ACCOUNT_ID = "extra_account_id"
         const val EXTRA_DECIDE_PAYMENT = "extra_decide_payment"
+        const val EXTRA_CALENDAR_OCCURRENCE_KEY = "extra_calendar_occurrence_key"
+        const val EXTRA_CALENDAR_RULE_ID = "extra_calendar_rule_id"
     }
 }

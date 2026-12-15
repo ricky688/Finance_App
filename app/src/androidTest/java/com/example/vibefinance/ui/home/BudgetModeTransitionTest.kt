@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -127,6 +128,30 @@ class BudgetModeTransitionTest {
         rule.onNodeWithTag("RemainingBudgetCard").assertDoesNotExist()
         rule.runOnIdle { visible = true }
         checkFrames()
+    }
+
+    @Test fun repaymentUpdatesAmountWithoutReopeningCard() {
+        var remaining by mutableStateOf(1500.0)
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalExperience provides ExperiencePreferences(motion = MotionLevel.MINIMAL),
+                LocalAmbientMotionEnabled provides false
+            ) {
+                MaterialTheme {
+                    RestAndSpentBudgetCard(
+                        remainingBudget = remaining,
+                        totalBudget = 1500.0,
+                        modifier = Modifier.width(240.dp).height(160.dp)
+                    )
+                }
+            }
+        }
+        rule.onNodeWithText("$1,500.00", useUnmergedTree = true).assertExists()
+        rule.runOnIdle { remaining = 1800.0 }
+        rule.onNodeWithText("$1,800.00", useUnmergedTree = true).assertExists()
+        card().performClick()
+        card().performClick()
+        rule.onNodeWithText("$1,800.00", useUnmergedTree = true).assertExists()
     }
 
     private fun changedPixels(a: ImageBitmap, b: ImageBitmap): Int {

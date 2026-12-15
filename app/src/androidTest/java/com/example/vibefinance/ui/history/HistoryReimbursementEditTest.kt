@@ -64,6 +64,22 @@ class HistoryReimbursementEditTest {
         rule.waitUntil(5000) { rule.onAllNodesWithTag("EditTransactionSave").fetchSemanticsNodes().isEmpty() }
     }
 
+    @Test fun budgetStatusOpensEditorAndSavesAnExcludedExpense() {
+        show()
+        val row = "TransactionRow_${expense.id}"
+        rule.onNodeWithTag("HistoryList").performScrollToNode(hasTestTag(row))
+        rule.onNodeWithTag(row).performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithTag("TransactionBudgetEdit").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("TransactionBudgetEdit").performScrollTo().performClick()
+        rule.onNodeWithTag("EditTransactionDailyBudget").performScrollTo().assertIsOn().performClick()
+        save()
+        val edit = intents.single() as FinanceIntent.EditTransaction
+        assertEquals(expense.copy(isExcludedFromDailyBudget = true), edit.newTx)
+        succeed(edit)
+        rule.onNodeWithTag("TransactionBudgetEdit").performScrollTo().performClick()
+        rule.onNodeWithTag("EditTransactionDailyBudget").performScrollTo().assertIsOff()
+    }
+
     @Test fun incomeCanBecomeRepaymentWithoutCreatingAnotherRecord() {
         show(); open(22)
         rule.onNodeWithTag("EditTransactionReimbursement").performScrollTo().assertIsOff().performClick()

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Preferred File Picker -->
+    <string name="file_picker_choose_title">Choose file manager</string>
+    <string name="file_picker_choose_subtitle">Pick which app opens your files. Choose Always to make it your default inside VibeFinance.</string>
+    <string name="file_picker_phone_default_badge">Phone file manager</string>
+    <string name="file_picker_just_once">Just once</string>
+    <string name="file_picker_always">Always</string>
+    <string name="file_picker_reset_default">Reset preferred file manager</string>
+
+    <!-- Calendar Cashflow (#6) -->
+    <string name="cal_settings_title">Calendar Cashflow Link</string>
+    <string name="cal_settings_subtitle">Read-only access to selected calendars. Link events as expected income or expenses; balances only change after you confirm.</string>
+    <string name="cal_settings_enable">Link system calendar</string>
+    <string name="cal_settings_live_reminder">30-min Live Notification after event ends</string>
+    <string name="cal_settings_live_reminder_desc">Shows an active reminder right when a linked event finishes so you can log or skip it.</string>
+    <string name="cal_settings_select_calendars">Calendars to read</string>
+    <string name="cal_settings_pick_events">Link calendar events</string>
+    <string name="cal_settings_linked_rules">Linked calendar events (%1$d)</string>
+    <string name="cal_type_expense">Expected expense</string>
+    <string name="cal_type_income">Expected income</string>
+    <string name="cal_expected_amount">Expected amount</string>
+    <string name="cal_actual_amount">Actual amount</string>
+    <string name="cal_recurring_badge">Recurring</string>
+    <string name="cal_recurring_detected">Recurring calendar event detected</string>
+    <string name="cal_scope_series">Entire recurring series</string>
+    <string name="cal_scope_single">This event only</string>
+    <string name="cal_scope_series_short">Recurring series</string>
+    <string name="cal_scope_single_short">Single event</string>
+    <string name="cal_default_account">Account on confirmation</string>
+    <string name="cal_category_label">Category</string>
+    <string name="cal_loading_events">Loading upcoming calendar events…</string>
+    <string name="cal_no_upcoming_events">No upcoming events found in the selected calendars.</string>
+    <string name="cal_pending_card_title">Calendar cashflow awaiting confirmation</string>
+    <string name="cal_confirm_dialog_title">Confirm calendar entry</string>
+    <string name="cal_action_confirm_log">Confirm</string>
+    <string name="cal_action_skip">Skip</string>
+    <string name="cal_live_channel_name">Calendar cashflow live reminders</string>
+    <string name="cal_live_title_income">Event finished · Income: %1$s</string>
+    <string name="cal_live_title_expense">Event finished · Expense: %1$s</string>
+    <string name="cal_live_body">Expected %1$s — tap to confirm or adjust the actual amount (active for 30 min).</string>
+
+    <!-- Investment Quote Linking & Google Finance (#8) -->
+    <string name="inv_settings_title">Investment Quotes (HK / US / ETF / Crypto)</string>
+    <string name="inv_settings_subtitle">Free keyless Stooq (HKEX/US/ETF EOD) &amp; CoinGecko (Crypto) by default, with optional BYOK keys for intraday quotes. Only public ticker symbols are requested.</string>
+    <string name="inv_settings_enable_quotes">Enable investment quote sync</string>
+    <string name="inv_provider_label">Stock &amp; ETF quote source</string>
+    <string name="inv_provider_stooq">Stooq (Keyless EOD)</string>
+    <string name="inv_provider_twelve_data">Twelve Data (BYOK)</string>
+    <string name="inv_provider_finnhub">Finnhub (BYOK · US)</string>
+    <string name="inv_crypto_keyless_note">Crypto quotes automatically use keyless CoinGecko with Binance public fallback.</string>
+    <string name="inv_byok_twelve_data_label">Twelve Data API Key (stored locally only)</string>
+    <string name="inv_byok_finnhub_label">Finnhub API Key (stored locally only)</string>
+    <string name="inv_byok_placeholder">Paste your free API key</string>
+    <string name="inv_gf_intercept_title">Google Finance Price Alerts</string>
+    <string name="inv_gf_intercept_desc">Automatically tracks Google Finance stock notifications from Google App to refresh linked investments—no need to select Google in the app picker above.</string>
+    <string name="inv_disclaimer_title">Investment Data Disclaimer</string>
+    <string name="inv_disclaimer_body">Market quotes and intercepted Google Finance notifications are provided strictly for personal bookkeeping reference and do not constitute financial or investment advice.\n\nQuotes may be delayed (end-of-day), rate-limited, unavailable, or affected by notification format changes. Valuation updates never create daily spending/income transactions or alter your daily budget.</string>
+    <string name="inv_disclaimer_accept">I understand &amp; enable</string>
+    <string name="inv_disclaimer_short_footer">Quotes are for personal bookkeeping reference only, may be delayed, and are not investment advice.</string>
+    <string name="inv_editor_section_title">Linked Investments (Live Suggestions)</string>
+    <string name="inv_editor_search_label">Search ticker or name</string>
+    <string name="inv_editor_search_placeholder">e.g. 0700.HK, MSFT, VOO, BTC</string>
+    <string name="inv_guide_title">How to input your investment</string>
+    <string name="inv_guide_body">1. Search &amp; pick a ticker (e.g. 0700.HK, MSFT, VOO, BTC).\n2. Enter Quantity (e.g. 100) and optionally Current Market Value (e.g. 8370) to auto-calculate the reference unit price (83.70), or leave Market Value blank to use live quotes.</string>
+    <string name="inv_market_value_optional">Current value (optional)</string>
+    <string name="inv_implied_unit_price">Calculated unit price: %1$s %2$s</string>
+    <string name="inv_quantity_label">Quantity</string>
+    <string name="inv_avg_cost_optional">Avg cost (optional)</string>
+    <string name="inv_add_holding_button">Link %1$s</string>
+    <string name="inv_live_price_preview">%1$s live quote: %2$s %3$s (%4$s)</string>
+    <string name="inv_quote_pending">Quote pending</string>
+    <string name="inv_refresh_quotes">Refresh quotes</string>
+    <string name="inv_apply_valuation_to_balance">Apply estimated total (HK$ %1$s) to balance</string>
+    <string name="inv_class_hk">HK</string>
+    <string name="inv_class_us">US</string>
+    <string name="inv_class_etf">ETF</string>
+    <string name="inv_class_crypto">Crypto</string>
+    <string name="inv_class_manual">Manual</string>
+</resources>

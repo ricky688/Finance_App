@@ -22,12 +22,16 @@ import com.example.vibefinance.theme.MotionTokens
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -1434,26 +1438,8 @@ fun RecurringCategoryDonutChart(
     }
 
     var selectedCategory by remember { mutableStateOf<String?>(null) }
-
-    // Animate stroke width and alpha for each category segment on focus / unfocus
-    val isAnyFocused = selectedCategory != null
-    val categoryAnimProps = categorySpending.associate { (cat, _) ->
-        val isFocused = selectedCategory == cat
-        val targetStroke = if (isFocused) 24.dp else if (isAnyFocused) 12.dp else 16.dp
-        val targetAlpha = if (isFocused || !isAnyFocused) 1.0f else 0.22f
-
-        val strokeState = animateDpAsState(
-            targetValue = targetStroke,
-            animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-            label = "stroke_$cat"
-        )
-        val alphaState = animateFloatAsState(
-            targetValue = targetAlpha,
-            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-            label = "alpha_$cat"
-        )
-        cat to (strokeState to alphaState)
-    }
+    val minimalMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
 
     Card(
         colors = CardDefaults.cardColors(
@@ -1471,8 +1457,8 @@ fun RecurringCategoryDonutChart(
                 LocalDensity.current.fontScale
             )
             val horizontalPadding = if (stackLegendItems) 16.dp else 20.dp
-            val donutSize = if (maxWidth < 300.dp) 104.dp else if (stackLegendItems) 110.dp else 118.dp
-            val contentSpacing = if (stackLegendItems) 10.dp else 12.dp
+            val donutSize = com.example.vibefinance.ui.components.computeAdaptiveDonutSize(maxWidth, stackLegendItems)
+            val contentSpacing = if (stackLegendItems) 12.dp else 16.dp
 
             Column(
                 modifier = Modifier
@@ -1514,54 +1500,33 @@ fun RecurringCategoryDonutChart(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(contentSpacing)
                 ) {
-                    // Interactive Animated Donut Chart Canvas
-                    Box(
-                        modifier = Modifier.size(donutSize),
-                        contentAlignment = Alignment.Center
+                    // Interactive M3 Expressive Animated Donut Chart Ring (with slice tap + center reset)
+                    com.example.vibefinance.ui.components.ExpressiveDonutRing(
+                        segments = categorySpending,
+                        total = totalSpending,
+                        categoryColors = categoryColors,
+                        selectedCategory = selectedCategory,
+                        donutSize = donutSize,
+                        accessibilityDescription = stringResource(R.string.category_analytics_title),
+                        onCategoryTap = { category ->
+                            selectedCategory = if (selectedCategory == category) null else category
+                        },
+                        onCenterTap = { selectedCategory = null },
+                        modifier = Modifier.testTag("RecurringCategoryDonutRing")
                     ) {
-                        Canvas(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            if (totalSpending == 0.0) {
-                                drawArc(
-                                    color = Color.Gray.copy(alpha = 0.15f),
-                                    startAngle = 0f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round)
-                                )
-                            } else {
-                                val gapAngle = if (categorySpending.size > 1) 3.5f else 0f
-                                var startAngle = -90f
-                                categorySpending.forEach { (category, amount) ->
-                                    val rawSweep = ((amount / totalSpending) * 360f).toFloat()
-                                    val sweepAngle = (rawSweep - gapAngle).coerceAtLeast(1.5f)
-                                    val color = categoryColors[category] ?: Color.Gray
-
-                                    val (strokeState, alphaState) = categoryAnimProps[category]
-                                        ?: (mutableStateOf(16.dp) to mutableStateOf(1f))
-
-                                    val animatedStrokePx = strokeState.value.toPx()
-                                    val animatedAlpha = alphaState.value
-
-                                    drawArc(
-                                        color = color.copy(alpha = animatedAlpha),
-                                        startAngle = startAngle + (gapAngle / 2f),
-                                        sweepAngle = sweepAngle,
-                                        useCenter = false,
-                                        style = Stroke(width = animatedStrokePx, cap = StrokeCap.Round)
-                                    )
-                                    startAngle += rawSweep
-                                }
-                            }
-                        }
-
-                        // Animated Center Content transition on focus/unfocus
                         AnimatedContent(
                             targetState = selectedCategory,
                             transitionSpec = {
-                                (fadeIn(animationSpec = MotionTokens.standardEnter(220)) + scaleIn(animationSpec = MotionTokens.emphasizedEnter(220), initialScale = 0.85f))
-                                    .togetherWith(fadeOut(animationSpec = MotionTokens.standardExit(180)) + scaleOut(animationSpec = MotionTokens.emphasizedExit(180), targetScale = 0.85f))
+                                if (minimalMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else {
+                                    (fadeIn(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                                        scaleIn(com.example.vibefinance.theme.VibeMotion.fastSpatial(), initialScale = 0.88f))
+                                        .togetherWith(
+                                            fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                                                scaleOut(com.example.vibefinance.theme.VibeMotion.fastSpatial(), targetScale = 0.88f)
+                                        )
+                                }
                             },
                             label = "centerDonutText"
                         ) { currentCategory ->
@@ -1572,6 +1537,8 @@ fun RecurringCategoryDonutChart(
                                 if (selectedItem != null) {
                                     val percent = if (totalSpending > 0) (selectedItem.second / totalSpending * 100).toInt() else 0
                                     val itemColor = categoryColors[selectedItem.first] ?: MaterialTheme.colorScheme.primary
+                                    val amountText = String.format(Locale.US, "HK$ %,.0f", selectedItem.second)
+                                    val amountFontSize = com.example.vibefinance.ui.components.computeDonutCenterAmountFontSize(amountText, donutSize)
                                     Text(
                                         text = getCategoryDisplayName(selectedItem.first),
                                         style = MaterialTheme.typography.labelSmall,
@@ -1581,33 +1548,39 @@ fun RecurringCategoryDonutChart(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     RollingNumberText(
-                                        text = String.format(Locale.US, "HK$ %.0f", selectedItem.second),
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = amountText,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = amountFontSize),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = itemColor.copy(alpha = 0.18f),
+                                        color = itemColor.copy(alpha = 0.16f),
                                         modifier = Modifier.padding(top = 2.dp)
                                     ) {
                                         Text(
                                             text = "$percent%",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             color = itemColor,
                                             fontWeight = FontWeight.ExtraBold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                         )
                                     }
                                 } else {
+                                    val amountText = String.format(Locale.US, "HK$ %,.0f", totalSpending)
+                                    val amountFontSize = com.example.vibefinance.ui.components.computeDonutCenterAmountFontSize(amountText, donutSize)
                                     Text(
                                         text = stringResource(R.string.total_monthly_short),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     RollingNumberText(
-                                        text = String.format(Locale.US, "HK$ %.0f", totalSpending),
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = amountText,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = amountFontSize),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -1629,17 +1602,17 @@ fun RecurringCategoryDonutChart(
                             )
                         } else {
                             categorySpending.take(5).forEach { (category, amount) ->
-                                val color = categoryColors[category] ?: Color.Gray
+                                val color = categoryColors[category] ?: MaterialTheme.colorScheme.outlineVariant
                                 val isFocused = selectedCategory == category
 
                                 val rowBgColor by animateColorAsState(
                                     targetValue = if (isFocused) color.copy(alpha = 0.18f) else Color.Transparent,
-                                    animationSpec = tween(250),
+                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
                                     label = "rowBg_$category"
                                 )
                                 val dotSize by animateDpAsState(
                                     targetValue = if (isFocused) 14.dp else 10.dp,
-                                    animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
                                     label = "dotSize_$category"
                                 )
                                 val percent = if (totalSpending > 0) (amount / totalSpending * 100).toInt() else 0
@@ -1654,6 +1627,7 @@ fun RecurringCategoryDonutChart(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
+                                        .testTag("RecurringCategoryLegendItem_$category")
                                         .clickable {
                                             selectedCategory = if (isFocused) null else category
                                         },
@@ -1953,7 +1927,7 @@ fun SubscriptionPaymentStatusChip(
         } else {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.example.vibefinance.theme.VibeMotion.fastEffects(),
         label = "PaymentChipBg"
     )
 
@@ -1963,7 +1937,7 @@ fun SubscriptionPaymentStatusChip(
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = com.example.vibefinance.theme.VibeMotion.fastEffects(),
         label = "PaymentChipFg"
     )
 
@@ -1980,6 +1954,7 @@ fun SubscriptionPaymentStatusChip(
                 BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             },
             modifier = Modifier
+                .defaultMinSize(minWidth = 76.dp, minHeight = 26.dp)
                 .clip(RoundedCornerShape(99.dp))
                 .bouncyClickable(shape = RoundedCornerShape(99.dp)) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1990,15 +1965,19 @@ fun SubscriptionPaymentStatusChip(
                 }
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
             ) {
                 AnimatedContent(
                     targetState = isPaid,
                     transitionSpec = {
-                        (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.7f))
-                            .togetherWith(fadeOut(animationSpec = tween(120)) + scaleOut(targetScale = 0.7f))
+                        (fadeIn(animationSpec = com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                            scaleIn(animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(), initialScale = 0.7f))
+                            .togetherWith(
+                                fadeOut(animationSpec = com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                                    scaleOut(animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(), targetScale = 0.7f)
+                            )
                     },
                     label = "PaymentIconMorph"
                 ) { paid ->
@@ -2037,9 +2016,7 @@ fun SubscriptionPaymentStatusChip(
 
         PaymentSparkleBurst(
             trigger = burstTrigger,
-            modifier = Modifier
-                .size(60.dp)
-                .align(Alignment.Center)
+            modifier = Modifier.matchParentSize()
         )
     }
 }
@@ -2184,10 +2161,11 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                                 )
 
                                 // Status Tag Pill & Payment Chip Row
-                                Row(
-                                    modifier = Modifier.padding(top = 3.dp),
+                                FlowRow(
+                                    modifier = Modifier.padding(top = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically
                                 ) {
                                     // Status Tag Pill
                                     Box(

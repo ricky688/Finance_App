@@ -76,11 +76,19 @@ Static, sudden, or linear UI transitions are strictly forbidden. All interactive
 - **Waydroid 64-bit Dexopt Prerequisite**:
   - When the Linux host PID exceeds 65535, 32-bit bionic libc aborts (`Limited by the size of pthread_mutex_t, 32 bit bionic libc only accepts pid <= 65535`). Always ensure `setprop dalvik.vm.dex2oat64.enabled true` and `setprop pm.dexopt.install extract` on Waydroid to guarantee non-blocking APK installs.
 
-## 6. Google Play AAB Release & Upload
-- **Upload Mechanism (do NOT use Gradle Play Publisher):**
+## 6. Distribution Flavors (`play` vs `github`), Google Play AAB & GitHub Self-Update Releases
+- **Separated Product Flavors (`distribution` dimension in `app/build.gradle.kts`, user decision 2026-12-06):**
+  - **`play` flavor (`:app:bundlePlayRelease`, Google Play AAB):**
+    - Sets `manifestPlaceholders["githubDistribution"] = false`, uses stub `app/src/play/.../InAppSelfUpdater.kt` (`isSupported = false`), and **must NEVER declare `REQUEST_INSTALL_PACKAGES`** or include APK download/install code (strict Google Play policy compliance).
+    - Update entry in Settings → About opens Google Play (`market://details?id=...`).
+  - **`github` flavor (`:app:assembleGithubRelease`, default flavor for direct GitHub Release APKs):**
+    - Sets `manifestPlaceholders["githubDistribution"] = true` and declares `REQUEST_INSTALL_PACKAGES` **only** in `app/src/github/AndroidManifest.xml`.
+    - Includes `app/src/github/.../InAppSelfUpdater.kt` for in-app self-update (allowlisted GitHub HTTPS download with progress bar, package/version/signing-certificate SHA-256 verification against the installed app, unknown-sources permission prompt, and `FileProvider` system installer launch).
+    - GitHub Release tag must be `v<versionName>` and the single attached phone APK must be named `VibeFinance-<versionName>-<versionCode>-release.apk` (validated by `GitHubUpdateChecker`).
+- **Google Play Upload Mechanism (do NOT use Gradle Play Publisher):**
   - Because this project uses Android Gradle Plugin 9.0+, `com.github.triplet.play` fails (`Extension of type 'BaseAppModuleExtension' does not exist`). Never add it to `build.gradle.kts`.
   - Always use the project's Google Play Developer API v3 scripts:
-    - Build + upload: `./tools/build_and_upload.sh [track] [status]` (defaults: `track=alpha` for Closed Testing, `status=completed`).
+    - Build + upload (`play` flavor AAB): `./tools/build_and_upload.sh [track] [status]` (runs `:app:bundlePlayRelease`, outputs `app/build/outputs/bundle/playRelease/app-play-release.aab`, defaults: `track=alpha`, `status=completed`).
     - Upload an existing `.aab`: `python3 tools/upload_to_play_store.py --aab <path> --track <track> --status <status>`
   - Credentials: `play-service-account.json` at the repo root (git-ignored; never commit or print its contents).
 - **Pre-Upload Checklist:**

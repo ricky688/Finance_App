@@ -199,8 +199,8 @@ class HeatmapRefinementVerificationTest {
         )
 
         // Extract AnimatedContent transitionSpec in SpendsCalendar
-        val animContentStart = content.indexOf("AnimatedContent(")
-        val animContentEnd = content.indexOf("CalendarDisplayMode.HEATMAP ->")
+        val animContentStart = content.indexOf("AnimatedContent(", switcherEnd)
+        val animContentEnd = content.indexOf("label = \"dualViewModeTransition\"", animContentStart)
         val animContentCode = content.substring(animContentStart, animContentEnd)
 
         assertFalse(
@@ -208,8 +208,8 @@ class HeatmapRefinementVerificationTest {
             animContentCode.contains("Spring.DampingRatioMediumBouncy")
         )
         assertTrue(
-            "AnimatedContent transitionSpec must use Spring.DampingRatioNoBouncy",
-            animContentCode.contains("Spring.DampingRatioNoBouncy")
+            "AnimatedContent uses the shared Material spatial motion token",
+            animContentCode.contains("VibeMotion.defaultSpatial")
         )
     }
 

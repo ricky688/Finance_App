@@ -13,4 +13,13 @@
     <string name="statement_cycle_closing">%1$s 結單</string>
     <string name="statement_cycle_saved">已更新結單週期。</string>
     <string name="statement_cycle_save_failed">無法更新結單週期。請重新開啟交易再試。</string>
+    <string name="statement_cycle_push_all_next">將本期消費推至下一期</string>
+    <string name="statement_cycle_push_confirm_title">將 %1$d 筆消費推至下一期？</string>
+    <string name="statement_cycle_push_confirm_body">將 %1$d 筆消費支出（共 %2$s）移至 %3$s 結單的下一期帳單。\n\n退款與回贈將留在原期；原交易日期、每日預算週期與信用卡總結餘維持不變。</string>
+    <string name="statement_cycle_push_confirm_action">推至下一期</string>
+    <string name="statement_cycle_push_done">已將 %1$d 筆消費推至下一期</string>
+    <string name="statement_cycle_push_undo">復原</string>
+    <string name="statement_cycle_push_undone">已將 %1$d 筆消費還原至原帳單週期。</string>
+    <string name="statement_cycle_offset_plus">往後 %1$d 期</string>
+    <string name="statement_cycle_offset_minus">往前 %1$d 期</string>
 </resources>

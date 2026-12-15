@@ -5,11 +5,11 @@ TRACK="${1:-alpha}"
 STATUS="${2:-completed}"
 
 echo "=========================================="
-echo "🚀 Building Release AAB..."
+echo "🚀 Building Play Release AAB..."
 echo "=========================================="
-./gradlew bundleRelease
+./gradlew :app:bundlePlayRelease
 
-AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
+AAB_PATH="app/build/outputs/bundle/playRelease/app-play-release.aab"
 
 if [ ! -f "$AAB_PATH" ]; then
     echo "[-] Error: AAB file not found at $AAB_PATH"

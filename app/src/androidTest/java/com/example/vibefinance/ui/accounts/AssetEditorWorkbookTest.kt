@@ -1,6 +1,7 @@
 package com.example.vibefinance.ui.accounts
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -72,6 +73,8 @@ class AssetEditorWorkbookTest {
         val target = accounts.first()
         rule.onNode(hasScrollAction()).performScrollToNode(hasText(target.name))
         rule.onNodeWithText(target.name).performScrollTo().performClick()
+        rule.onNodeWithTag("AssetOverviewDialog").assertIsDisplayed()
+        rule.onNodeWithTag("AssetOverviewEdit").performClick()
         rule.waitUntil(8_000) {
             rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().size == 1
         }
@@ -81,11 +84,12 @@ class AssetEditorWorkbookTest {
             )
             .performScrollTo()
             .assertTextContains(target.name)
-        rule.onNodeWithTag("AssetEditorPreview").assertExists()
-        rule.onNodeWithContentDescription(context.getString(R.string.btn_close)).performClick()
+        rule.onNodeWithTag("AssetEditorCancel").performClick()
         rule.waitUntil(8_000) {
             rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().isEmpty()
         }
+        rule.onNodeWithTag("AssetOverviewDialog").assertIsDisplayed()
+        rule.onNodeWithTag("AssetOverviewClose").performClick()
         assertEquals(0, mutations)
         assertEquals(14, accounts.size)
         assertEquals(868, rows.size)

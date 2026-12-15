@@ -24,10 +24,24 @@ android {
         applicationId = "com.ricky688.vibefinance"
         minSdk = 24
         targetSdk = 36
-        versionCode = 233
-        versionName = "1.6.20"
+        versionCode = 248
+        versionName = "1.6.35"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+        manifestPlaceholders["githubDistribution"] = false
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            manifestPlaceholders["githubDistribution"] = true
+        }
+        create("play") {
+            dimension = "distribution"
+            manifestPlaceholders["githubDistribution"] = false
+        }
     }
 
     androidResources {
@@ -144,6 +158,13 @@ dependencies {
 
   // Material Icons Extended
   implementation("androidx.compose.material:material-icons-extended")
+
+  // Jetpack Compose A2UI
+  implementation(libs.androidx.a2ui.model)
+  implementation(libs.androidx.a2ui.engine)
+  implementation(libs.androidx.a2ui.compose.runtime)
+  implementation(libs.androidx.a2ui.compose.ui)
+  implementation(libs.androidx.compose.material3.a2ui)
 
   // Room
   implementation(libs.room.runtime)

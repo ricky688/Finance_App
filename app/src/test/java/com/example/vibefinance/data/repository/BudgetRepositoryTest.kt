@@ -226,4 +226,121 @@ class BudgetRepositoryTest {
         assertEquals(50.0, result.dailyRemaining, 0.01)
         assertEquals(50.0, result.totalSpentThisMonth, 0.01)
     }
+
+    @Test
+    fun testAddToNextDayAccumulatesMultipleUnspentDays() = runTest {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        BudgetRepository.refreshForCurrentDate(today)
+        val startLocal = today.minusDays(3) // 3 past days with $0 spent
+        val endLocal = today.plusDays(6)    // 10 days total ($100/day)
+
+        InMemoryDatabase.clearAllTables()
+        InMemoryDatabase.insertBudget(
+            BudgetEntity(
+                id = "ACTIVE_PERIOD",
+                totalBudgetAmount = 1000.0,
+                startDate = startLocal.atStartOfDay(zone).toInstant().toEpochMilli(),
+                endDate = endLocal.atTime(23, 59, 59).atZone(zone).toInstant().toEpochMilli(),
+                rolloverMode = com.example.vibefinance.data.entity.RolloverMode.ADD_TO_NEXT_DAY
+            )
+        )
+
+        val result = BudgetRepository().getDailyAllowanceFlow().first()
+        // 3 unspent past days ($300) + today ($100) = $400
+        assertEquals(400.0, result.dailyAllowance, 0.01)
+        assertEquals(400.0, result.dailyRemaining, 0.01)
+        assertEquals(100.0, result.tomorrowAllowance, 0.01)
+    }
+
+    @Test
+    fun testAddToNextDayCapsToRemainingWhenPeriodOverspent() = runTest {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        BudgetRepository.refreshForCurrentDate(today)
+        val startLocal = today.minusDays(6) // 6 past days
+        val endLocal = today.plusDays(6)    // 13 days total, 7 days left (exact screenshot scenario)
+
+        InMemoryDatabase.clearAllTables()
+        InMemoryDatabase.insertBudget(
+            BudgetEntity(
+                id = "ACTIVE_PERIOD",
+                totalBudgetAmount = 1600.0,
+                startDate = startLocal.atStartOfDay(zone).toInstant().toEpochMilli(),
+                endDate = endLocal.atTime(23, 59, 59).atZone(zone).toInstant().toEpochMilli(),
+                rolloverMode = com.example.vibefinance.data.entity.RolloverMode.ADD_TO_NEXT_DAY
+            )
+        )
+
+        // Past spending $1429.20 + today $23.00 -> monthlyRemaining = $147.80
+        InMemoryDatabase.insertTransaction(
+            TransactionEntity(
+                id = 1,
+                amount = 1429.20,
+                category = "Shopping",
+                timestamp = startLocal.atStartOfDay(zone).toInstant().toEpochMilli() + 1000,
+                accountId = 1
+            )
+        )
+        InMemoryDatabase.insertTransaction(
+            TransactionEntity(
+                id = 2,
+                amount = 23.0,
+                category = "Food",
+                timestamp = today.atStartOfDay(zone).toInstant().toEpochMilli() + 1000,
+                accountId = 1
+            )
+        )
+
+        val result = BudgetRepository().getDailyAllowanceFlow().first()
+        assertEquals(147.80, result.monthlyRemaining, 0.01)
+        // Must NEVER exceed total remaining; falls back to remaining-before-today / 7 = 170.80 / 7 = 24.40
+        assertEquals(170.80 / 7.0, result.dailyAllowance, 0.01)
+        assertEquals((170.80 / 7.0) - 23.0, result.dailyRemaining, 0.01)
+        assertEquals(147.80 / 6.0, result.tomorrowAllowance, 0.01)
+    }
+
+    @Test
+    fun testDailyBudgetRefreshesWhenDateAdvancesWithNoNewTransactions() = runTest {
+        val zone = ZoneId.systemDefault()
+        val day1 = LocalDate.now(zone)
+        BudgetRepository.refreshForCurrentDate(day1)
+        val endLocal = day1.plusDays(9) // 10 days total ($100/day)
+
+        InMemoryDatabase.clearAllTables()
+        InMemoryDatabase.insertBudget(
+            BudgetEntity(
+                id = "ACTIVE_PERIOD",
+                totalBudgetAmount = 1000.0,
+                startDate = day1.atStartOfDay(zone).toInstant().toEpochMilli(),
+                endDate = endLocal.atTime(23, 59, 59).atZone(zone).toInstant().toEpochMilli(),
+                rolloverMode = com.example.vibefinance.data.entity.RolloverMode.DISTRIBUTE_EVENLY
+            )
+        )
+        InMemoryDatabase.insertTransaction(
+            TransactionEntity(
+                id = 1,
+                amount = 100.0,
+                category = "Food",
+                timestamp = day1.atStartOfDay(zone).toInstant().toEpochMilli() + 1000,
+                accountId = 1
+            )
+        )
+
+        val repo = BudgetRepository()
+        val onDay1 = repo.getDailyAllowanceFlow().first()
+        assertEquals(10, onDay1.daysLeft)
+        assertEquals(0.0, onDay1.dailyRemaining, 0.01)
+
+        // Advance 3 days with ZERO new transactions
+        BudgetRepository.refreshForCurrentDate(day1.plusDays(3))
+        try {
+            val onDay4 = repo.getDailyAllowanceFlow().first()
+            assertEquals(7, onDay4.daysLeft)
+            assertEquals(900.0 / 7.0, onDay4.dailyAllowance, 0.01)
+            assertEquals(900.0 / 7.0, onDay4.dailyRemaining, 0.01)
+        } finally {
+            BudgetRepository.refreshForCurrentDate(day1)
+        }
+    }
 }

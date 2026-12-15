@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Sync
 import com.example.vibefinance.ui.components.AppButtonDefaults
+import com.example.vibefinance.ui.components.notificationTheaterBackdropBlur
 
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -328,6 +329,9 @@ import com.example.vibefinance.ui.components.FlyingCashOverlay
 import com.example.vibefinance.ui.components.EasterEggTriggerDetector
 import com.example.vibefinance.ui.history.HistoryScreen
 import com.example.vibefinance.ui.home.HomeScreen
+import com.example.vibefinance.ui.home.LocalPeriodSpendingMap
+import com.example.vibefinance.ui.home.PeriodSpendingMapHostState
+import com.example.vibefinance.ui.home.PeriodSpendingMapOverlay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.LocalDate
@@ -355,6 +359,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithContent
 import com.example.vibefinance.ui.recurring.RecurringScreen
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -707,11 +712,18 @@ fun MainScreen(
     var selectedTab by rememberSaveable { mutableStateOf(TabItem.HOME) }
     var historyAccountFilterId by rememberSaveable { mutableStateOf<Long?>(null) }
     var historyCategoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    var requestedHistoryDetailId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val periodSpendingMap = remember { PeriodSpendingMapHostState() }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != TabItem.HOME) periodSpendingMap.dismiss()
+    }
     LaunchedEffect(state.categoryMergeRules) {
         historyCategoryFilter = historyCategoryFilter?.let {
             state.categoryMergeRules.resolve(it, com.example.vibefinance.data.entity.CategoryKind.EXPENSE)
         }
     }
+    val requestedIncomeReminder by viewModel.requestedIncomeReminder.collectAsStateWithLifecycle()
+    var historyEditorActive by remember { mutableStateOf(false) }
     val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
     val requestedPaymentCategory by viewModel.requestedPaymentCategory.collectAsStateWithLifecycle()
     var editingPaymentCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -759,13 +771,23 @@ fun MainScreen(
     var savingPaymentId by remember { mutableStateOf<String?>(null) }
     var settlingEditorPaymentId by remember { mutableStateOf<String?>(null) }
     val assetEditorState = rememberAssetEditorState()
+    val assetDraftStateHolder = rememberSaveableStateHolder()
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != TabItem.ACCOUNTS && assetEditorState.overviewAccountId != null) {
+            assetEditorState.close()
+            assetEditorState.closeOverview()
+        }
+    }
     val subscriptionEditorState = rememberSubscriptionEditorState()
     val recurringFabIconMotion = transactionFabIconMotion(subscriptionEditorState.isOpen)
     val accountSaveResult by viewModel.accountSaveResult.collectAsStateWithLifecycle()
     val pendingChoiceScope = rememberCoroutineScope()
     LaunchedEffect(context) { PendingPaymentStore.initialize(context) }
     val paymentToChoose = if (assetEditorState.isOpen || editingPaymentCategoryId != null) null
-        else pendingPayments.firstOrNull { it.id !in deferredPaymentIds && it.id != settlingEditorPaymentId }
+        else pendingPayments.firstOrNull {
+            it.id !in deferredPaymentIds &&
+                it.id != settlingEditorPaymentId
+        }
 
     // Scroll state tracking
     val density = LocalDensity.current
@@ -859,6 +881,19 @@ fun MainScreen(
     )
 
     val isAnyModalActive = assetEditorState.isOpen || subscriptionEditorState.isOpen || editingPaymentCategoryId != null || showBudgetDialog || showAddDialog || showInterceptedNotifications || showAddRecurringSheet || showRecalcSheet || showNewPeriodSheet || state.importPreview != null
+    LaunchedEffect(requestedIncomeReminder, state.isLoading) {
+        if (requestedIncomeReminder && !state.isLoading) {
+            viewModel.clearRequestedIncomeReminder()
+            if (isAnyModalActive || paymentToChoose != null || (selectedTab == TabItem.HISTORY && historyEditorActive)) {
+                Toast.makeText(context, R.string.income_reminder_draft, Toast.LENGTH_SHORT).show()
+            } else {
+                if (selectedTab != TabItem.HOME && selectedTab != TabItem.HISTORY) selectedTab = TabItem.HOME
+                prefilledTransferCardId = null
+                activeTransactionMode = TransactionMode.INCOME
+                showAddDialog = true
+            }
+        }
+    }
     val isAnySheetOpen = showRecalcSheet || showNewPeriodSheet
     // One bounded clock for depth, read in the layer rather than recomposing the page each frame.
     val sheetDepthProgress = animateFloatAsState(
@@ -1100,7 +1135,13 @@ fun MainScreen(
                 assetEditorState.originPaymentId?.let { deferredPaymentIds = deferredPaymentIds + it }
                 assetEditorState.originTab?.let { selectedTab = TabItem.valueOf(it) }
             },
-            inPane = inPane
+            inPane = inPane,
+            draftStateHolder = assetDraftStateHolder,
+            onViewAccountHistory = { id ->
+                historyAccountFilterId = id
+                historyCategoryFilter = null
+                selectedTab = TabItem.HISTORY
+            },
         )
     }
     val fullScreenEditorTransition = androidx.compose.animation.core.updateTransition(
@@ -1108,8 +1149,12 @@ fun MainScreen(
         label = "Full-screen editor background"
     )
     val shouldSlideBackground = showInterceptedNotifications || (!isWideScreen && (showAddDialog || subscriptionEditorState.isOpen) && !assetEditorState.isOpen)
-    Box(Modifier.fillMaxSize().assetEditorBackgroundMotion(fullScreenEditorTransition, enableSlide = shouldSlideBackground)
-        .semantics { if (fullScreenEditorTransition.currentState || fullScreenEditorTransition.targetState) hideFromAccessibility() }) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .assetEditorBackgroundMotion(fullScreenEditorTransition, enableSlide = shouldSlideBackground)
+            .semantics { if (fullScreenEditorTransition.currentState || fullScreenEditorTransition.targetState) hideFromAccessibility() }
+    ) {
     com.example.vibefinance.ui.settings.SettingsDrawerHost(
         drawerState = settingsDrawerState,
         drawerContent = {
@@ -1162,6 +1207,7 @@ fun MainScreen(
                     if (subscriptionEditorState.isOpen) subscriptionEditorState.close()
                     showAddRecurringSheet = false
                     if (assetEditorState.isOpen && assetEditorState.originPaymentId == null) assetEditorState.close()
+                    assetEditorState.closeOverview()
                     selectedTab = tab
                 }
             },
@@ -1216,7 +1262,8 @@ fun MainScreen(
         Scaffold(
             modifier = modifier
                 .fillMaxSize()
-                .nestedScroll(nestedScrollConnection),
+                .nestedScroll(nestedScrollConnection)
+                .semantics { if (periodSpendingMap.expanded && !useRail) hideFromAccessibility() },
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -1302,18 +1349,10 @@ fun MainScreen(
                                                 },
                                                 modifier = Modifier.testTag("GoogleDriveSyncTopBarBtn")
                                             ) {
-                                                if (isSyncing) {
-                                                    androidx.compose.material3.LoadingIndicator(
-                                                        modifier = Modifier.size(20.dp),
-                                                        color = MaterialTheme.colorScheme.primary
-                                                    )
-                                                } else {
-                                                    Icon(
-                                                        imageVector = Icons.Default.CloudDone,
-                                                        contentDescription = syncLabel,
-                                                        tint = MaterialTheme.colorScheme.primary
-                                                    )
-                                                }
+                                                com.example.vibefinance.ui.components.SyncStatusIndicator(
+                                                    isSyncing = isSyncing,
+                                                    contentDescription = syncLabel
+                                                )
                                             }
                                         },
                                         menuContent = { menuState ->
@@ -1730,6 +1769,11 @@ fun MainScreen(
                             shape = RoundedCornerShape(totalCorner)
                         }
                 ) {
+                    // Keep each top-level tab's ContentEntranceState across tab switches so
+                    // already-loaded screens never blank out and replay entrance animations.
+                    val tabEntranceStates = remember {
+                        mutableMapOf<TabItem, com.example.vibefinance.ui.common.ContentEntranceState>()
+                    }
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
@@ -1751,9 +1795,18 @@ fun MainScreen(
                             .hazeSource(state = hazeState),
                         label = "tabChangeTopLevel"
                     ) { targetTab ->
+                        val tabEntranceState = remember(targetTab) {
+                            tabEntranceStates.getOrPut(targetTab) {
+                                com.example.vibefinance.ui.common.ContentEntranceState()
+                            }
+                        }
+                        CompositionLocalProvider(
+                            com.example.vibefinance.ui.common.LocalTabContentEntranceState provides tabEntranceState
+                        ) {
                         when (targetTab) {
                             TabItem.HOME -> CompositionLocalProvider(
-                                LocalAmbientMotionEnabled provides !isBackgroundObscured
+                                LocalAmbientMotionEnabled provides (!isBackgroundObscured && !periodSpendingMap.expanded),
+                                LocalPeriodSpendingMap provides periodSpendingMap
                             ) {
                                 HomeScreen(
                                     state = state,
@@ -1807,6 +1860,7 @@ fun MainScreen(
                                     else 100.dp
                                 ).minus(if (useRail) 0.dp else navBarOffsetY).coerceAtLeast(navBarInsetsBottom) },
                                 onViewAccountHistory = { accountId ->
+                                    assetEditorState.closeOverview()
                                     historyAccountFilterId = accountId
                                     historyCategoryFilter = null
                                     selectedTab = TabItem.HISTORY
@@ -1835,6 +1889,7 @@ fun MainScreen(
                                 state = state,
                                 editResult = { transactionEditResult },
                                 batchResult = batchResult,
+                                reimbursementResult = reimbursementResult,
                                 onIntent = viewModel::dispatch,
                                 modifier = Modifier.fillMaxSize(),
                                 horizontalContentPadding = 16.dp,
@@ -1848,14 +1903,22 @@ fun MainScreen(
                                 accountFilterId = historyAccountFilterId,
                                 onClearAccountFilter = { historyAccountFilterId = null },
                                 categoryFilter = historyCategoryFilter,
+                                requestedDetailId = requestedHistoryDetailId,
+                                onDetailRequestConsumed = { requestedHistoryDetailId = null },
                                 onClearCategoryFilter = { historyCategoryFilter = null },
                                 onAddTransaction = {
                                     activeTransactionMode = TransactionMode.EXPENSE
                                     showAddDialog = true
                                 },
                                 addPane = transactionEntryPane,
-                                onDismissAddPane = dismissTransactionEntry
+                                onDismissAddPane = dismissTransactionEntry,
+                                onRequestDefaultAddPane = {
+                                    activeTransactionMode = TransactionMode.EXPENSE
+                                    showAddDialog = true
+                                },
+                                onEditorActiveChanged = { historyEditorActive = it }
                             )
+                        }
                         }
                     }
                 }
@@ -1908,6 +1971,19 @@ fun MainScreen(
                 )
             }
         }
+        PeriodSpendingMapOverlay(
+            host = periodSpendingMap,
+            wide = useRail,
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                .fillMaxWidth(if (useRail) 0.55f else 1f),
+            onOpenTransaction = { id ->
+                periodSpendingMap.dismiss()
+                historyAccountFilterId = null
+                historyCategoryFilter = null
+                requestedHistoryDetailId = id
+                selectedTab = TabItem.HISTORY
+            }
+        )
         // Large screens: the add-transaction editor renders inside the page's own right side
         // (History detail pane / Daily right column), see transactionEntryPane below.
     }
@@ -2981,9 +3057,7 @@ fun AddExpenseSheetContent(
     var receiptPickerOpen by remember { mutableStateOf(false) }
     val scannerMotion = rememberTapIconMotion(TapIconEffect.SCANNER)
 
-    val receiptPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
+    val launchReceiptPicker = com.example.vibefinance.ui.common.rememberPreferredFilePicker("image/*") { uri ->
         receiptPickerOpen = false
         if (uri != null) {
             isScanningReceipt = true
@@ -3407,7 +3481,7 @@ fun AddExpenseSheetContent(
                                             receiptPickerOpen = true
                                             scope.launch {
                                                 scannerMotion.awaitIdle()
-                                                receiptPickerLauncher.launch("image/*")
+                                                launchReceiptPicker()
                                             }
                                         }
                                     },
@@ -3462,6 +3536,24 @@ fun AddExpenseSheetContent(
                                 enabled = !entrySubmitting, onClear = { repaymentExpenseId = 0L }, onSelect = { repaymentExpenseId = it.id })
                             if (repaymentExpense?.isExcludedFromDailyBudget == true) {
                                 Text(stringResource(R.string.reimbursement_excluded_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                val budget = state.budgetInfo
+                                val received = repaymentAmount?.toDouble()
+                                if (budget != null && received != null && received > 0 && budget.totalMonthlyBudget > 0) {
+                                    val zone = ZoneId.systemDefault()
+                                    val today = LocalDate.now(zone)
+                                    val start = Instant.ofEpochMilli(budget.startDate).atZone(zone).toLocalDate()
+                                    val end = Instant.ofEpochMilli(budget.endDate).atZone(zone).toLocalDate()
+                                    if (today in start..end && System.currentTimeMillis() >= budget.startDate) {
+                                        val days = java.time.temporal.ChronoUnit.DAYS.between(today, end).toInt() + 1
+                                        val increase = budget.reimbursementIncreaseToday(received, days)
+                                        Text(
+                                            stringResource(R.string.reimbursement_budget_preview, days, CurrencyEngine.formatHkd(increase)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                             if (selectedAccount?.type == com.example.vibefinance.data.entity.AccountType.INVESTMENT) {
                                 Text(stringResource(R.string.reimbursement_payment_account_required), color = MaterialTheme.colorScheme.error)
@@ -3945,7 +4037,8 @@ fun AddExpenseSheetContent(
                                             description = descWithFx,
                                             latitude = loc?.latitude,
                                             longitude = loc?.longitude,
-                                            locationName = loc?.locationName
+                                            locationName = loc?.locationName,
+                                            userEnteredIncome = true
                                         )
                                     )
                                 } else {
