@@ -45,27 +45,27 @@ class AssetEditorPreviewTest {
             }
         }
         if (edit) {
-            rule.onNode(hasScrollAction()).performScrollToNode(hasText(account.name))
+            rule.onNodeWithTag("AssetsList").performScrollToNode(hasText(account.name))
             rule.onNodeWithText(account.name).performScrollTo().performClick()
             rule.onNodeWithTag("AssetOverviewEdit").assertIsDisplayed().performClick()
         }
         rule.waitUntil(5_000) { rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().size == 1 }
-        waitForPreview(visible = !edit)
+        waitForPreview(visible = true)
 
         val name = field(R.string.ah_account_card_name)
         name.performScrollTo().performClick()
-        waitForPreview(visible = !edit)
+        waitForPreview(visible = true)
         name.performTextReplacement("旅行 銀行")
-        if (edit) rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         val nickname = field(R.string.assets_identity_nickname)
         nickname.performScrollTo().performClick()
         nickname.performTextReplacement("Travel card")
         closeSoftKeyboard()
-        waitForPreview(visible = !edit)
-        if (!edit) name.performScrollTo().assertTextContains("旅行 銀行")
+        waitForPreview(visible = true)
+        name.performScrollTo().assertTextContains("旅行 銀行")
         nickname.performScrollTo().assertTextContains("Travel card")
 
         // A focused field can reopen the IME after Back; numeric fields use the same behavior.
+        if (edit) rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         val digits = field(R.string.assets_identity_last_four)
         digits.performScrollTo().performClick()
         waitForPreview(visible = !edit)

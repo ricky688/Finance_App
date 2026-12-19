@@ -1,6 +1,9 @@
 package com.example.vibefinance.ui.accounts
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import com.example.vibefinance.ui.main.LocalMainWindowWidth
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -63,15 +66,18 @@ class AssetEditorWorkbookTest {
         )
         var mutations = 0
         rule.setContent {
-            MaterialTheme {
-                AccountsScreen(
-                    FinanceUiState(isLoading = false, accounts = accounts, transactions = rows),
-                    { mutations++ },
-                )
+            // This fixture verifies the compact dialog, even on a tablet test host.
+            CompositionLocalProvider(LocalMainWindowWidth provides 390.dp) {
+                MaterialTheme {
+                    AccountsScreen(
+                        FinanceUiState(isLoading = false, accounts = accounts, transactions = rows),
+                        { mutations++ },
+                    )
+                }
             }
         }
         val target = accounts.first()
-        rule.onNode(hasScrollAction()).performScrollToNode(hasText(target.name))
+        rule.onNodeWithTag("AssetsList").performScrollToNode(hasText(target.name))
         rule.onNodeWithText(target.name).performScrollTo().performClick()
         rule.onNodeWithTag("AssetOverviewDialog").assertIsDisplayed()
         rule.onNodeWithTag("AssetOverviewEdit").performClick()

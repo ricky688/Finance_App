@@ -304,11 +304,22 @@ class PaymentNotificationListener : NotificationListenerService() {
         )
 
         val octopusTopUpPattern = Regex(
-            "(?i)(?:OCL\\*|OCTOPUS\\s*(?:AAVS|APP|ONLINE|AUTO|RELOAD|TOP[- ]?UP|CARDS)|\\bAAVS\\b|八達通(?:自動)?(?:增值|充值|儲值)|(?:增值|充值|儲值)八達通|轉[賬帳]至八達通|由銀行戶口轉[賬帳].*至八達通)"
+            "(?i)(?:OCL\\*|OCTOPUS\\s*(?:AAVS|APP|ONLINE|AUTO|RELOAD|TOP[- ]?UP|CARDS)|\\bAAVS\\b|" +
+                "(?:top[- ]?up|topped[- ]?up|reload(?:ed)?|add(?:ed)?\\s+value|credited|added)\\s+(?:to\\s+)?(?:your\\s+)?octopus\\b|" +
+                "\\boctopus\\s+(?:has\\s+been\\s+)?(?:topped[- ]?up|reloaded|credited)\\b|" +
+                "[八8][達逹]通(?:已)?(?:成功)?(?:自動)?(?:增值|充值|儲值)|" +
+                "(?:自動)?(?:增值|充值|儲值)[八8][達逹]通|" +
+                "(?:轉[賬帳]至|轉入|存入(?:你的|您的)?)[八8][達逹]通|" +
+                "由銀行戶口轉[賬帳].*至[八8][達逹]通)"
+        )
+
+        private val octopusTopUpReminderExclusion = Regex(
+            "(?i)(?:餘額不足|請增值|low\\s+balance|please\\s+top[- ]?up|reminder\\s+to\\s+top[- ]?up)"
         )
 
         fun isOctopusTopUp(title: String, text: String): Boolean {
             val combined = "$title $text"
+            if (octopusTopUpReminderExclusion.containsMatchIn(combined)) return false
             return octopusTopUpBankTransfer.containsMatchIn(combined) ||
                 octopusTopUpGeneral.containsMatchIn(combined) ||
                 octopusTopUpEnglish.containsMatchIn(combined) ||
@@ -1181,8 +1192,10 @@ class PaymentNotificationListener : NotificationListenerService() {
                 }
                 // Fall back to showing decision notification so user can select funding account
                 val accounts = InMemoryDatabase.accounts.value
+                val nonOctopusAccounts = accounts.filter { !PendingPaymentStore.isOctopusAccount(it) }
+                val fallbackPool = if (nonOctopusAccounts.isNotEmpty()) nonOctopusAccounts else accounts
                 val matchedAccount = PendingPaymentStore.findMatchingAccount(queued, accounts)
-                    ?: (!queued.cardLast4.isNullOrBlank()).let { if (it) accounts.firstOrNull { acc -> acc.cardLast4 == queued.cardLast4 } else null }
+                    ?: (!queued.cardLast4.isNullOrBlank()).let { if (it) fallbackPool.firstOrNull { acc -> acc.cardLast4 == queued.cardLast4 } else null }
                 PaymentLoggingNotification.showDecision(context, queued, matchedAccount)
                 return true
             }

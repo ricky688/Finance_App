@@ -1,8 +1,6 @@
 # VibeFinance Wear OS companion
 
-The companion is a read-only budget app and Tile for **Wear OS on Android 16 (API 36) and later**, including Wear OS 7 / Android 17 (API 37). It shows available-today and remaining-period amounts, days left, and the snapshot's update time. Transaction entry, account management, complications, a watch face and standalone cloud sync are outside this version.
-
-Planned features and phone/watch bank-income confirmation requirements are tracked in [Wear OS 功能待辦](wear-os-todo.md). They are not implemented in the current read-only companion.
+The Wear OS companion supports Android 16 (API 36) and later. The phone calculates the budget and controls sharing. The watch app, Tile and complications use the same cached data. Pending decisions and recent activity with quick entry each require a separate opt-in.
 
 ## Build and setup
 
@@ -12,15 +10,21 @@ Planned features and phone/watch bank-income confirmation requirements are track
 - On the phone open Settings → Data and privacy → Share budget with Wear OS. It is off by default. Add the Budget Tile from the watch's Tile picker. Tap the Tile to open the app and refresh.
 - Use only test accounts/fixtures for emulator pairing. Personal-device automation requires explicit user authorization. The user has authorized the SM-L310 watch, serial RFGYB4298FN (wireless ADB endpoint may change); this does not authorize personal-phone automation.
 
+## Troubleshooting repeated expiry (1.6.36)
+
+Update the phone app first. Confirm budget sharing is enabled, then tap **Sync now** on the phone and **Refresh** on the watch. Both apps must have the same signing identity. A connected watch alone does not confirm that the phone advertises the budget capability.
+
+For release checks, run `./gradlew :app:optimizeGithubReleaseResources :app:optimizePlayReleaseResources`. Run `aapt2 dump resources <optimized.ap_> | grep -A2 array/android_wear_capabilities` for both files under `app/build/intermediates/optimized_processed_res/`. Each array must contain `vibefinance_budget_phone_v1`. Play services looks it up by name, so keep the rule in `app/src/main/res/raw/vibefinance_wear_keep.xml`.
+
 ## Data and privacy contract
 
-The phone directly subscribes to the existing `BudgetRepository`; no budget algorithm is copied to the watch. The watch receives already formatted HKD strings, remaining days, status, calculation date/time zone, revision, motion preference and validity times. Today amounts follow the phone hero's whole-dollar format; period amounts retain two decimals. The watch neither receives transactions/account details nor writes financial data.
+The phone directly subscribes to the existing `BudgetRepository`; no budget algorithm is copied to the watch. The watch receives already formatted HKD strings, remaining days, status, calculation date/time zone, revision, motion preference and validity times. Today amounts follow the phone hero's whole-dollar format; period amounts retain two decimals. The basic budget payload contains no transaction or account details.
 
 `DataClient` carries the latest snapshot at `/vibefinance/budget/v1`. `MessageClient` requests a refresh at `/vibefinance/budget/refresh/v1`. The watch accepts one phone advertising `vibefinance_budget_phone_v1`, validates the contract and rejects replayed revisions. Unknown or malformed packets are rejected without logging monetary values.
 
-While enabled, phone process observations publish budget/transaction changes and a 15-minute WorkManager job refreshes snapshots in the background. A refresh request also schedules phone work without requiring an open Activity. Each refresh resubscribes to the production calculation so crossing midnight does not depend on a transaction being added. Android may delay background work; the app does not promise real-time delivery.
+While enabled, phone process observations publish budget/transaction changes and a 15-minute WorkManager job refreshes snapshots in the background. On refresh, the watch checks delivered data before contacting the phone. The phone responds in the background and schedules a retry if publication fails or times out. Each refresh resubscribes to the production calculation so crossing midnight does not depend on a transaction being added. Android may delay background work; the app does not promise real-time delivery.
 
-Turning off sharing, hiding phone amounts or enabling App lock publishes a payload without money. Cached amounts expire after at most 15 minutes, at the phone's next midnight, or at the budget period boundary, whichever comes first. The watch checks wall time, elapsed time and boot count. Expiry removes the amount on cache access but retains its replay watermark in private no-backup storage. A valid Tile timeline ends at expiry and falls back to a layout containing no amount, even without a refresh callback. A stopped app cannot physically erase its file at the exact expiration instant; expired bytes are removed on the next access.
+Turning off sharing, hiding phone amounts or enabling App lock publishes a payload without money. The companion marks amounts stale after 15 minutes. Its offline amounts expire after at most two hours (15 minutes for the legacy budget snapshot), at the phone's next midnight, or at the budget period boundary, whichever comes first. The watch checks wall time, elapsed time and boot count. Expiry removes the amount on cache access but retains its replay watermark in private no-backup storage. A valid Tile timeline ends at expiry and falls back to a layout containing no amount, even without a refresh callback. A stopped app cannot physically erase its file at the exact expiration instant; expired bytes are removed on the next access.
 
 An offline watch cannot receive immediate revocation. A previously received snapshot can remain visible until its original expiry, for no more than 15 minutes. System scheduling can also delay Tile redraw requests. Data Layer may relay end-to-end encrypted data through Google servers; this is not a Bluetooth-only feature.
 

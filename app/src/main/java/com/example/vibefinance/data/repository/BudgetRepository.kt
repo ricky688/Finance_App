@@ -125,21 +125,18 @@ class BudgetRepository @Inject constructor() {
             }
 
             // Exact Buckwheat Rollover Engine (cumulative multi-day rollover + period remaining safety cap)
+            val cumulativePastLeftover = (pastDaysCount * standardBaseDaily) - pastNonReimbursementExpenses
+            val distributeDailyPreview = (periodRemainingBeforeSpendingToday / daysLeft).coerceAtLeast(0.0)
+            val addToTodayDailyPreview = (if (cumulativePastLeftover >= 0.0) {
+                standardBaseDaily + cumulativePastLeftover + reimbursementDailyShare
+            } else {
+                // Already overspent earlier in the period: distribute actual remaining pool evenly
+                distributeDailyPreview
+            }).coerceIn(0.0, periodRemainingBeforeSpendingToday)
+
             val dailyAllowanceToday = when (budget.rolloverMode) {
-                RolloverMode.DISTRIBUTE_EVENLY -> {
-                    periodRemainingBeforeSpendingToday / daysLeft
-                }
-                RolloverMode.ADD_TO_NEXT_DAY -> {
-                    // Cumulative unspent base allowance across ALL elapsed days in the period
-                    val cumulativePastLeftover = (pastDaysCount * standardBaseDaily) - pastNonReimbursementExpenses
-                    val rawAllowance = if (cumulativePastLeftover >= 0.0) {
-                        standardBaseDaily + cumulativePastLeftover + reimbursementDailyShare
-                    } else {
-                        // Already overspent earlier in the period: distribute actual remaining pool evenly
-                        periodRemainingBeforeSpendingToday / daysLeft
-                    }
-                    rawAllowance.coerceIn(0.0, periodRemainingBeforeSpendingToday)
-                }
+                RolloverMode.DISTRIBUTE_EVENLY -> distributeDailyPreview
+                RolloverMode.ADD_TO_NEXT_DAY -> addToTodayDailyPreview
             }
             val dailyRemaining = dailyAllowanceToday - todayExpensesSum
 
@@ -147,17 +144,16 @@ class BudgetRepository @Inject constructor() {
             val futureDays = (daysLeft - 1).coerceAtLeast(1)
             val remainingAfterToday = remainingBudget
             val newDailyBudget = if (daysLeft > 1) remainingAfterToday / futureDays else remainingAfterToday
+            val baseTomorrow = standardBaseDaily + if (daysLeft > 1) reimbursementDailyShare else 0.0
+            val addToNextDaysPreview = if (daysLeft > 1 && remainingAfterToday < futureDays * baseTomorrow) {
+                newDailyBudget
+            } else {
+                baseTomorrow
+            }
 
             val tomorrowAllowance = when {
                 dailyRemaining < 0.0 -> newDailyBudget
-                budget.rolloverMode == RolloverMode.ADD_TO_NEXT_DAY -> {
-                    val baseTomorrow = standardBaseDaily + if (daysLeft > 1) reimbursementDailyShare else 0.0
-                    if (daysLeft > 1 && remainingAfterToday < futureDays * baseTomorrow) {
-                        newDailyBudget
-                    } else {
-                        baseTomorrow
-                    }
-                }
+                budget.rolloverMode == RolloverMode.ADD_TO_NEXT_DAY -> addToNextDaysPreview
                 else -> if (daysLeft > 1) (periodRemainingBeforeSpendingToday - todayExpensesSum).coerceAtLeast(0.0) / daysLeft else dailyAllowanceToday
             }
 
@@ -207,7 +203,11 @@ class BudgetRepository @Inject constructor() {
                 incomeEstimatePeriods = incomeForecast?.periodsUsed ?: 0,
                 incomeEstimatePartialHistory = incomeForecast?.partialHistory ?: false,
                 categoryBudgets = categoryProgressList,
-                reimbursementDailyShare = reimbursementDailyShare
+                reimbursementDailyShare = reimbursementDailyShare,
+                cumulativePastLeftover = cumulativePastLeftover,
+                distributeDailyPreview = distributeDailyPreview,
+                addToTodayDailyPreview = addToTodayDailyPreview,
+                addToNextDaysPreview = addToNextDaysPreview
             )
         }
     }
@@ -238,7 +238,11 @@ data class DailyBudgetInfo(
     val incomeEstimatePeriods: Int = 0,
     val incomeEstimatePartialHistory: Boolean = false,
     val categoryBudgets: List<CategoryBudgetProgress> = emptyList(),
-    val reimbursementDailyShare: Double = 0.0
+    val reimbursementDailyShare: Double = 0.0,
+    val cumulativePastLeftover: Double = 0.0,
+    val distributeDailyPreview: Double? = null,
+    val addToTodayDailyPreview: Double? = null,
+    val addToNextDaysPreview: Double? = null
 ) {
     val periodRemainingBeforeSpendingToday: Double
         get() = totalMonthlyBudget - totalSpentThisMonth + (dailyAllowance - dailyRemaining)

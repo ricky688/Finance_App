@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -456,9 +458,13 @@ fun RadarScreen(
                         }
                     }
 
+                    val aspectListState = rememberLazyListState()
                     LazyRow(
+                        state = aspectListState,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalFadingEdge(aspectListState, 16.dp)
                     ) {
                         items(aspectOptions) { option ->
                             val isSelected = selectedAspect == option

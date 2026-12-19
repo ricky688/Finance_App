@@ -1,6 +1,15 @@
 package com.example.vibefinance.ui.accounts
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.example.vibefinance.ui.main.LocalMainWindowWidth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -41,7 +50,7 @@ class AssetEditorRestorationTest {
             }
         }
         val label = if (edit) CARD.name else text(R.string.ah_add_asset)
-        rule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
+        rule.onNodeWithTag("AssetsList").performScrollToNode(hasText(label))
         rule.onNodeWithText(label).performScrollTo().performClick()
         if (edit) rule.onNodeWithTag("AssetOverviewEdit").performClick()
         waitForSheet()
@@ -100,17 +109,17 @@ class AssetEditorRestorationTest {
     @Test fun editDraft_survivesSavedStateRestore_withoutLosingAccountIdentityOrCustomization() {
         val restoration = show(edit = true)
         replace(R.string.ah_account_card_name, "Edited 卡")
-        rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         replace(R.string.assets_identity_nickname, "New nickname")
+        rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
         replace(R.string.assets_identity_last_four, "9876")
         selectNetwork()
         restoration.emulateSavedInstanceStateRestore()
         waitForSheet()
         networkField().performScrollTo().assertTextContains("UnionPay")
-        checkField(R.string.assets_identity_nickname, "New nickname")
         checkField(R.string.assets_identity_last_four, "9876")
         rule.onNodeWithTag("AssetEditorTab:DATA").performClick()
         checkField(R.string.ah_account_card_name, "Edited 卡")
+        checkField(R.string.assets_identity_nickname, "New nickname")
         assertTrue(saves.isEmpty())
         rule.onNodeWithTag("AssetEditorSave").performClick()
         rule.waitUntil(5_000) { saves.size == 1 }
@@ -153,6 +162,41 @@ class AssetEditorRestorationTest {
         if (rule.onAllNodesWithTag("AssetEditorDiscard").fetchSemanticsNodes().isNotEmpty())
             rule.onNodeWithTag("AssetEditorDiscard").performClick()
         rule.waitUntil(8_000) { rule.onAllNodesWithTag("AssetEditorSheet").fetchSemanticsNodes().isEmpty() }
+        assertTrue(saves.isEmpty())
+    }
+
+    @Test fun editingAcrossCompactDualAndMediumKeepsOneDraftAndTheActiveSection() {
+        val width = mutableIntStateOf(390)
+        val editor = AssetEditorState().apply {
+            showOverview(CARD.id)
+            open(accountId = CARD.id)
+        }
+        val fixture = FinanceUiState(isLoading = false, accounts = listOf(CARD))
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalMainWindowWidth provides width.intValue.dp,
+                LocalDensity provides Density(0.75f, 1f)
+            ) {
+                MaterialTheme {
+                    Box(Modifier.requiredSize(width.intValue.dp, 870.dp)) {
+                        AccountsScreen(fixture, { if (it is FinanceIntent.SaveAccount) saves += it },
+                            editorState = editor)
+                    }
+                }
+            }
+        }
+        waitForSheet()
+        replace(R.string.ah_account_card_name, "Resize fixture")
+        rule.onNodeWithTag("AssetEditorTab:SETTINGS").performClick()
+        replace(R.string.assets_identity_last_four, "8765")
+        for (next in listOf(1024, 700, 390)) {
+            rule.runOnIdle { width.intValue = next }
+            rule.waitForIdle()
+            rule.onAllNodesWithTag("AssetEditorSheet").assertCountEquals(1)
+            checkField(R.string.assets_identity_last_four, "8765")
+        }
+        rule.onNodeWithTag("AssetEditorTab:DATA").performClick()
+        checkField(R.string.ah_account_card_name, "Resize fixture")
         assertTrue(saves.isEmpty())
     }
 

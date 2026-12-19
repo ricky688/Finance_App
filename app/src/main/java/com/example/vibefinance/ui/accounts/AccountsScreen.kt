@@ -3,11 +3,13 @@
 package com.example.vibefinance.ui.accounts
 
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import com.example.vibefinance.ui.common.ContentEntranceViewport
 import com.example.vibefinance.ui.common.PageContentEntrance
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 
 import com.example.vibefinance.ui.components.CompletePressButton
 import com.example.vibefinance.ui.components.CompletePressFilledTonalButton
@@ -833,11 +835,6 @@ fun AccountsScreen(
     var statementAccountId by rememberSaveable { mutableStateOf<Long?>(null) }
     val haptic = rememberVibeHapticFeedback()
     val hapticView = androidx.compose.ui.platform.LocalView.current
-    val breakdown = remember(state.accounts) { calculateNetWorth(state.accounts) }
-    val totalAssets = breakdown.totalAssets
-    val totalDebt = breakdown.totalDebt
-    val netWorth = breakdown.netWorth
-
     androidx.compose.runtime.LaunchedEffect(initialPrefillAccount) {
         if (initialPrefillAccount != null && !editorState.isOpen) editorState.open(prefill = initialPrefillAccount)
     }
@@ -894,13 +891,14 @@ fun AccountsScreen(
 
     val useInspector = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
         ?: LocalConfiguration.current.screenWidthDp.dp) >= 600.dp
+    val localDraft = if (renderEditor) rememberAssetEditorDraft(state, editorState) else null
     val inspectedAccountId = editorState.overviewAccountId
     LaunchedEffect(state.accounts, inspectedAccountId, state.isLoading) {
         if (!state.isLoading && inspectedAccountId != null && state.accounts.none { it.id == inspectedAccountId }) {
             editorState.closeOverview()
         }
     }
-    val accountList: @Composable () -> Unit = {
+    val accountList: @Composable (Boolean) -> Unit = { dualPane ->
     ContentEntranceViewport(
         modifier = Modifier.fillMaxSize(),
         topVisibilityInset = topVisibilityInset,
@@ -928,139 +926,14 @@ fun AccountsScreen(
                     contentPadding = PaddingValues(top = topContentPadding),
                     verticalArrangement = Arrangement.Top
                 ) {
-            // 2. Premium Net Asset Value Header Card with Rolling Number Text
-            item(key = "assets-summary") {
-                PageContentEntrance("summary") {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        val isDark = MaterialTheme.colorScheme.background != Color(0xFFF8F9FA)
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp)
-                            ) {
-                                // Top Row: Net Asset Value text stats on left, Interactive Donut Chart on right
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.ah_net_asset_value),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        val netWorthFontSize = when {
-                                            netWorth >= 1000000.0 -> 24.sp
-                                            netWorth >= 100000.0 -> 26.sp
-                                            else -> 30.sp
-                                        }
-                                         com.example.vibefinance.ui.components.RollingNumberText(
-                                            text = com.example.vibefinance.util.CurrencyEngine.formatSignedAmount(netWorth, prefix = "HK$"),
-                                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = netWorthFontSize),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
-                                    }
-
-                                    InteractiveDonutChart(
-                                        accounts = state.accounts,
-                                        size = 84f
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                            Text(
-                                                text = stringResource(com.example.vibefinance.R.string.assets_total_assets),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            com.example.vibefinance.ui.components.RollingNumberText(
-                                                text = com.example.vibefinance.util.CurrencyEngine.formatSignedAmount(totalAssets, prefix = "HK$"),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            horizontalAlignment = Alignment.End
-                                        ) {
-                                            Text(
-                                                text = stringResource(R.string.ah_total_card_debt),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            com.example.vibefinance.ui.components.RollingNumberText(
-                                                text = com.example.vibefinance.util.CurrencyEngine.formatSignedAmount(totalDebt, prefix = "HK$"),
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (totalDebt > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(Modifier.height(16.dp))
-                                com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state)
-
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 16.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                                    thickness = 1.dp
-                                )
-
-                                // Money Separation Chart & Proportional Allocation Bar
-                                PageContentEntrance("allocation-chart") {
-                                    MoneySeparationChart(
-                                        accounts = state.accounts
-                                    )
-                                }
-                            }
-                        }
+            if (!dualPane) {
+                item(key = "assets-summary") {
+                    PageContentEntrance("summary") {
+                        PortfolioSummary(state)
+                        Spacer(Modifier.height(20.dp))
                     }
-                    Spacer(modifier = Modifier.height(20.dp))
-
                 }
             }
-
-
-
-
 
             // 2.8. Single-choice expressive account group selector
             item(key = "assets-filter") {
@@ -1673,53 +1546,55 @@ fun AccountsScreen(
         // the editor and opens that account's detail.
         var assetsDualPane by remember { mutableStateOf(false) }
         var hasAutoOpenedAssetAdd by remember { mutableStateOf(false) }
-        LaunchedEffect(assetsDualPane, editorPane != null) {
-            if (assetsDualPane && editorPane != null && !hasAutoOpenedAssetAdd &&
+        LaunchedEffect(assetsDualPane, editorPane != null, state.isLoading, state.accounts.isEmpty()) {
+            if (!state.isLoading && state.accounts.isEmpty() && assetsDualPane && editorPane != null && !hasAutoOpenedAssetAdd &&
                 inspectedAccountId == null && !editorState.isOpen && !editorState.isTransitionActive
             ) {
                 hasAutoOpenedAssetAdd = true
                 editorState.open()
             }
         }
-        val editorShowing = editorPane != null && (editorState.isOpen || editorState.isTransitionActive)
+        val editorShowing = (editorPane != null || renderEditor) && (editorState.isOpen || editorState.isTransitionActive)
         val paneId = if (editorShowing) editorState.accountId?.takeIf { it == inspectedAccountId } ?: ASSET_EDITOR_PANE_ID
             else inspectedAccountId
         com.example.vibefinance.ui.main.AdaptiveRecordScene(paneId,
-            { if (!editorShowing) editorState.closeOverview() }, modifier, accountList,
+            { if (!editorShowing) editorState.closeOverview() }, modifier, listContent = { accountList(false) },
+            dualListContent = { accountList(true) },
             hasActiveDialog = editorShowing,
             instantDetail = editorShowing,
             onDualPaneChanged = { assetsDualPane = it },
             placeholderContent = {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                    modifier = Modifier.widthIn(max = 420.dp).padding(24.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                if (!state.isLoading) {
+                    ContentEntranceViewport(
+                        Modifier.fillMaxSize().testTag("AssetsPortfolioPane"),
+                        topVisibilityInset = topVisibilityInset,
+                        bottomVisibilityInsetProvider = bottomVisibilityInsetProvider,
+                        tagPrefix = "PortfolioArrival"
                     ) {
-                        Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Default.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Text(
-                            text = stringResource(com.example.vibefinance.R.string.adaptive_choose_record),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        CompletePressFilledTonalButton(
-                            onClick = { editorState.open() },
-                            shapes = AppButtonDefaults.shapes()
+                        Column(
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                .padding(top = topContentPadding, bottom = 96.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(com.example.vibefinance.R.string.btn_add_account))
+                            PageContentEntrance("portfolio-actions") {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                    Text(
+                                        stringResource(R.string.topbar_cards_assets_count, state.accounts.size),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        stringResource(R.string.adaptive_choose_record),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            PageContentEntrance("portfolio-summary", delayMillis = 45,
+                                modifier = Modifier.widthIn(max = 680.dp)) {
+                                PortfolioSummary(state)
+                            }
                         }
                     }
                 }
@@ -1775,10 +1650,16 @@ fun AccountsScreen(
             if (editorShowing) Box(
                 Modifier.fillMaxSize().padding(top = topContentPadding, end = 16.dp, bottom = 16.dp)
                     .testTag("AssetEditorPane")
-            ) { editorPane?.invoke() }
+            ) {
+                if (editorPane != null) editorPane()
+                else if (renderEditor) AssetEditorHost(
+                    state, editorState, onIntent, saveResult, onAccountCreated, onDismissCreate,
+                    inPane = true, onViewAccountHistory = onViewAccountHistory, draft = localDraft
+                )
+            }
           }
         }
-    } else Box(modifier) { accountList() }
+    } else Box(modifier) { accountList(false) }
     state.accounts.firstOrNull { it.id == statementAccountId && it.type == AccountType.CC }?.let { account ->
         StatementCycleSheet(
             account = account,
@@ -1888,9 +1769,9 @@ fun AccountsScreen(
         )
     }
 
-    if (renderEditor) {
+    if (renderEditor && !useInspector) {
         AssetEditorHost(state, editorState, onIntent, saveResult, onAccountCreated, onDismissCreate,
-            onViewAccountHistory = onViewAccountHistory)
+            onViewAccountHistory = onViewAccountHistory, draft = localDraft)
     }
 
 
@@ -3748,7 +3629,12 @@ fun InteractiveImageCropDialog(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val ratioListState = androidx.compose.foundation.lazy.rememberLazyListState()
                 LazyRow(
+                    state = ratioListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalFadingEdge(ratioListState, 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(ratioOptions) { (key, label) ->
@@ -3833,4 +3719,153 @@ fun createCroppedBitmap(
 
     canvas.drawBitmap(source, matrix, paint)
     return result
+}
+
+@Composable
+private fun PortfolioAmount(text: String, style: androidx.compose.ui.text.TextStyle, fontWeight: FontWeight, color: Color) {
+    val display = if (LocalExperience.current.hideAmounts) "••••" else text
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val size = com.example.vibefinance.ui.home.calculateAdaptiveAmountFontSize(
+            display, constraints.maxWidth.toFloat(), style.fontSize,
+            measurer = measurer, style = style.copy(fontWeight = fontWeight)
+        )
+        val fitted = style.copy(fontSize = size, fontWeight = fontWeight)
+        val overflow = measurer.measure(display, style = fitted, softWrap = false).size.width > constraints.maxWidth
+        com.example.vibefinance.ui.components.RollingNumberText(
+            display, fitted, fontWeight, color,
+            if (overflow) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+        )
+    }
+}
+
+@Composable
+private fun PortfolioSummary(state: FinanceUiState) {
+    val breakdown = remember(state.accounts) { calculateNetWorth(state.accounts) }
+    val totalAssets = breakdown.totalAssets
+    val totalDebt = breakdown.totalDebt
+    val netWorth = breakdown.netWorth
+
+    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                // Top Row: Net Asset Value text stats on left, Interactive Donut Chart on right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.ah_net_asset_value),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val netWorthFontSize = when {
+                            netWorth >= 1000000.0 -> 24.sp
+                            netWorth >= 100000.0 -> 26.sp
+                            else -> 30.sp
+                        }
+                        PortfolioAmount(
+                            text = if (state.hideAmounts) "••••" else com.example.vibefinance.util.CurrencyEngine.formatSignedAmount(netWorth, prefix = "HK$"),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = netWorthFontSize),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    if (!state.hideAmounts && !LocalExperience.current.hideAmounts) InteractiveDonutChart(
+                        accounts = state.accounts,
+                        size = 84f
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(
+                                text = stringResource(com.example.vibefinance.R.string.assets_total_assets),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                           PortfolioAmount(
+                                text = if (state.hideAmounts) "••••" else com.example.vibefinance.util.CurrencyEngine.formatSignedAmount(totalAssets, prefix = "HK$"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ah_total_card_debt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                           PortfolioAmount(
+                                text = if (state.hideAmounts) "••••" else com.example.vibefinance.util.CurrencyEngine.formatSignedAmount(totalDebt, prefix = "HK$"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (totalDebt > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                if (state.hideAmounts || LocalExperience.current.hideAmounts) return@Column
+                com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state)
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 16.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    thickness = 1.dp
+                )
+
+                // Money Separation Chart & Proportional Allocation Bar
+                PageContentEntrance("allocation-chart", delayMillis = 90) {
+                    MoneySeparationChart(
+                        accounts = state.accounts
+                    )
+                }
+            }
+        }
+    }
 }

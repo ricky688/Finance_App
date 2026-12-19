@@ -263,6 +263,10 @@ class FinanceViewModel @Inject constructor(
         _requestedTab.value = null
     }
 
+    private val _requestedCalendarOccurrence = MutableStateFlow<String?>(null)
+    internal val requestedCalendarOccurrence = _requestedCalendarOccurrence.asStateFlow()
+    internal fun requestCalendarOccurrence(key: String?) { _requestedCalendarOccurrence.value = key }
+
     private val _requestedIncomeReminder = MutableStateFlow(false)
     internal val requestedIncomeReminder = _requestedIncomeReminder.asStateFlow()
 

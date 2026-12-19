@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VibeFinance · 自適應版面實驗室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1f4;color:#172d30;font:15px/1.5 "Noto Sans CJK TC",sans-serif;font-variant-numeric:tabular-nums}
+header,footer{max-width:1260px;margin:auto;padding:24px 24px 12px}small{color:#52696c;display:block;font-size:.86em}h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.6px}h2{font-size:1.43em}h3{font-size:1.06em}
+button,input{font:inherit;color:inherit;border:0;background:#e4ebea;border-radius:24px;padding:10px 15px;min-height:48px}button{cursor:pointer;transition:background .18s,transform .2s}button:hover{filter:brightness(.96)}button:active{transform:scale(.97)}button[aria-pressed=true],.main{background:#00695d;color:white}button:focus-visible,input:focus-visible{outline:3px solid #9875df;outline-offset:1px}
+.flex,header div,nav,.group,.actions,.line{display:flex;align-items:center;gap:8px}.flex,.line{justify-content:space-between}header div{flex-wrap:wrap}header button{background:white;font-size:14px;min-height:44px}header .tools{margin:16px 0 12px}#info{font-size:14px;color:#42585c;margin:8px 0}#stage{margin:auto;position:relative}#frame{display:flex;transform-origin:top left;background:#dcebe6;border-radius:32px;overflow:hidden;box-shadow:0 18px 45px #1642361c,0 0 0 1px #30494422;position:absolute}
+nav{width:80px;flex-direction:column;justify-content:center;flex:none;overflow:auto}nav button{background:none;min-width:72px;padding:8px;font-size:14px}svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;display:block;margin:0 auto 3px}
+.bottom{flex-direction:column-reverse}.bottom nav{width:100%;height:68px;flex-direction:row;gap:0}.bottom nav button{flex:1;min-width:0;padding:4px;font-size:13px;border-radius:20px}.bottom nav button[aria-pressed=true],nav button[aria-pressed=true]{background:#acecda;color:#004b40}
+main{background:#f8fbfa;border-radius:28px;min-width:0;min-height:0;flex:1;display:flex;gap:16px;margin:8px;overflow:hidden}.bottom main{margin:0;border-radius:0}section{min-width:0;flex:1;display:flex;flex-direction:column;padding:16px;gap:12px;position:relative;animation:enter .32s cubic-bezier(.48,.19,.05,1.03)}@keyframes enter{from{opacity:.35;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+section+section{background:#edf4f1;border-radius:28px}.scroll{overflow:auto;min-height:0;flex:1;scrollbar-width:thin}.scroll>*+*{margin-top:12px}.tile,.hero,.card{border-radius:26px;background:#e1f0eb;padding:18px}.hero{background:#aff0d7;color:#093e35}.card{background:radial-gradient(circle at 96% 4%,#b8e8be33 0 25%,transparent 25.4%),linear-gradient(125deg,#103b3b,#087767);color:#f2fff9;box-shadow:inset 0 1px #fff9;text-shadow:0 1px 3px #0003;display:grid;gap:8px}.card small{color:#cff9ee}
+.amount{font:650 32px/1.23 system-ui;letter-spacing:-1px;display:block;white-space:nowrap;margin:5px 0}.row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;width:100%;gap:8px;background:#eaf0ef;text-align:left;padding:14px;border-radius:7px;min-height:60px}.row:first-child{border-radius:23px 23px 7px 7px}.row:last-child{border-radius:7px 7px 23px 23px}.row+.row{margin-top:3px}.row[aria-pressed=true]{background:#c6f2e2;color:#084c42}.row b{font:600 1em system-ui}.group{gap:3px}.group button{flex:1;padding:8px 2px;border-radius:6px}.group button:first-child{border-radius:25px 6px 6px 25px}.group button:last-child{border-radius:6px 25px 25px 6px}.actions button{flex:1}.actions{flex:none}.line{flex-wrap:wrap}.line>*{flex:1;min-width:126px}.line .tile:nth-child(2){background:#e8e4fa}label{display:block;font-size:.94em}section h2,.row{overflow-wrap:anywhere}input{width:100%;border-radius:14px;background:white;border:1px solid #7c9690;display:block;margin-top:5px}
+progress{accent-color:#007765;width:100%;height:12px}.dialog{margin:auto;max-height:calc(100% - 32px);width:calc(100% - 32px);max-width:440px;background:#f5faf8;flex:none;border-radius:28px;box-shadow:0 12px 36px #0002}.scrim{background:#627572}.low section{padding:8px 16px;gap:6px}.low nav{height:56px}.low nav svg{display:none}.low .scroll{padding-bottom:10px}footer{text-align:center;padding-bottom:30px}#note{max-width:800px;margin:0 auto 6px}#stage{overflow:visible}.back{padding:4px;width:48px;flex:none}.head{display:flex;align-items:center;gap:10px}.head h2{flex:1}
+</style>
+<header><small>VibeFinance　/　設計提案 01</small><h1>同一筆資料，換個視窗繼續</h1>
+<div class="tools" id="sizes"></div><div><label>視窗寬度 <input id="width" type="range" min="320" max="1440" value="1024" style="display:inline;width:166px;min-height:16px;vertical-align:middle;padding:0"></label><button id="large">大字 150%</button><button id="reset">重設示範</button></div><p id="info"></p></header>
+<div id="stage"><div id="frame"></div></div>
+<footer><p id="note"></p><small>互動線框稿 · 使用虛構港幣資料 · 僅示範版面與資產編輯，重新載入即重設</small></footer>
+<script>
+const $=s=>document.getElementById(s),sizes=[['手機',360,780],['橫向',800,360],['中型',700,800],['展開',840,800],['平板',1024,720],['桌面',1360,800]],pages=['每日','紀錄','資產','定期'],icons=['M3 11 12 3l9 8v10H3z M9 21v-7h6v7','M4 4h16v16H4z M8 9h8M8 14h5','M3 6h18v13H3z M3 10h18 M7 15h3','M4 8a9 9 0 0 1 16 1L21 4M20 9h-5M20 16a9 9 0 0 1-16-1L3 20M4 15h5']
+let w=1024,h=720,page=2,sel=0,edit=false,tab=0,big=false,draft,rows
+function reset(){w=1024;h=720;big=false;rows=[[],[['午餐','今日 · 餐飲','−68'],['港鐵','今日 · 交通','−14'],['薪金','昨天 · 收入','+18,000']],[['日常戶口','銀行 · 4826','12,480.00'],['旅行信用卡','信用卡 · 1560','1,260.50'],['隨身現金','現金','580.00']],[['影音訂閱','12 月 21 日','78'],['雲端儲存','12 月 26 日','23'],['健身會籍','1 月 2 日','380']]];page=2;sel=0;edit=false;tab=0;render()}
+const escapeText=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+function btn(label,action,on=false,cls=''){return '<button class="'+cls+'" onclick="'+action+'" aria-pressed="'+on+'">'+label+'</button>'}
+function select(i){if(edit&&draft.some((v,j)=>v!==rows[2][sel][j])&&!confirm('捨棄這次修改？'))return false;sel=i;edit=false;tab=0;return true}
+function go(i){if(i!==page&&select(-1)){page=i;render()}}
+function start(){draft=rows[2][sel].slice();edit=true;tab=0;render()}
+function save(){if(tab!==0&&!document.querySelector("form").checkValidity()){tab=0;render()}if(!document.querySelector('form').reportValidity())return;rows[2][sel]=draft.slice();edit=false;render()}
+function money(v){return '<strong class="amount">HK$ '+escapeText(v)+'</strong>'}
+function group(list){return '<div>'+list.map(([a,b])=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>').join('')+'</div>'}
+function panel(title,content,extra=''){return '<section><h2>'+title+'</h2><div class="scroll">'+content+'</div>'+extra+'</section>'}
+function daily(two){let a='<div class="hero">今日可用'+money('328')+'<progress max="100" value="68"></progress><div class="flex"><span>已用 $152</span><span>每日 $480</span></div></div><div class="line"><div class="tile">本週期剩餘'+money('4,280')+'</div><div class="tile">剩餘天數<h2>13 天</h2></div></div>',b='<h3>分類預算剩餘</h3>'+group([['餐飲','$1,120'],['交通','$460'],['日用品','$780']])+'<h3>近期紀錄</h3>'+group(rows[1].map(r=>[r[0],r[2]]));return panel('每日預算',a+(two?'':b))+(two?panel('分析與洞察',b):'')}
+function detail(two,modal){let r=rows[page][sel],asset=page===2
+if(!r)return panel(['','紀錄摘要','資產摘要','即將續期'][page],'<div class="hero">'+['','今日支出','銀行及現金','未來 30 天'][page]+money(['','82', (Number(rows[2][0][2].replaceAll(',',''))+Number(rows[2][2][2].replaceAll(',',''))).toLocaleString('en-US'),'481'][page])+'</div><p>選取左側項目查看詳情</p>')
+let close=btn('返回','if(select(-1))render()'),head='<div class="head">'+(!two&&!edit&&!modal?btn('←','select(-1);render()',false,'back'):'')+'<h2>'+(edit?'編輯資產':escapeText(r[0]))+'</h2></div>'
+let block='<div class="card"><small>'+r[1]+'</small>'+(asset?(sel===1?'待還款':'可用餘額'):(page===1?'交易金額':'每月扣款'))+money(edit?draft[2]:r[2])+'</div>'
+let body=block+group(asset?(sel===1?[['信用額度','$20,000'],['截數日','每月 8 日'],['還款日','每月 26 日']]:[['幣別','港幣'],['計入總資產','是']]):[['分類',r[1]],['扣款戶口','日常戶口']])
+let actions=(modal?close:'')+(asset?btn('編輯','start()',false,'main'):'')
+if(edit){head+='<div class="group">'+['資料','外觀','設定'].map((s,i)=>btn(s,'tab='+i+';render()',tab===i)).join('')+'</div>'
+body='<form onsubmit="event.preventDefault();save()"><div '+(tab?'hidden':'')+'><label>名稱<input required maxlength="24" value="'+escapeText(draft[0])+'" oninput="draft[0]=this.value"></label><br><label>'+(sel===1?'待還款':'餘額')+'（HK$）<input required inputmode="decimal" pattern="[0-9]{1,3}(,?[0-9]{3})*([.][0-9]{1,2})?" value="'+escapeText(draft[2])+'" oninput="draft[2]=this.value"></label></div></form>'+(tab===1?block+group([['卡面','深海綠'],['圖示','銀行']]):tab===2?group([['幣別','港幣'],['計入總資產','是']]):'')
+actions=btn('取消','if(select(sel))render()')+btn('儲存','save()',false,'main')}
+return '<section class="'+(modal?'dialog':'')+'">'+head+'<div class="scroll">'+body+'</div>'+(actions?'<div class="actions">'+actions+'</div>':'')+'</section>'}
+function render(){
+let rail=w>=600&&h>=480,c=w-(rail?96:0),two=h>=480&&c>=(page?724:656),show=sel>=0&&page!==0,modal=show&&!edit&&w<600&&h>=480,full=show&&edit&&w<600
+$('sizes').innerHTML=sizes.map(([n,x,y])=>btn(n+' '+x,'w='+x+';h='+y+';render()',w===x&&h===y)).join('')
+$('width').value=w;$('large').setAttribute('aria-pressed',big)
+$('info').textContent=w+' × '+h+' dp　/　'+(rail?'側欄':'底部導覽')+'　/　內容 '+c+' dp　/　'+(two?'雙欄':modal?'總覽對話框':full?'全螢幕編輯':'單欄')
+let nav='<nav>'+pages.map((n,i)=>btn('<svg viewBox="0 0 24 24"><path d="'+icons[i]+'"/></svg>'+n,'go('+i+')',page===i)).join('')+'</nav>'
+let list=panel(pages[page],'<small>'+['','最近交易','我的帳戶','每月支出'][page]+'</small><div>'+rows[page].map(([a,b,v],i)=>btn('<span>'+escapeText(a)+'<small>'+b+'</small></span><b>$'+escapeText(v)+'</b>','if(select('+i+'))render()',i===sel,'row')).join('')+'</div>')
+let frame=$('frame');frame.className=(rail?'':'bottom ')+(h<480?'low':'');frame.style.cssText='width:'+w+'px;height:'+h+'px;font-size:'+(big?22.5:15)+'px'
+frame.innerHTML=(full?'':nav)+'<main class="'+(modal?'scrim':'')+'">'+(page===0?daily(two):((two||!show)?list:'')+((show||two)?detail(two,modal):''))+'</main>'
+if(two&&page)frame.querySelector('section').style.flex='0 0 '+Math.min(400,c-384)+'px'
+frame.querySelectorAll('.amount').forEach(a=>{let size=big?44:32;while(a.scrollWidth>a.clientWidth&&size>14)a.style.fontSize=--size+'px'})
+$('note').textContent=page===2?'試試「編輯」→ 修改名稱 → 切換視窗大小或分頁。草稿會保留，儲存後回到同一筆總覽。':page===0?'縮窄視窗，觀察分析卡如何移到預算下方。':'點選清單項目，然後切換手機和平板，比較詳情的位置。'
+fit()}
+function fit(){let scale=Math.min(1,(innerWidth-32)/w);$('frame').style.transform='scale('+scale+')';$('stage').style.cssText='width:'+w*scale+'px;height:'+h*scale+'px'}
+$('width').oninput=e=>{w=+e.target.value;render()};$('large').onclick=()=>{big=!big;render()};$('reset').onclick=reset;window.onresize=fit;reset()
+</script></html>

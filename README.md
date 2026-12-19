@@ -4,6 +4,18 @@ VibeFinance is a modern, high-fidelity personal finance and daily budgeting Andr
 
 ---
 
+## Compact navigation rail (1.6.41)
+
+The navigation rail stays 80dp wide on tablets and desktops. Use the arrow keys to move between destinations and long-press an action for its label. Compact-width, compact-height and tabletop windows keep bottom navigation.
+
+## Adaptive History and Recurring (1.6.38)
+
+History shows totals for the current results beside the list when there is room. Transfers and balance adjustments are excluded from income and spending. Select a transaction to inspect it, then close the detail to return to the summary. Recurring keeps filters near the top, shows renewals and charts in the second column, and keeps the subscription or installment draft when the window changes size. Single-column layouts offer calendar export from the summary. See the [adaptive layout notes](docs/adaptive-ui-plan.md).
+
+## Adaptive Daily and Assets (1.6.37)
+
+Daily and Assets choose columns from usable content width, window height, font scale and separating vertical folds. Daily reserves space for transaction entry when possible. Assets shows the portfolio beside the list when accounts exist. Editing keeps the same draft and selected section across compact and wide layouts. See the [layout plan](docs/adaptive-ui-plan.md) and [offline prototype](docs/adaptive-ui.html).
+
 ## Wear OS reading update (1.4.3)
 
 The Wear companion emphasizes today's allowance, groups period details, simplifies its Tile, and retains valid cached amounts with a quiet offline notice. Its signed release now enables R8 and resource shrinking. API 36+ remains supported; see [Wear setup and validation](docs/wear-os.md).

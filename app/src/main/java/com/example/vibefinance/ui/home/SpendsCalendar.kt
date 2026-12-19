@@ -425,7 +425,7 @@ fun SpendsCalendar(
         val windowEnd = endLocal.plusMonths(2).atStartOfDay(zone).toInstant().toEpochMilli()
         val instances = source.queryInstances(calendarLinkSnapshot.selectedCalendarIds, windowStart, windowEnd)
         val matched = com.example.vibefinance.util.CalendarCashflowMatcher.buildItems(
-            rules = calendarLinkSnapshot.rules,
+            rules = calendarLinkSnapshot.rules.filter { it.calendarId in calendarLinkSnapshot.selectedCalendarIds },
             instances = instances,
             resolutions = calendarLinkSnapshot.resolutions,
             nowMillis = System.currentTimeMillis(),
@@ -433,7 +433,6 @@ fun SpendsCalendar(
         calendarCashflowByDate = matched.groupBy { item ->
             Instant.ofEpochMilli(item.beginMillis).atZone(zone).toLocalDate()
         }
-        com.example.vibefinance.service.CalendarCashflowNotification.syncAndScheduleNext(context)
     }
     val months = remember(startLocal, endLocal) {
         val list = mutableListOf<YearMonth>()
@@ -451,7 +450,7 @@ fun SpendsCalendar(
     val daySpending = remember(state.transactions, startLocal, endLocal) {
         val map = mutableMapOf<LocalDate, Double>()
         state.transactions.forEach { tx ->
-            if (tx.toAccountId == null && !tx.isExcludedFromDailyBudget && tx.amount > 0) {
+            if (tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && tx.amount > 0) {
                 val date = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
                 if (!date.isBefore(startLocal) && !date.isAfter(endLocal)) {
                     map[date] = (map[date] ?: 0.0) + tx.amount
@@ -699,7 +698,7 @@ fun SpendsCalendar(
         val dayTxList = remember(state.transactions, date) {
             state.transactions.filter { tx ->
                 val txDate = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-                txDate == date && tx.toAccountId == null && !tx.isExcludedFromDailyBudget && tx.amount > 0
+                txDate == date && tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && tx.amount > 0
             }
         }
         val dateSpent = remember(dayTxList) { dayTxList.sumOf { it.amount } }

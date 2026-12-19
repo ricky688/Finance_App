@@ -197,10 +197,16 @@ class IncomeReminderWorker(context: Context, params: WorkerParameters) : Corouti
 
 class IncomeReminderClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_TIME_CHANGED && intent.action != Intent.ACTION_TIMEZONE_CHANGED) return
+        val action = intent.action
+        if (action != Intent.ACTION_TIME_CHANGED &&
+            action != Intent.ACTION_TIMEZONE_CHANGED &&
+            action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_MY_PACKAGE_REPLACED
+        ) return
         val result = goAsync()
         Thread {
             try {
+                CalendarCashflowNotification.requestRefresh(context)
                 IncomeReminders.refresh(context, replace = true)
             } finally {
                 result.finish()

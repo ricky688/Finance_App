@@ -147,9 +147,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.Saver
-import com.example.vibefinance.data.investment.InvestmentHolding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -215,7 +212,8 @@ import kotlinx.coroutines.launch
 /** Full-window form; the historical sheet tag is retained for automation compatibility. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
-fun AssetEditorScreen(
+internal fun AssetEditorScreen(
+    draft: AssetEditorDraft?,
     state: FinanceUiState,
     editorState: AssetEditorState,
     onIntent: (FinanceIntent) -> Unit,
@@ -223,97 +221,19 @@ fun AssetEditorScreen(
     onAccountCreated: ((AccountEntity) -> Unit)? = null,
     onDismissCreate: (() -> Unit)? = null,
     transition: Transition<Boolean>? = null,
-    transformProgress: Float = 1f,
+    isTransitionRunning: Boolean = false,
     /** Large screens: drawn inside the Assets right pane rather than over the whole window. */
     inPane: Boolean = false,
 ) {
-    val fallbackTransition = updateTransition(editorState.isOpen, label = "AssetEditorFallback")
-    val effectiveTransition = transition ?: fallbackTransition
-
-    val effectiveProgress = if (transition != null) transformProgress else (if (editorState.isOpen) 1f else 0f)
-
-    val sourceBounds = editorState.cardBounds
-    // Adding in the large-screen pane: staggered content entrance and exit, no shared element.
-    val paneStagger = inPane && sourceBounds == null
-    var destCardBounds by remember { mutableStateOf<Rect?>(null) }
-    // The flight starts drawing one frame after the card's slot is measured, so its first frame is
-    // never drawn from a stale layout.
-    var flightReady by remember { mutableStateOf(editorState.cardBounds == null) }
-    LaunchedEffect(destCardBounds != null) {
-        if (destCardBounds != null && !flightReady) {
-            androidx.compose.runtime.withFrameNanos { }
-            flightReady = true
-        }
-    }
-    val density = LocalDensity.current
-    val isWideWindow = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
-        ?: LocalConfiguration.current.screenWidthDp.dp) >= 720.dp
-
-    // Compute spatial delta between source (clicked card on right inspector or list) and destination (left preview card)
-    val deltaX: Float
-    val deltaY: Float
-    val initialScaleX: Float
-    val initialScaleY: Float
-
-    if (sourceBounds != null && destCardBounds != null) {
-        deltaX = sourceBounds.left - destCardBounds!!.left
-        deltaY = sourceBounds.top - destCardBounds!!.top
-        // Uniform scale (no squashing of the card face or its text), wide enough to start exactly
-        // on the source card even when the list card and the preview differ a lot in size.
-        val uniform = minOf(
-            sourceBounds.width / destCardBounds!!.width.coerceAtLeast(1f),
-            sourceBounds.height / destCardBounds!!.height.coerceAtLeast(1f)
-        ).coerceIn(0.25f, 4f)
-        initialScaleX = uniform
-        initialScaleY = uniform
-    } else if (paneStagger) {
-        // Adding on a large screen: no flight; the card enters with the staggered sections.
-        deltaX = 0f
-        deltaY = 0f
-        initialScaleX = 1f
-        initialScaleY = 1f
-    } else if (sourceBounds != null) {
-        val estimatedDestTopPx = with(density) { 96.dp.toPx() }
-        val estimatedDestLeftPx = with(density) { (if (isWideWindow) 24.dp else 16.dp).toPx() }
-        deltaX = sourceBounds.left - estimatedDestLeftPx
-        deltaY = sourceBounds.top - estimatedDestTopPx
-        initialScaleX = 1f
-        initialScaleY = 1f
-    } else {
-        deltaX = 0f
-        deltaY = with(density) { 180.dp.toPx() }
-        initialScaleX = 0.92f
-        initialScaleY = 0.92f
-    }
-
-    // 1. Shared-element Container Transform (driven directly by VibeMotion.slowSpatial() spring)
-    val cardT = effectiveProgress.coerceIn(0f, 1f)
-
-    val currentCardTranslationX = androidx.compose.ui.util.lerp(deltaX, 0f, cardT)
-    val currentCardTranslationY = androidx.compose.ui.util.lerp(deltaY, 0f, cardT)
-    val currentCardScaleX = androidx.compose.ui.util.lerp(initialScaleX, 1f, cardT)
-    val currentCardScaleY = androidx.compose.ui.util.lerp(initialScaleY, 1f, cardT)
-    // Flat during the flight and at rest: the preview card carries no shadow.
-    val currentCardElevation = 0.dp
-
-    // 2. Top Bar Animation (Fades and slides down smoothly)
-    val topBarProgress = ((effectiveProgress - 0.20f) / 0.80f).coerceIn(0f, 1f)
-    val topBarAlpha = if (paneStagger) 1f else FastOutSlowInEasing.transform(topBarProgress)
-    val topBarOffsetY = (-36).dp * (1f - topBarAlpha)
-
-    // 3. Form exit alpha (open arrival is driven by staggered PageContentEntrance containers)
-    val formProgress = ((effectiveProgress - 0.28f) / 0.72f).coerceIn(0f, 1f)
-    val formAlpha = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f).transform(formProgress)
-    val closingFormAlpha = if (editorState.isOpen || paneStagger) 1f else formAlpha
-
-    // 4. Scaffold Background Alpha (Smoothly dissolves in as card ascends)
-    val scaffoldBgAlpha = if (paneStagger) 1f else FastOutSlowInEasing.transform(effectiveProgress.coerceIn(0f, 1f))
-    val animatedContainerColor = (if (inPane) MaterialTheme.colorScheme.surfaceContainerLow
-        else MaterialTheme.colorScheme.surface).copy(alpha = scaffoldBgAlpha)
+    // Large-screen right pane uses staggered content entrance and exit; phone uses GPU-only host fade/slide.
+    val paneStagger = inPane
+    val cardT = 1f
+    val closingFormAlpha = 1f
+    val animatedContainerColor = if (inPane) MaterialTheme.colorScheme.surfaceContainerLow
+        else MaterialTheme.colorScheme.surface
 
     val editingAccountId = editorState.accountId
     val editingAccount = state.accounts.firstOrNull { it.id == editingAccountId }
-    val initialPrefillAccount = editorState.prefillAccount
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val presentationLocale = LocalConfiguration.current.locales[0]
     val haptic = rememberVibeHapticFeedback()
@@ -331,148 +251,58 @@ fun AssetEditorScreen(
             }
         return
     }
-    val openingAccountJson =
-        rememberSaveable(editorState.sessionId) {
-            (editingAccount ?: initialPrefillAccount)?.let(::encodeEditorAccount).orEmpty()
-        }
-    val openingAccount =
-        remember(openingAccountJson) {
-            openingAccountJson.takeIf { it.isNotEmpty() }?.let(::decodeEditorAccount)
-        }
+    if (draft == null) return
+    val openingAccount = draft.openingAccount
     val coroutineScope = rememberCoroutineScope()
-    val editorScrollState = rememberScrollState()
-    val appearanceScrollState = rememberScrollState()
-    val settingsScrollState = rememberScrollState()
+    val editorScrollState = draft.editorScrollState
+    val appearanceScrollState = draft.appearanceScrollState
+    val settingsScrollState = draft.settingsScrollState
     val hasSections = editingAccount != null
-    var section by rememberSaveable(editorState.sessionId) { mutableStateOf(AssetEditorSectionTab.DATA) }
-    var quickAdjustExpanded by rememberSaveable(editorState.sessionId) { mutableStateOf(false) }
-    var holdingsExpanded by rememberSaveable(editorState.sessionId) { mutableStateOf(false) }
-    var holdingsChanged by rememberSaveable(editorState.sessionId) { mutableStateOf(false) }
+    var section by draft.section
+    var quickAdjustExpanded by draft.quickAdjustExpanded
+    var holdingsExpanded by draft.holdingsExpanded
+    var holdingsChanged by draft.holdingsChanged
     var focusLastFour by remember { mutableStateOf(false) }
     val lastFourFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
     val hideAmounts = state.hideAmounts || LocalExperience.current.hideAmounts
-    var showDeleteConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirmDialog by draft.showDeleteConfirmDialog
 
     val context = LocalContext.current
-    var nameText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.name ?: initialPrefillAccount?.name ?: "")
-        }
-    var nicknameText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.nickname.orEmpty())
-        }
-    var typeState by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.type ?: initialPrefillAccount?.type ?: AccountType.BANK)
-        }
-    val originalBalance by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(editingAccount?.balance)
-        }
-    var balanceText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.balance?.toString() ?: "0.0")
-        }
-    var quickAdjustAmountText by rememberSaveable { mutableStateOf("") }
+    var nameText by draft.nameText
+    var nicknameText by draft.nicknameText
+    var typeState by draft.typeState
+    val originalBalance by draft.originalBalance
+    var balanceText by draft.balanceText
+    var quickAdjustAmountText by draft.quickAdjustAmountText
 
-    var creditLimitText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.creditLimit?.toString() ?: if (hasSections) "" else "5000")
-        }
-    var billingDateText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.billingDate?.toString().orEmpty())
-        }
-    var paymentDateText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.paymentDate?.toString().orEmpty())
-        }
-    var paymentDeadlineText by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.paymentDeadline?.toString().orEmpty())
-        }
+    var creditLimitText by draft.creditLimitText
+    var billingDateText by draft.billingDateText
+    var paymentDateText by draft.paymentDateText
+    var paymentDeadlineText by draft.paymentDeadlineText
 
-    var selectedCardTheme by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.cardTheme ?: "default")
-        }
-    var selectedAccentColorKey by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(
-                openingAccount?.accentColorKey?.takeIf {
-                    it in setOf("primary", "secondary", "tertiary")
-                }
-            )
-        }
-    var selectedLinkedAppPackage by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(
-                openingAccount?.linkedAppPackage ?: initialPrefillAccount?.linkedAppPackage
-            )
-        }
-    var showAppPickerDialog by rememberSaveable { mutableStateOf(false) }
-    var cardLast4Text by
-        rememberSaveable(editorState.sessionId) {
-            mutableStateOf(openingAccount?.cardLast4 ?: initialPrefillAccount?.cardLast4 ?: "")
-        }
-    var notificationAliasesList by
-        rememberSaveable(
-            editorState.sessionId,
-            stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it.toList() }),
-        ) {
-            mutableStateOf(
-                openingAccount?.getNotificationAliasList()
-                    ?: initialPrefillAccount?.getNotificationAliasList()
-                    ?: emptyList()
-            )
-        }
-    var newAliasInput by rememberSaveable { mutableStateOf("") }
+    var selectedCardTheme by draft.selectedCardTheme
+    var selectedAccentColorKey by draft.selectedAccentColorKey
+    var selectedLinkedAppPackage by draft.selectedLinkedAppPackage
+    var showAppPickerDialog by draft.showAppPickerDialog
+    var cardLast4Text by draft.cardLast4Text
+    var notificationAliasesList by draft.notificationAliasesList
+    var newAliasInput by draft.newAliasInput
     val defaultAccountName = stringResource(R.string.ah_new_account)
     val invalidLastFour =
         typeState != AccountType.INVESTMENT && cardLast4Text.isNotEmpty() &&
             (cardLast4Text.length != 4 || cardLast4Text.any { it !in '0'..'9' })
-    var selectedCardProtocol by rememberSaveable {
-        mutableStateOf(
-            when (openingAccount?.cardProtocol?.lowercase(Locale.US)) {
-                "visa" -> "Visa"
-                "mastercard" -> "Mastercard"
-                "unionpay" -> "UnionPay"
-                "jcb" -> "JCB"
-                else -> "None"
-            }
-        )
-    }
-    var selectedCardPattern by rememberSaveable {
-        mutableStateOf(
-            when (openingAccount?.cardPattern?.lowercase(Locale.US)) {
-                "cyber grid" -> "Cyber Grid"
-                "neon waves" -> "Neon Waves"
-                "geometric mesh" -> "Geometric Mesh"
-                else -> "None"
-            }
-        )
-    }
-    var selectedCardImageUri by rememberSaveable {
-        mutableStateOf(openingAccount?.cardImageUri ?: "")
-    }
-    var selectedAspectRatio by rememberSaveable {
-        mutableStateOf(openingAccount?.customImageAspectRatio ?: "1.586:1")
-    }
-    var selectedCardBgOffsetX by rememberSaveable {
-        mutableStateOf(openingAccount?.cardBgOffsetX ?: 0f)
-    }
-    var selectedCardBgOffsetY by rememberSaveable {
-        mutableStateOf(openingAccount?.cardBgOffsetY ?: 0f)
-    }
-    var selectedCardBgScale by rememberSaveable {
-        mutableStateOf(openingAccount?.cardBgScale ?: 1f)
-    }
-    var cropSourcePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCardProtocol by draft.selectedCardProtocol
+    var selectedCardPattern by draft.selectedCardPattern
+    var selectedCardImageUri by draft.selectedCardImageUri
+    var selectedAspectRatio by draft.selectedAspectRatio
+    var selectedCardBgOffsetX by draft.selectedCardBgOffsetX
+    var selectedCardBgOffsetY by draft.selectedCardBgOffsetY
+    var selectedCardBgScale by draft.selectedCardBgScale
+    var cropSourcePath by draft.cropSourcePath
     val tempBitmapToCrop = remember(cropSourcePath) { cropSourcePath?.let(::loadCropBitmap) }
-    var showCropDialog by rememberSaveable { mutableStateOf(false) }
+    var showCropDialog by draft.showCropDialog
 
     val launchGalleryPicker =
         com.example.vibefinance.ui.common.rememberPreferredFilePicker("image/*") { uri: Uri? ->
@@ -530,7 +360,7 @@ fun AssetEditorScreen(
     }
     val previewCardImage = rememberCardImagePainter(selectedCardImageUri)
 
-    val isFromCard = sourceBounds != null
+    val isFromCard = false
     val isDefaultSurfaceTheme = selectedCardTheme.equals("default", ignoreCase = true) && previewCardImage == null
     val listCardColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
         alpha = if (previewCardImage != null) (if (isDark) 0.22f else 0.30f) else (if (isDark) 0.60f else 0.85f)
@@ -676,7 +506,7 @@ fun AssetEditorScreen(
         )
     }
 
-    var pendingSaveRequest by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSaveRequest by draft.pendingSaveRequest
     var completed by remember { mutableStateOf(false) }
     LaunchedEffect(editorState.sessionId) {
         // A process restart loses the ViewModel operation, but must not strand the restored draft.
@@ -717,8 +547,9 @@ fun AssetEditorScreen(
                 )
             )
             .toString()
-    val baseline by rememberSaveable { mutableStateOf(draftSignature) }
-    var showDiscard by rememberSaveable { mutableStateOf(false) }
+    val baseline = draft.baseline.value ?: draftSignature
+    androidx.compose.runtime.SideEffect { if (draft.baseline.value == null) draft.baseline.value = draftSignature }
+    var showDiscard by draft.showDiscard
     val closeEditor: () -> Unit = {
         if (
             pendingSaveRequest == null ||
@@ -752,20 +583,7 @@ fun AssetEditorScreen(
     ) {
         closeEditor()
     }
-    var draftInvestmentHoldings by
-        rememberSaveable(
-            editorState.sessionId,
-            stateSaver = Saver<List<InvestmentHolding>, ArrayList<InvestmentHolding>>(
-                save = { ArrayList(it) },
-                restore = { it.toList() },
-            ),
-        ) {
-            mutableStateOf(
-                editingAccount?.id?.let {
-                    com.example.vibefinance.data.investment.InvestmentHoldingsStore.holdingsForAccount(it)
-                } ?: emptyList()
-            )
-        }
+    var draftInvestmentHoldings by draft.draftInvestmentHoldings
     LaunchedEffect(context, editingAccount?.id) {
         com.example.vibefinance.data.investment.InvestmentHoldingsStore.initialize(context)
         val id = editingAccount?.id
@@ -915,7 +733,7 @@ fun AssetEditorScreen(
         modifier =
             Modifier.fillMaxSize()
                 .predictiveBackPage(predictiveBack)
-                .then(if (inPane) Modifier.clip(RoundedCornerShape(28.dp)) else Modifier)
+                .then(if (inPane) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier)
                 .testTag("AssetEditorSheet"),
         containerColor = animatedContainerColor,
         contentWindowInsets = if (inPane) WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
@@ -926,10 +744,7 @@ fun AssetEditorScreen(
                     colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                         containerColor = if (inPane) Color.Transparent else MaterialTheme.colorScheme.surface
                     ),
-                    modifier = Modifier.paneEntrance(0).graphicsLayer {
-                        alpha = topBarAlpha
-                        translationY = topBarOffsetY.toPx()
-                    },
+                    modifier = Modifier.paneEntrance(0),
                     title = {
                         val title = if (editingAccount == null) stringResource(R.string.ah_add_asset_card)
                             else stringResource(R.string.ah_modify_account, editingAccount.name)
@@ -1006,10 +821,7 @@ fun AssetEditorScreen(
             }
         },
     ) { padding ->
-        // Shared element first: the form's staggered entrance waits until the card has landed.
-        val entranceGate = androidx.compose.runtime.rememberUpdatedState(
-            sourceBounds == null || effectiveProgress >= 0.94f || !editorState.isOpen
-        )
+        val entranceGate = androidx.compose.runtime.rememberUpdatedState(true)
         androidx.compose.runtime.CompositionLocalProvider(
             com.example.vibefinance.ui.common.LocalEntranceGate provides entranceGate
         ) {
@@ -1024,7 +836,8 @@ fun AssetEditorScreen(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val isWide = maxWidth >= 720.dp
                 val editorBlurActive =
-                    LocalWindowInfo.current.isWindowFocused &&
+                    !isTransitionRunning &&
+                        LocalWindowInfo.current.isWindowFocused &&
                         !showCropDialog &&
                         !showAppPickerDialog &&
                         !showDeleteConfirmDialog &&
@@ -1056,38 +869,11 @@ fun AssetEditorScreen(
                         modifier = Modifier
                             .paneEntrance(1)
                             .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                if (coords.isAttached) {
-                                    destCardBounds = coords.boundsInRoot()
-                                }
-                            }
                     ) {
-                        val flightScope = com.example.vibefinance.ui.motion.LocalSharedTransitionScope.current
                         Card(
                             modifier =
                                 Modifier.fillMaxWidth()
                                     .height(160.dp)
-                                    // In flight the card is drawn above everything, so it leaves the
-                                    // pressed control itself rather than appearing at the pane edge.
-                                    .then(
-                                        if (flightScope != null && sourceBounds != null) with(flightScope) {
-                                            Modifier.renderInSharedTransitionScopeOverlay(
-                                                zIndexInOverlay = 2f,
-                                                renderInOverlay = { flightReady && destCardBounds != null && editorState.isOpen && cardT < 0.999f }
-                                            )
-                                        } else Modifier
-                                    )
-                                    .graphicsLayer {
-                                        transformOrigin = TransformOrigin(0f, 0f)
-                                        translationX = currentCardTranslationX
-                                        translationY = currentCardTranslationY
-                                        scaleX = currentCardScaleX
-                                        scaleY = currentCardScaleY
-                                        shadowElevation = currentCardElevation.toPx()
-                                        // Until its slot is measured the flight start is only an estimate:
-                                        // keep the card hidden for that frame rather than flash it elsewhere.
-                                        alpha = if (sourceBounds != null && (destCardBounds == null || !flightReady)) 0f else 1f
-                                    }
                                     .testTag("AssetEditorPreview")
                             .then(
                                 if (selectedCardImageUri.isEmpty()) {
@@ -1590,6 +1376,52 @@ fun AssetEditorScreen(
                     }
                 )
             }
+            val cardLast4Field: @Composable () -> Unit = {
+                if (typeState != AccountType.INVESTMENT) {
+                    LaunchedEffect(focusLastFour) {
+                        if (focusLastFour) {
+                            lastFourFocus.requestFocus()
+                            focusLastFour = false
+                        }
+                    }
+                    OutlinedTextField(
+                        value = cardLast4Text,
+                        onValueChange = {
+                            if (it.length <= 4 && it.all { char -> char in '0'..'9' })
+                                cardLast4Text = it
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    com.example.vibefinance.R.string.assets_identity_last_four
+                                )
+                            )
+                        },
+                        placeholder = { Text(stringResource(R.string.ah_last_four_example)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = invalidLastFour,
+                        supportingText =
+                            if (invalidLastFour) {
+                                {
+                                    Text(
+                                        stringResource(
+                                            com.example.vibefinance.R.string
+                                                .assets_identity_last_four_error
+                                        )
+                                    )
+                                }
+                            } else null,
+                        colors =
+                            OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().focusRequester(lastFourFocus).assetEditorBringIntoView(),
+                    )
+                }
+            }
             val basicContent: @Composable () -> Unit = {
                 AssetEditorSection {
 
@@ -1630,7 +1462,7 @@ fun AssetEditorScreen(
                             )
                         }
 
-                        if (!hasSections) nameField()
+                        nameField()
 
                         OutlinedTextField(
                             value = nicknameText,
@@ -1785,59 +1617,16 @@ fun AssetEditorScreen(
                                     modifier = Modifier.widthIn(min = 100.dp),
                                 )
                             }
-                            if (!hasSections && typeState == AccountType.INVESTMENT) investmentFields()
+                            if (typeState == AccountType.INVESTMENT) investmentFields()
                         }
 
-                        if (typeState != AccountType.INVESTMENT) {
-                            LaunchedEffect(focusLastFour) {
-                                if (focusLastFour) {
-                                    lastFourFocus.requestFocus()
-                                    focusLastFour = false
-                                }
-                            }
-                            OutlinedTextField(
-                                value = cardLast4Text,
-                                onValueChange = {
-                                    if (it.length <= 4 && it.all { char -> char in '0'..'9' })
-                                        cardLast4Text = it
-                                },
-                                label = {
-                                    Text(
-                                        stringResource(
-                                            com.example.vibefinance.R.string.assets_identity_last_four
-                                        )
-                                    )
-                                },
-                                placeholder = { Text(stringResource(R.string.ah_last_four_example)) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                isError = invalidLastFour,
-                                supportingText =
-                                    if (invalidLastFour) {
-                                        {
-                                            Text(
-                                                stringResource(
-                                                    com.example.vibefinance.R.string
-                                                        .assets_identity_last_four_error
-                                                )
-                                            )
-                                        }
-                                    } else null,
-                                colors =
-                                    OutlinedTextFieldDefaults.colors(
-                                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().focusRequester(lastFourFocus).assetEditorBringIntoView(),
-                            )
-                        }
+                        if (!hasSections) cardLast4Field()
 
                         if (!hasSections) accentOptions()
                     }
 
-                    // The add flow still groups balance with its initial account details.
-                    if (!hasSections) Column(
+                    // Balance & Quick Adjust
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -3521,31 +3310,10 @@ fun AssetEditorScreen(
             val sectionContent: @Composable (AssetEditorSectionTab) -> Unit = { current ->
                 when (current) {
                     AssetEditorSectionTab.DATA -> {
-                        nameField()
-                        balanceField()
-                        if (typeState == AccountType.CC) billingDayPair()
-                        CompletePressTextButton(
-                            onClick = { quickAdjustExpanded = !quickAdjustExpanded },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text(stringResource(R.string.ah_quick_adjust)) }
-                        AnimatedVisibility(
-                            visible = quickAdjustExpanded,
-                            enter = if (minimalMotion) androidx.compose.animation.EnterTransition.None
-                                else androidx.compose.animation.expandVertically(VibeMotion.defaultSpatial()) + fadeIn(VibeMotion.defaultEffects()),
-                            exit = if (minimalMotion) androidx.compose.animation.ExitTransition.None
-                                else androidx.compose.animation.shrinkVertically(VibeMotion.defaultSpatial()) + fadeOut(VibeMotion.fastEffects()),
-                        ) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { quickAdjust() } }
-                        if (typeState == AccountType.INVESTMENT) {
-                            CompletePressTextButton(onClick = { holdingsExpanded = !holdingsExpanded }) {
-                                Text(stringResource(R.string.inv_editor_section_title))
-                            }
-                            AnimatedVisibility(
-                                visible = holdingsExpanded,
-                                enter = if (minimalMotion) androidx.compose.animation.EnterTransition.None
-                                    else androidx.compose.animation.expandVertically(VibeMotion.defaultSpatial()) + fadeIn(VibeMotion.defaultEffects()),
-                                exit = if (minimalMotion) androidx.compose.animation.ExitTransition.None
-                                    else androidx.compose.animation.shrinkVertically(VibeMotion.defaultSpatial()) + fadeOut(VibeMotion.fastEffects()),
-                            ) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { investmentFields() } }
+                        if (!isWide) previewCard()
+                        basicContent()
+                        if (typeState == AccountType.CC) {
+                            AssetEditorSection { billingDayPair() }
                         }
                     }
                     AssetEditorSectionTab.APPEARANCE -> {
@@ -3553,13 +3321,17 @@ fun AssetEditorScreen(
                         designContent()
                     }
                     AssetEditorSectionTab.SETTINGS -> {
-                        basicContent()
+                        if (typeState != AccountType.INVESTMENT) {
+                            AssetEditorSection {
+                                cardLast4Field()
+                                protocolField()
+                            }
+                        }
                         if (typeState == AccountType.CC) {
                             billingContent()
                             cyclePreview()
                         }
                         if (typeState != AccountType.INVESTMENT) {
-                            AssetEditorSection { protocolField() }
                             automationContent()
                         }
                         PageContentEntrance("editor-delete", modifier = Modifier.paneEntrance(7), delayMillis = 110) {
@@ -3685,7 +3457,7 @@ fun AssetEditorScreen(
     }
 }
 
-private enum class AssetEditorSectionTab(val label: Int) {
+internal enum class AssetEditorSectionTab(val label: Int) {
     DATA(R.string.asset_editor_tab_data),
     APPEARANCE(R.string.asset_editor_tab_appearance),
     SETTINGS(R.string.settings_title),

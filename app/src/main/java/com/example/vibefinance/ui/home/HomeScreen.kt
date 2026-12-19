@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.vibefinance.service.CalendarCashflowNotification
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
 import androidx.compose.animation.animateColorAsState
@@ -16,7 +18,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import com.example.vibefinance.ui.main.measuredContentPlan
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -426,6 +432,7 @@ fun HomeScreen(
     /** Large screens: the add-transaction editor, shown in place of the right column while non-null. */
     addPane: (@Composable () -> Unit)? = null
 ) {
+    val pendingCalendar by CalendarCashflowNotification.dueItems.collectAsStateWithLifecycle()
     val budgetInfo = state.budgetInfo ?: DailyBudgetInfo(
         totalMonthlyBudget = 0.0,
         totalSpentThisMonth = 0.0,
@@ -471,16 +478,24 @@ fun HomeScreen(
         calculatePeriodTotalDays(budgetInfo.startDate, budgetInfo.endDate)
     }
 
-    // Dynamic extraction of lowest and highest expense values
+    // Dynamic extraction of lowest and highest expense values (aligned with BudgetRepository period boundaries)
     val periodExpenses = remember(state.transactions, budgetInfo.startDate, budgetInfo.endDate) {
+        val zone = ZoneId.systemDefault()
+        val periodStartMillis = if (budgetInfo.startDate > 0L) {
+            Instant.ofEpochMilli(budgetInfo.startDate).atZone(zone).toLocalDate()
+                .atStartOfDay(zone).toInstant().toEpochMilli()
+        } else {
+            0L
+        }
         val endExclusive = Instant.ofEpochMilli(budgetInfo.endDate)
-            .atZone(ZoneId.systemDefault()).toLocalDate().plusDays(1)
-            .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            .atZone(zone).toLocalDate().plusDays(1)
+            .atStartOfDay(zone).toInstant().toEpochMilli()
         state.transactions.filter {
             it.toAccountId == null &&
             !it.isExcludedFromDailyBudget &&
+            !it.isBalanceAdjustment &&
             it.amount > 0 &&
-            it.timestamp >= budgetInfo.startDate &&
+            it.timestamp >= periodStartMillis &&
             budgetInfo.endDate > 0L && it.timestamp < endExclusive
         }.sortedBy { it.timestamp }
     }
@@ -493,6 +508,46 @@ fun HomeScreen(
 
     val hapticView = LocalView.current
     var isEditMode by rememberSaveable { mutableStateOf(false) }
+
+    val headerActions: @Composable RowScope.() -> Unit = {
+        // Custom Bento Layout Toggle
+        FilledTonalIconButton(
+            onClick = {
+                com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                isEditMode = !isEditMode
+            },
+            modifier = Modifier.size(48.dp).testTag("DualColumnCustomLayoutBtn"),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = if (isEditMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                contentColor = if (isEditMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Icon(
+                imageVector = if (isEditMode) Icons.Default.Check else Icons.Default.DashboardCustomize,
+                contentDescription = stringResource(R.string.loc_custom_bento_layout),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        // Recalculate Daily Budget
+        FilledTonalIconButton(
+            onClick = {
+                com.example.vibefinance.util.VibeHaptics.lightTick(hapticView)
+                onOpenRecalcSheet()
+            },
+            modifier = Modifier.size(48.dp).testTag("DualColumnRecalcBtn"),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = stringResource(R.string.btn_recalculate_budget),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 
     val effectiveCardOrder = remember(state.dailyCardOrder) {
         val current = state.dailyCardOrder.filter { it in com.example.vibefinance.ui.DEFAULT_DAILY_CARD_ORDER }.toMutableList()
@@ -514,9 +569,13 @@ fun HomeScreen(
             } else {
                 val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val availableWidth = com.example.vibefinance.ui.main.LocalMainWindowWidth.current ?: maxWidth
-                    val isDualColumn = availableWidth >= 600.dp
+                var windowX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+                BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { windowX = it.positionInWindow().x }) {
+                    val availableWidth = maxWidth
+                    val canvasWidth = minOf(maxWidth, if (maxWidth >= 1600.dp) 1440.dp else 1240.dp)
+                    val origin = windowX + with(LocalDensity.current) { ((maxWidth - canvasWidth) / 2).toPx() }
+                    val plan = measuredContentPlan(canvasWidth, maxHeight, daily = true, windowX = origin)
+                    val isDualColumn = plan.split
 
                     val leftKeys = remember(effectiveCardOrder) {
                         effectiveCardOrder.filter { it in LEFT_COLUMN_CARD_KEYS }
@@ -532,12 +591,15 @@ fun HomeScreen(
                     }
 
                     // The editor replaces the right column: the column's cards fade away underneath it.
-                    val showAddPane = isDualColumn && addPane != null
-                    var lastAddPane by remember { mutableStateOf(addPane) }
-                    if (addPane != null) lastAddPane = addPane
+                    val showingEditor = addPane != null
+                    val coverFeed = showingEditor && !plan.editorBeside
+                    val minimal = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+                        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
+                    val fade = if (minimal) androidx.compose.animation.core.snap<Float>()
+                        else com.example.vibefinance.theme.VibeMotion.defaultEffects<Float>()
+                    val feedAlpha = animateFloatAsState(if (coverFeed) 0f else 1f, fade, label = "dailyFeed")
                     val rightColumnAlpha = animateFloatAsState(
-                        if (showAddPane) 0f else 1f, com.example.vibefinance.theme.VibeMotion.defaultEffects(),
-                        label = "dailyRightColumnAlpha"
+                        if (showingEditor && plan.editorBeside) 0f else 1f, fade, label = "dailyInsights"
                     )
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -546,19 +608,15 @@ fun HomeScreen(
                       Box(
                           modifier = Modifier
                               .fillMaxHeight()
-                              // Desktop-class windows (>=1600dp) get a wider canvas so the two
-                              // semantic Bento panes breathe instead of floating in a narrow band.
-                              .widthIn(max = when {
-                                  availableWidth >= 1600.dp -> 1440.dp
-                                  isDualColumn -> 1240.dp
-                                  else -> 680.dp
-                              })
+                              .widthIn(max = canvasWidth)
+                              .absolutePadding(left = plan.insetLeft, right = plan.insetRight)
                               .fillMaxWidth()
                       ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
+                                .dailyVisibility(feedAlpha)
                                 .testTag("DailyCardsList"),
                             contentPadding = PaddingValues(top = topContentPadding),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -634,6 +692,12 @@ fun HomeScreen(
                                 }
                             }
 
+                            if (pendingCalendar.isNotEmpty() && !isEditMode && !isDualColumn) {
+                                item(key = "pending-calendar") {
+                                    com.example.vibefinance.ui.calendar.PendingCalendarCashflowCard(
+                                        pendingCalendar, state.accounts, onIntent)
+                                }
+                            }
                             if (isDualColumn) {
                                 item(key = "daily-dual-column-body") {
                                     val density = LocalDensity.current
@@ -660,13 +724,13 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("DailyDualColumn"),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(plan.gap),
                                         verticalAlignment = Alignment.Top
                                     ) {
-                                        // Left Column: Primary Budget & Action Pane (50%)
+                                        // Left Column: Primary Budget & Action Pane
                                         Column(
                                             modifier = Modifier
-                                                .weight(1f)
+                                                .width(plan.left)
                                                 .onSizeChanged { leftColumnHeightPx = it.height }
                                                 .testTag("DailyLeftColumn"),
                                             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -683,6 +747,10 @@ fun HomeScreen(
                                                 }
                                             }
 
+                                            if (pendingCalendar.isNotEmpty() && !isEditMode) {
+                                                com.example.vibefinance.ui.calendar.PendingCalendarCashflowCard(
+                                                    pendingCalendar, state.accounts, onIntent)
+                                            }
                                             leftKeys.forEachIndexed { index, cardKey ->
                                                 DailyBentoCardWrapper(
                                                     title = resolveDailyCardTitle(cardKey),
@@ -727,11 +795,11 @@ fun HomeScreen(
                                             }
                                         }
 
-                                        // Right Column: Analytics & Bento Pane (50%)
+                                        // Right Column: Analytics & Bento Pane
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .graphicsLayer { alpha = rightColumnAlpha.value }
+                                                .dailyVisibility(rightColumnAlpha)
                                                 .testTag("DailyRightColumn"),
                                             verticalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
@@ -744,45 +812,7 @@ fun HomeScreen(
                                                             .onSizeChanged { rightHeaderHeightPx = it.height }
                                                             .padding(bottom = 2.dp)
                                                             .testTag("DualColumnRightHeader"),
-                                                        actions = {
-                                                            // Custom Bento Layout Toggle
-                                                            FilledTonalIconButton(
-                                                                onClick = {
-                                                                    com.example.vibefinance.util.VibeHaptics.selection(hapticView)
-                                                                    isEditMode = !isEditMode
-                                                                },
-                                                                modifier = Modifier.size(36.dp).testTag("DualColumnCustomLayoutBtn"),
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                                    containerColor = if (isEditMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
-                                                                    contentColor = if (isEditMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                                                )
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = if (isEditMode) Icons.Default.Check else Icons.Default.DashboardCustomize,
-                                                                    contentDescription = stringResource(R.string.loc_custom_bento_layout),
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                            }
-
-                                                            // Recalculate Daily Budget
-                                                            FilledTonalIconButton(
-                                                                onClick = {
-                                                                    com.example.vibefinance.util.VibeHaptics.lightTick(hapticView)
-                                                                    onOpenRecalcSheet()
-                                                                },
-                                                                modifier = Modifier.size(36.dp).testTag("DualColumnRecalcBtn"),
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
-                                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                                )
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Default.Refresh,
-                                                                    contentDescription = stringResource(R.string.btn_recalculate_budget),
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                            }
-                                                        }
+                                                        actions = headerActions
                                                     )
                                                 }
                                             }
@@ -877,7 +907,8 @@ fun HomeScreen(
                                             subtitle = stringResource(R.string.dual_column_left_subtitle),
                                             modifier = Modifier
                                                 .padding(horizontal = 4.dp, vertical = 4.dp)
-                                                .testTag("DailySingleColumnHeader")
+                                                .testTag("DailySingleColumnHeader"),
+                                            actions = headerActions
                                         )
                                     }
                                 }
@@ -930,25 +961,15 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(100.dp))
                             }
                         }
-                        if (isDualColumn) {
-                            // Same split as the dual-column Row: the editor sits exactly on the right column.
-                            Row(
-                                Modifier.fillMaxSize().padding(top = topContentPadding, bottom = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Spacer(Modifier.weight(1f))
-                                Box(Modifier.weight(1f).fillMaxHeight()) {
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = showAddPane,
-                                        // The editor arrives through its container transform (PaneContainerTransform).
-                                        enter = androidx.compose.animation.EnterTransition.None,
-                                        exit = androidx.compose.animation.slideOutHorizontally(
-                                            com.example.vibefinance.theme.VibeMotion.slowSpatial()
-                                        ) { it / 4 } + fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()),
-                                        modifier = Modifier.fillMaxSize().testTag("DailyAddPane")
-                                    ) { lastAddPane?.invoke() }
-                                }
-                            }
+                        // The editor owns its staggered exit. Keep one slot while resizing and
+                        // never compose a second transaction form to animate between widths.
+                        if (addPane != null) {
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .padding(start = if (plan.editorBeside) plan.left + plan.gap else 0.dp,
+                                        top = topContentPadding, bottom = 16.dp)
+                                    .testTag("DailyAddPane")
+                            ) { addPane() }
                         }
                       }
                     }
@@ -1243,7 +1264,9 @@ fun TotalExpensesRow(
     modifier: Modifier = Modifier
 ) {
     val totalCount = state.transactions.size
-    val totalExpenses = state.transactions.filter { it.toAccountId == null && !it.isExcludedFromDailyBudget && it.amount > 0 }.sumOf { it.amount }
+    val totalExpenses = state.transactions.filter {
+        it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0
+    }.sumOf { it.amount }
     
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val isCompact = screenWidthDp < 400
@@ -1843,3 +1866,12 @@ fun PreviewDailyBentoDark() {
         }
     }
 }
+
+// Keep the feed measured for scroll restoration, but remove hidden cards from hit testing.
+private fun Modifier.dailyVisibility(opacity: androidx.compose.runtime.State<Float>) =
+    layout { measurable, constraints ->
+        val content = measurable.measure(constraints)
+        layout(content.width, content.height) {
+            if (opacity.value > 0f) content.placeWithLayer(0, 0) { alpha = opacity.value }
+        }
+    }

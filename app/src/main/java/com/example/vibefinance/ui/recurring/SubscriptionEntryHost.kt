@@ -117,6 +117,7 @@ fun SubscriptionEntryHost(
     onIntent: (FinanceIntent) -> Unit,
     modifier: Modifier = Modifier,
     exchangeRateLoader: ExchangeRateLoader? = null,
+    sharedDraft: SubscriptionDraft? = null,
     onDismiss: () -> Unit = { editorState.close() },
     transition: Transition<Boolean> = updateTransition(visible, label = "Subscription editor"),
     isWideWorkspace: Boolean = false,
@@ -203,7 +204,10 @@ fun SubscriptionEntryHost(
                                 ?: editorState.subscriptionId?.let { id ->
                                     state.subscriptions.firstOrNull { it.id == id }
                                 }
+                        // Keep the last frame intact while the compact host slides out.
+                        val sessionDraft = remember { sharedDraft }
                         AddEditSubscriptionSheet(
+                            sharedDraft = sessionDraft,
                             subscription = activeSub,
                             initialPreset = editorState.initialPreset,
                             accounts = state.accounts,
@@ -269,6 +273,7 @@ fun SubscriptionEditorPane(
     onIntent: (FinanceIntent) -> Unit,
     modifier: Modifier = Modifier,
     exchangeRateLoader: ExchangeRateLoader? = null,
+    sharedDraft: SubscriptionDraft? = null,
     onDismiss: () -> Unit = { editorState.close() },
 ) {
     var pendingDeleteSub by remember { mutableStateOf<SubscriptionEntity?>(null) }
@@ -289,7 +294,7 @@ fun SubscriptionEditorPane(
     BackHandler(enabled = editorState.isOpen && !entrance.exiting) { dismiss() }
     Surface(
         modifier = Modifier.fillMaxSize().imePadding().testTag("SubscriptionEditorPane"),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
     ) {
@@ -297,6 +302,7 @@ fun SubscriptionEditorPane(
             val activeSub = editorState.subscription
                 ?: editorState.subscriptionId?.let { id -> state.subscriptions.firstOrNull { it.id == id } }
             AddEditSubscriptionSheet(
+                sharedDraft = sharedDraft,
                 subscription = activeSub,
                 initialPreset = editorState.initialPreset,
                 accounts = state.accounts,

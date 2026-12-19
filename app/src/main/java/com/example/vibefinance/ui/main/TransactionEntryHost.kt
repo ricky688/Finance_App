@@ -60,6 +60,7 @@ internal fun TransactionEntryHost(
     exchangeRateLoader: ExchangeRateLoader? = null,
     transition: Transition<Boolean> = updateTransition(visible, label = "Transaction editor"),
     reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
+    sharedDraft: AddTransactionDraft? = null,
     useSideSheet: Boolean = false,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -125,6 +126,7 @@ internal fun TransactionEntryHost(
                         contentAlignment = Alignment.TopCenter
                     ) {
                         AddExpenseSheetContent(
+                            sharedDraft = sharedDraft,
                             state = state, onIntent = onIntent, onDismissAddDialog = dismiss,
                             initialMode = initialMode, categoryFrequency = categoryFrequency,
                             accountFrequency = accountFrequency,
@@ -151,6 +153,7 @@ internal fun TransactionEntryHost(
                 Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding(),
                     contentAlignment = Alignment.TopCenter) {
                     AddExpenseSheetContent(
+                        sharedDraft = sharedDraft,
                         state = state, onIntent = onIntent, onDismissAddDialog = dismiss,
                         initialMode = initialMode, categoryFrequency = categoryFrequency,
                         accountFrequency = accountFrequency,
@@ -182,6 +185,7 @@ internal fun TransactionEntryPane(
     modifier: Modifier = Modifier,
     exchangeRateLoader: ExchangeRateLoader? = null,
     reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
+    sharedDraft: AddTransactionDraft? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -191,12 +195,13 @@ internal fun TransactionEntryPane(
     BackHandler(enabled = !entrance.exiting) { dismiss() }
     Surface(
         modifier = Modifier.fillMaxSize().testTag("TransactionEntryScreen"),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     ) {
         Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
             AddExpenseSheetContent(
+                sharedDraft = sharedDraft,
                 state = state, onIntent = onIntent, onDismissAddDialog = dismiss,
                 initialMode = initialMode, categoryFrequency = categoryFrequency,
                 accountFrequency = accountFrequency,

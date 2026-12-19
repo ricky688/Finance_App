@@ -106,6 +106,10 @@ object TransactionGrammarEngine {
         if (repaymentPatterns.any { it.containsMatchIn(combined) }) {
             return ParsedTransactionType.REPAYMENT
         }
+        // Octopus top-ups are always transfers, never income (even if phrasing contains "存入"/"credited"/"轉入").
+        if (PaymentNotificationListener.isOctopusTopUp(title, text)) {
+            return ParsedTransactionType.TRANSFER
+        }
         if (incomePatterns.any { it.containsMatchIn(combined) }) {
             return ParsedTransactionType.INCOME
         }

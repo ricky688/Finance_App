@@ -70,6 +70,21 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     }
                 }
             }
+            ACTION_TRIGGER_CALENDAR_CASHFLOW -> {
+                val result = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        CalendarCashflowNotification.syncAndScheduleNext(
+                            context = context.applicationContext,
+                            timer = true,
+                        )
+                    } catch (error: Exception) {
+                        Log.e("CalendarCashflow", "Alarm trigger sync failed", error)
+                    } finally {
+                        result?.finish()
+                    }
+                }
+            }
             ACTION_SKIP_CALENDAR_CASHFLOW -> {
                 val occurrenceKey = intent.getStringExtra(EXTRA_CALENDAR_OCCURRENCE_KEY) ?: return
                 val ruleId = intent.getStringExtra(EXTRA_CALENDAR_RULE_ID) ?: return
@@ -83,6 +98,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             status = com.example.vibefinance.data.calendar.OccurrenceResolutionStatus.SKIPPED,
                         )
                         CalendarCashflowNotification.cancel(context, occurrenceKey)
+                        CalendarCashflowNotification.requestRefresh(context)
                     } catch (error: Exception) {
                         Log.e("CalendarCashflow", "Could not skip calendar cashflow occurrence", error)
                     } finally {
@@ -101,6 +117,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_DECIDE_TRANSFER = "com.example.vibefinance.ACTION_DECIDE_TRANSFER"
         const val ACTION_OPEN_CALENDAR_CASHFLOW = "com.example.vibefinance.ACTION_OPEN_CALENDAR_CASHFLOW"
         const val ACTION_SKIP_CALENDAR_CASHFLOW = "com.example.vibefinance.ACTION_SKIP_CALENDAR_CASHFLOW"
+        const val ACTION_TRIGGER_CALENDAR_CASHFLOW = "com.example.vibefinance.ACTION_TRIGGER_CALENDAR_CASHFLOW"
         const val EXTRA_TRANSACTION_KEY = "transaction_key"
         const val EXTRA_NOTIFICATION_ID = "notification_id"
         const val EXTRA_EDIT_PAYMENT = "navigate_to_edit_transaction"

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -75,6 +76,38 @@ class LargeScreenAdaptivePolishTest {
     }
 
     @Test
+    fun selectedHistoryRecordSurvivesDialogAndPaneChanges() {
+        val tx = TransactionEntity(id = 42L, amount = 95.0, category = "Food", accountId = 1L,
+            timestamp = System.currentTimeMillis(), description = "Lunch")
+        var width by mutableStateOf(1024.dp)
+        val data = FinanceUiState(isLoading = false, transactions = listOf(tx))
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(0.5f, 1f),
+                LocalMainWindowWidth provides width,
+                LocalExperience provides ExperiencePreferences(motion = MotionLevel.MINIMAL)
+            ) {
+                MaterialTheme {
+                    Box(Modifier.requiredSize(width, 950.dp)) {
+                        HistoryScreen(data, {}, requestedDetailId = tx.id)
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("TransactionDetailPage").assertExists()
+        rule.runOnIdle { width = 390.dp }
+        rule.onNodeWithTag("TransactionMorphDialog").assertExists()
+        rule.runOnIdle { width = 700.dp }
+        rule.onNodeWithTag("InspectionBack").assertExists()
+        rule.onNodeWithTag("HistoryList").assertDoesNotExist()
+        rule.runOnIdle { width = 1024.dp }
+        rule.onNodeWithTag("HistoryList").assertExists()
+        rule.onNodeWithTag("DetailCloseButton").performClick()
+        rule.onNodeWithTag("HistoryOverview").assertExists()
+        rule.onNodeWithTag("TransactionDetailPage").assertDoesNotExist()
+    }
+
+    @Test
     fun wideHistoryOpensAddPaneByDefaultWhenEmpty() {
         var historyDefaultOpened by mutableStateOf(false)
 
@@ -100,7 +133,14 @@ class LargeScreenAdaptivePolishTest {
     }
 
     @Test
-    fun wideAssetsOpensAddPaneByDefaultWhenEmpty() {
+    fun wideAssetsOpensAddPaneByDefaultWhenEmpty() = verifyAssetsLanding(emptyList())
+
+    @Test
+    fun wideAssetsWithAccountsShowsPortfolioInsteadOfAddForm() = verifyAssetsLanding(
+        listOf(AccountEntity(id = 1L, name = "Bank", type = AccountType.BANK, balance = 100.0, icon = "bank"))
+    )
+
+    private fun verifyAssetsLanding(accounts: List<AccountEntity>) {
         var assetsOpened by mutableStateOf(false)
 
         rule.setContent {
@@ -116,7 +156,7 @@ class LargeScreenAdaptivePolishTest {
                         AccountsScreen(
                             state = FinanceUiState(
                                 isLoading = false,
-                                accounts = listOf(AccountEntity(id = 1L, name = "Bank", type = AccountType.BANK, balance = 100.0, icon = "bank"))
+                                accounts = accounts
                             ),
                             onIntent = {},
                             editorState = editorState,
@@ -127,8 +167,13 @@ class LargeScreenAdaptivePolishTest {
                 }
             }
         }
-        rule.waitUntil(5_000) { assetsOpened }
-        assertTrue("Assets dual pane should auto-open add editor by default", assetsOpened)
+        if (accounts.isEmpty()) {
+            rule.waitUntil(5_000) { assetsOpened }
+        } else {
+            rule.waitForIdle()
+            rule.onNodeWithTag("AssetsPortfolioPane").assertExists()
+            assertTrue("An existing account should not start a new draft", !assetsOpened)
+        }
     }
 
     @Test

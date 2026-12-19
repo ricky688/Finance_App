@@ -4,6 +4,47 @@ This document details all recent features, architectural changes, modified files
 
 ---
 
+### 2026-12-20 — Slim navigation rail, 1.6.41 (254)
+
+- Replaced expansion and its toggle with a fixed 80dp rail. Kept contextual add actions, tooltips, keyboard traversal, 48dp utility targets and the moving selection indicator. Updated the layout notes and offline preview.
+- Built GitHub Debug and compiled Play Debug. Passed 9 adaptive JVM tests and 30 Waydroid UI tests. Verified the installed version and the rail in a 1440dp virtual display. No release or personal-device deployment.
+
+### 2026-12-20 — Expandable navigation rail, 1.6.40 (253)
+
+- Adapted the user’s LingUBible Android rail widths, selection stretch, shared icons, keyboard controls and manual expansion preference. Preserved finance actions and compact-height navigation. The choice survives resizing in the same session.
+- Built GitHub Debug and compiled Play Debug. Passed 46 selected JVM tests and 31 Waydroid tests including resize, keyboard focus and Esc. Captured Daily and Recurring in a 1440dp virtual display. Installed on Waydroid only.
+- [Layout and controls](docs/adaptive-ui-plan.md)
+
+### 2026-12-20 — Adaptive navigation rail, 1.6.39 (252)
+
+- Kept the 96dp rail and official navigation breakpoints. Grouped the destinations under one moving highlight, added contextual tooltips and a 48dp utility dock, and retained scrolling for short windows.
+- Corrected two outdated compact-height expectations and constrained the animation fixture to the test viewport. Verified the highlight mid-flight and at rest, the 480dp threshold, doubled text scale, and contextual add actions.
+- Compiled Play Debug, built GitHub Debug and installed 1.6.39 on Waydroid only. Passed 46 selected JVM and 29 Android tests. No physical-device deployment or release.
+- [Rail layout and motion](docs/adaptive-ui-plan.md)
+
+### 2026-12-20 — Adaptive History and Recurring, 1.6.38 (251)
+
+- Shared the Assets pane measurements and stable list slot. History summarizes filtered income and spending, respects hidden amounts, and carries the selected ID across dialog and pane layouts. Only an empty ledger automatically opens the add form.
+- Moved recurring filters ahead of charts, made calendar export available in single-column layouts and kept subscription and installment fields above both hosts. Both pages use staggered pane motion and animated selection.
+- Built GitHub Debug and instrumentation APKs, compiled Play Debug, passed 46 selected JVM and 43 Waydroid tests. Verified 1.6.38 on Waydroid only. Inspected History selection and recorded Recurring entry and exit. The live fixture had 10 transactions and no subscriptions. Resize and subscription editing used in-memory fixtures. No production deployment.
+- [Adaptive layout notes](docs/adaptive-ui-plan.md)
+
+### 2026-12-19 — Adaptive Daily and Assets, 1.6.37 (250)
+
+- Used measured page width, frame height, font scale and vertical hinge bounds. At default text scale, Daily needs 656dp for columns and 704dp for adjacent entry. Assets needs 724dp. Short windows retain one pane.
+- Moved the portfolio to the unused detail pane. Only empty wide portfolios start account creation automatically. Kept compact overview and editor in the same dialog for the shared card transition. Wide panes use staggered sections and honor minimal motion.
+- Hoisted the asset draft and scroll states above the changing hosts. Added a 390 → 1024 → 700 → 390dp regression for name, last four digits and active section. Daily shares its transaction draft between phone and pane hosts.
+- Built GitHub Debug and Android test APKs, compiled Play Debug, passed 22 selected JVM tests and 37 Waydroid tests. Verified the wide Daily and Assets layouts in scrcpy. Vertical hinge geometry was unit tested only. No personal device update or release build.
+- [Design and acceptance criteria](docs/adaptive-ui-plan.md)
+
+### 2026-12-17 — Wear OS budget discovery and refresh, 1.6.36 (249)
+
+- Confirmed that the 1.6.35 GitHub release lost the phone capability during resource shrinking. Added a keep rule and [release verification instructions](docs/wear-os.md).
+- Kept phone refresh work alive during the listener callback, with a bounded wait and background retry. Refresh now checks the calculation date and the watch reads delivered snapshots even when offline. Expiry and privacy limits remain unchanged.
+- Verified the capability with aapt2 in both optimized GitHub and Play resource tables. Wear debug build succeeded. Phone and watch tests passed (6 and 7), with 10 contract tests up to date. Subsequent on-device verification is recorded below.
+- With user approval, built and verified signed 1.6.36 (249) GitHub phone and Wear release APKs. Confirmed the discovery resource in the final phone APK. Updated the Galaxy S24 Ultra from 1.6.35 and Watch7 from 1.5.2 in place with `adb install -r`. Both reported version 249. No publication.
+- Confirmed that the watch sent a budget refresh request and the phone received it. Both Data Layer stores showed matching origin revisions, timestamps and sizes for both returned items, with nothing buffered. After unlock, verified the 17:47:47 HKT sync on both devices. The watch showed the same daily and period amounts as the phone, with no expiry prompt.
+
 ### 2026-12-15 — Daily Budget Algorithm Fix, Remove In-App Notification Overlay & S24 Bento Alignment
 - **Removed In-App Notification Overlay ([`MainScreen.kt`](file:///home/ricky/Antigravity_project/finance_app/app/src/main/java/com/example/vibefinance/ui/main/MainScreen.kt), [`SettingsSheet.kt`](file:///home/ricky/Antigravity_project/finance_app/app/src/main/java/com/example/vibefinance/ui/settings/SettingsSheet.kt), [`PaymentNotificationListener.kt`](file:///home/ricky/Antigravity_project/finance_app/app/src/main/java/com/example/vibefinance/service/PaymentNotificationListener.kt), [`PendingPaymentStore.kt`](file:///home/ricky/Antigravity_project/finance_app/app/src/main/java/com/example/vibefinance/service/PendingPaymentStore.kt))**:
   - Removed `NotificationExtractionOverlayHost`, the Settings toggle card, and overlay queue writes while keeping system notifications and intercepted log history intact.

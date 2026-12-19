@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -34,6 +34,8 @@ class AssetEditorSaveOperationTest {
 
     @Before
     fun setUp() {
+        // Keep the ViewModel midnight ticker off the test body's virtual clock. Advancing
+        // until idle would schedule another midnight indefinitely while the store is alive.
         Dispatchers.setMain(UnconfinedTestDispatcher())
         InMemoryDatabase.initialize(context)
         InMemoryDatabase.clearAllTables()
@@ -66,7 +68,7 @@ class AssetEditorSaveOperationTest {
         }
 
     @Test
-    fun insertionAcknowledgesActualId_andDuplicateRequestCannotInsertTwice() = runTest {
+    fun insertionAcknowledgesActualId_andDuplicateRequestCannotInsertTwice() = runBlocking {
         val sameNameId = accounts.insertAccount(ACCOUNT)
         val request = FinanceIntent.SaveAccount(ACCOUNT, editorRequestId = "add")
         vm.dispatch(request)
@@ -78,7 +80,7 @@ class AssetEditorSaveOperationTest {
     }
 
     @Test
-    fun failureIsObservable_andSameRequestCanRetry() = runTest {
+    fun failureIsObservable_andSameRequestCanRetry() = runBlocking {
         val blocked = File(context.filesDir, "vibefinance_data.json.new").apply { mkdir() }
         val request = FinanceIntent.SaveAccount(ACCOUNT, editorRequestId = "retry")
         vm.dispatch(request)
@@ -93,7 +95,7 @@ class AssetEditorSaveOperationTest {
     }
 
     @Test
-    fun unchangedOpeningBalanceDoesNotOverwriteConcurrentLedgerChanges() = runTest {
+    fun unchangedOpeningBalanceDoesNotOverwriteConcurrentLedgerChanges() = runBlocking {
         val id = accounts.insertAccount(ACCOUNT.copy(balance = 125.0))
         val opening = InMemoryDatabase.accounts.value.single()
         accounts.updateBalance(id, 99.0)

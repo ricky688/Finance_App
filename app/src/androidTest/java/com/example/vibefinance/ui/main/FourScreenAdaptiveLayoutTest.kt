@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.example.vibefinance.data.entity.TransactionEntity
 import com.example.vibefinance.ui.FinanceUiState
 import com.example.vibefinance.ui.accounts.AccountsScreen
 import com.example.vibefinance.ui.history.HistoryScreen
@@ -44,13 +45,22 @@ class FourScreenAdaptiveLayoutTest {
         rule.onNodeWithTag("DailyCard_daily-hero").assertExists()
         rule.onNodeWithTag("DailyCard_daily-category-budgets").assertExists()
     }
-    @Test fun mediumTwoColumnDailySupportsLargeTextWithoutChangingDeviceScale() {
-        show(520, fontScale = 2f, windowWidth = 600) { HomeScreen(state, {}) }
-        rule.onNodeWithTag("DailyDualColumn").assertExists()
-        val left = rule.onNodeWithTag("DailyLeftColumn").fetchSemanticsNode().boundsInRoot
-        val right = rule.onNodeWithTag("DailyRightColumn").fetchSemanticsNode().boundsInRoot
-        assertTrue(left.right < right.left)
+    @Test fun mediumDailyKeepsOneReadableFeedAndRailActionsAtLargeText() {
+        show(520, fontScale = 2f, windowWidth = 600) { HomeScreen(state, {}, useRail = true) }
+        rule.onNodeWithTag("DailyDualColumn").assertDoesNotExist()
+        rule.onNodeWithTag("DailySingleColumnHeader").assertExists()
+        rule.onNodeWithTag("DualColumnRecalcBtn").assertExists()
+        rule.onNodeWithTag("DailyCard_daily-hero").assertExists()
     }
+
+    @Test fun mediumDailyKeepsTransactionEntryReachableWithoutTwoColumns() {
+        show(520, windowWidth = 700) {
+            HomeScreen(state, {}, addPane = { Text("Entry", Modifier.testTag("EntryFixture")) })
+        }
+        rule.onNodeWithTag("EntryFixture").assertIsDisplayed()
+        rule.onNodeWithTag("DailyDualColumn").assertDoesNotExist()
+    }
+
     @Test fun narrowHeroAmountFitsWithoutEllipsisAtLargeFont() {
         val now = System.currentTimeMillis()
         val budget = com.example.vibefinance.data.repository.DailyBudgetInfo(
@@ -85,6 +95,39 @@ class FourScreenAdaptiveLayoutTest {
         val timeline = rule.onNodeWithTag("RecurringRenewalTimeline").fetchSemanticsNode().boundsInRoot
         assertTrue(list.right < timeline.left)
     }
+    @Test fun recurringSingleColumnKeepsCalendarExportAtLargeFont() {
+        show(820, fontScale = 2f) { RecurringScreen(state, {}) }
+        rule.onNodeWithTag("RecurringRenewalTimeline").assertDoesNotExist()
+        rule.onNodeWithTag("RecurringCalendarOptions").assertExists()
+    }
+
+    @Test fun shortHistoryWindowKeepsTheListOnly() {
+        show {
+            CompositionLocalProvider(LocalMainWindowHeight provides 460.dp) { HistoryScreen(state, {}) }
+        }
+        rule.onNodeWithTag("HistoryList").assertExists()
+        rule.onNodeWithTag("HistoryOverview").assertDoesNotExist()
+    }
+
+    @Test fun populatedHistorySummarizesResultsAndRespectsPrivacy() {
+        val tx = TransactionEntity(id = 1L, accountId = 1L, amount = 95.0,
+            category = "Food", timestamp = System.currentTimeMillis(), description = "Lunch")
+        val records = listOf(tx, tx.copy(id = 2, amount = -300.0), tx.copy(id = 3, toAccountId = 2))
+        var hidden by mutableStateOf(false)
+        show {
+            CompositionLocalProvider(LocalExperience provides LocalExperience.current.copy(hideAmounts = hidden)) {
+                HistoryScreen(state.copy(transactions = records), {},
+                    onRequestDefaultAddPane = { error("Existing records must not trigger creation") })
+            }
+        }
+        val summary = hasAnyAncestor(hasTestTag("HistoryOverview"))
+        rule.onNode(summary and hasText("HK$ 95.00")).assertExists()
+        rule.onNode(summary and hasText("HK$ 300.00")).assertExists()
+        rule.runOnIdle { hidden = true }
+        rule.onAllNodes(summary and hasText("••••")).assertCountEquals(2)
+        rule.onNode(summary and hasText("HK$", substring = true)).assertDoesNotExist()
+    }
+
     @Test fun historyUsesNativeInspectionScene() {
         show { HistoryScreen(state, {}) }
         rule.onNodeWithTag("InspectionPlaceholder").assertExists()

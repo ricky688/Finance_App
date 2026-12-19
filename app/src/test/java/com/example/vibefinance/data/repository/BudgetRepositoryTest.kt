@@ -251,6 +251,10 @@ class BudgetRepositoryTest {
         assertEquals(400.0, result.dailyAllowance, 0.01)
         assertEquals(400.0, result.dailyRemaining, 0.01)
         assertEquals(100.0, result.tomorrowAllowance, 0.01)
+        assertEquals(300.0, result.cumulativePastLeftover, 0.01)
+        assertEquals(1000.0 / 7.0, result.distributeDailyPreview!!, 0.01)
+        assertEquals(400.0, result.addToTodayDailyPreview!!, 0.01)
+        assertEquals(100.0, result.addToNextDaysPreview!!, 0.01)
     }
 
     @Test
@@ -298,6 +302,9 @@ class BudgetRepositoryTest {
         assertEquals(170.80 / 7.0, result.dailyAllowance, 0.01)
         assertEquals((170.80 / 7.0) - 23.0, result.dailyRemaining, 0.01)
         assertEquals(147.80 / 6.0, result.tomorrowAllowance, 0.01)
+        assertEquals(170.80 / 7.0, result.distributeDailyPreview!!, 0.01)
+        assertEquals(170.80 / 7.0, result.addToTodayDailyPreview!!, 0.01)
+        assertEquals(147.80 / 6.0, result.addToNextDaysPreview!!, 0.01)
     }
 
     @Test

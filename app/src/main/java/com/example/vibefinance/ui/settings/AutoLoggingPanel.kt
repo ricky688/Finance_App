@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -299,7 +300,8 @@ internal fun AutoLoggingAppsSummary(packages: List<String>, onManage: () -> Unit
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f))
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("AutoLoggingAppsIcons"),
+        val iconsScrollState = rememberScrollState()
+        Row(Modifier.fillMaxWidth().horizontalFadingEdge(iconsScrollState, 16.dp).horizontalScroll(iconsScrollState).testTag("AutoLoggingAppsIcons"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             packages.take(5).forEach { packageName ->
                 val bitmap = remember(context, packageName) { LocalAppManager.getAppIcon(context, packageName) }

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -642,10 +643,12 @@ internal fun TransactionFullScreenMapOverlay(
                         .testTag("FullScreenMapLocationNameInput")
                 )
 
+                val mapActionsScroll = androidx.compose.foundation.rememberScrollState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge(mapActionsScroll, 16.dp)
+                        .horizontalScroll(mapActionsScroll),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

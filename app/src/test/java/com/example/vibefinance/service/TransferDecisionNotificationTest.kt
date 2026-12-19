@@ -354,4 +354,76 @@ class TransferDecisionNotificationTest {
         assertEquals(1700.00, accMap[moxBankId]?.balance ?: 0.0, 0.001)
         assertEquals(400.00, accMap[smartOctopusId]?.balance ?: 0.0, 0.001)
     }
+
+    @Test
+    fun octopusTopUpAfterRememberedOctopusSpendIsNeverRecordedAsIncome() {
+        val moxBankId = InMemoryDatabase.insertAccount(
+            AccountEntity(name = "Mox", type = AccountType.BANK, balance = 1000.0, icon = "bank")
+        )
+        val octopusId = InMemoryDatabase.insertAccount(
+            AccountEntity(name = "八達通", type = AccountType.CASH, balance = 50.0, icon = "wallet", cardLast4 = "1719")
+        )
+
+        // 1. User spends on Octopus and remembers the Octopus account for com.octopuscards.nfc_reader / card 1719
+        val spend = PendingPaymentStore.enqueue(
+            context = context,
+            sourcePackage = "com.octopuscards.nfc_reader",
+            assetHint = "八達通",
+            merchant = "港鐵",
+            amount = 10.0,
+            detectedAt = System.currentTimeMillis() - 120_000L,
+            cardLast4 = "1719",
+            isTopUp = false,
+            transactionType = "EXPENSE"
+        )!!
+        assertTrue(PendingPaymentStore.accept(context, spend.id, octopusId, rememberChoice = true))
+
+        // 2. Octopus bank-transfer top-up arrives from com.octopuscards.nfc_reader with the same cardLast4 (1719)
+        val topUpParsed = PaymentNotificationListener.parseNotification(
+            "八達通",
+            "你已成功由銀行戶口轉賬 HKD 300.0 至八達通 *****1719。",
+            "com.octopuscards.nfc_reader"
+        )!!
+        assertTrue(topUpParsed.isTopUp)
+        assertEquals("TRANSFER", topUpParsed.transactionType)
+
+        assertTrue(
+            PaymentNotificationListener.queuePayment(
+                context,
+                topUpParsed.copy(sourcePackage = "com.octopuscards.nfc_reader")
+            )
+        )
+
+        val topUpTx = InMemoryDatabase.transactions.value.firstOrNull { it.category == "Top-up" }
+        assertNotNull("Expected a Top-up transfer transaction", topUpTx)
+        assertEquals("Top-up must originate from funding bank account, not Octopus", moxBankId, topUpTx!!.accountId)
+        assertEquals("Top-up must target Octopus account", octopusId, topUpTx.toAccountId)
+        assertTrue("Top-up transfer must have positive amount (never negative Income)", topUpTx.amount > 0.0)
+        assertEquals(300.0, topUpTx.amount, 0.001)
+    }
+
+    @Test
+    fun octopusTopUpVariantsAreNeverClassifiedAsIncome() {
+        val samples = listOf(
+            Triple("八達通", "八達通已增值 HKD 250.0", "com.octopuscards.nfc_reader"),
+            Triple("八達通", "HKD 250.0 已存入你的八達通 *****1719", "com.octopuscards.nfc_reader"),
+            Triple("Octopus", "HKD 250.0 has been credited to your Octopus *****1719", "com.octopuscards.nfc_reader")
+        )
+        for ((title, text, pkg) in samples) {
+            assertTrue("Should detect Octopus top-up: $text", PaymentNotificationListener.isOctopusTopUp(title, text))
+            assertEquals(
+                "Grammar engine must classify as TRANSFER, never INCOME: $text",
+                com.example.vibefinance.data.entity.ParsedTransactionType.TRANSFER,
+                TransactionGrammarEngine.detectIntent(title, text)
+            )
+            val parsed = PaymentNotificationListener.parseNotification(title, text, pkg)
+            assertNotNull("Should parse: $text", parsed)
+            assertTrue("isTopUp must be true: $text", parsed!!.isTopUp)
+            assertEquals("TRANSFER", parsed.transactionType)
+        }
+        assertFalse(
+            "Low-balance reminder must not be treated as top-up",
+            PaymentNotificationListener.isOctopusTopUp("八達通", "您的八達通銀包餘額不足，請增值")
+        )
+    }
 }

@@ -71,7 +71,10 @@ object CalendarLinkStore {
                     (existing.scope == CalendarLinkScope.RECURRING_SERIES ||
                         existing.anchorBeginMillis == rule.anchorBeginMillis))
         }
-        current.copy(rules = filtered + rule)
+        current.copy(
+            selectedCalendarIds = current.selectedCalendarIds + rule.calendarId,
+            rules = filtered + rule,
+        )
     }
 
     fun removeRule(ruleId: String): CalendarLinkSnapshot = update { current ->

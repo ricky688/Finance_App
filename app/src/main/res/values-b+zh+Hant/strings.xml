@@ -685,8 +685,6 @@
     <string name="adaptive_choose_record">選擇項目查看詳情</string>
     <string name="adaptive_back_to_list">返回清單</string>
     <string name="adaptive_recent_transactions">帳戶交易</string>
-    <string name="rail_expand">展開導航選單</string>
-    <string name="rail_collapse">收合導航選單</string>
     <string name="rail_dock_title">快捷控制</string>
     <string name="transaction_map_unavailable">地圖暫時無法載入，請檢查網絡連線。</string>
     <string name="transaction_map_retry">重試</string>

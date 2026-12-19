@@ -46,7 +46,7 @@ class AdaptiveMainFrameTest {
     }
 
     @Test fun compactAndBreakpointResizeKeepContentInsideWindow() {
-        height = 400 // Landscape mode where width >= 600 activates Navigation Rail
+        height = 640 // With enough height, 600dp is the width breakpoint.
         show()
         for (w in listOf(320, 596, 600, 836, 840, 1200, 320)) {
             rule.runOnIdle { width = w }
@@ -69,6 +69,23 @@ class AdaptiveMainFrameTest {
         }
     }
 
+    @Test fun railStaysSlimAcrossTabletAndDesktopWidths() {
+        height = 960
+        show(fontScale = 2f)
+        for (w in listOf(600, 840, 1200, 1600, 390, 1280)) {
+            rule.runOnIdle { width = w }
+            rule.onNodeWithTag("RailToggle").assertDoesNotExist()
+            if (w < 600) {
+                rule.onNodeWithTag("MainNavigationRail").assertDoesNotExist()
+                continue
+            }
+            assertTrue(rule.onNodeWithTag("MainNavigationRail").fetchSemanticsNode().boundsInRoot.width == 16f)
+            rule.onNodeWithTag("RailNav_ACCOUNTS").assertIsSelected()
+            rule.onNodeWithTag("RailActiveIndicatorPill").assertIsDisplayed()
+            TabItem.entries.forEach { rule.onNodeWithTag("RailNav_${it.name}").assertIsDisplayed() }
+        }
+    }
+
     @Test fun portraitMediumScreenUsesRail() {
         width = 628; height = 866 // Portrait foldable / scrcpy window
         show()
@@ -78,10 +95,14 @@ class AdaptiveMainFrameTest {
         rule.onNodeWithTag("RailSettings").assertIsDisplayed()
     }
 
-    @Test fun shortLandscapeRetainsScrollableRail() {
+    @Test fun shortLandscapeUsesBottomNavigationUntilHeightBreakpoint() {
         width = 960; height = 360
         show()
+        rule.onNodeWithText("Bottom layout").assertIsDisplayed()
+        rule.onNodeWithTag("MainNavigationRail").assertDoesNotExist()
+        rule.runOnIdle { height = 480 }
         rule.onNodeWithTag("MainNavigationRail").assert(hasScrollAction())
+        rule.onNodeWithTag("RailSettings").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("RailNav_HISTORY").assertExists()
         rule.onNodeWithTag("Content").assertExists()
     }
@@ -114,8 +135,26 @@ class AdaptiveMainFrameTest {
 
         val railBounds = rule.onNodeWithTag("MainNavigationRail").fetchSemanticsNode().boundsInRoot
         val contentBounds = rule.onNodeWithTag("MainContentContainer").fetchSemanticsNode().boundsInRoot
-        assertTrue("Rail must have positive width", railBounds.width > 0)
+        val dock = rule.onNodeWithTag("RailUtilities").fetchSemanticsNode().boundsInRoot
+        val history = rule.onNodeWithTag("RailNav_HISTORY").fetchSemanticsNode().boundsInRoot
+        assertTrue("Utilities should follow the destinations", dock.top > history.bottom)
+        for (tag in listOf("RailTogglePrivacy", "RailToggleTheme", "RailSettings")) {
+            val bounds = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue("48dp touch target for $tag", bounds.height >= 12f && bounds.width >= 12f)
+        }
+        assertTrue("64dp rail at fixture density", railBounds.width == 16f)
+        val startGap = dock.left - railBounds.left
+        val endGap = contentBounds.left - dock.right
+        assertTrue("Dock gutters must match to pixel rounding", kotlin.math.abs(startGap - endGap) <= 1f)
         assertTrue("Content must sit to the right of the rail", contentBounds.left >= railBounds.right)
+    }
+
+    // Keep the entire 1024dp fixture on screen even when the Waydroid host is narrower.
+    @Composable
+    private fun RailFixture(content: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalDensity provides Density(0.5f)) {
+            MaterialTheme { Box(Modifier.requiredSize(1024.dp, 768.dp)) { content() } }
+        }
     }
 
     @Test fun contextAwareFabAdaptsActionAndDescriptionPerTab() {
@@ -125,17 +164,15 @@ class AdaptiveMainFrameTest {
         var activeTab by mutableStateOf(TabItem.HOME)
 
         rule.setContent {
-            MaterialTheme {
-                Box(Modifier.requiredSize(1024.dp, 768.dp)) {
-                    AdaptiveMainFrame(
-                        selectedTab = activeTab,
-                        onSelect = { activeTab = it },
-                        onAddTransaction = { addTransactionCalled = true },
-                        onAddSubscription = { addSubscriptionCalled = true },
-                        onAddAccount = { addAccountCalled = true }
-                    ) {
-                        Box(Modifier.fillMaxSize())
-                    }
+            RailFixture {
+                AdaptiveMainFrame(
+                    selectedTab = activeTab,
+                    onSelect = { activeTab = it },
+                    onAddTransaction = { addTransactionCalled = true },
+                    onAddSubscription = { addSubscriptionCalled = true },
+                    onAddAccount = { addAccountCalled = true }
+                ) {
+                    Box(Modifier.fillMaxSize())
                 }
             }
         }
@@ -164,14 +201,12 @@ class AdaptiveMainFrameTest {
     @Test fun railIndicatorSlidesBehindTabsAndTracksSelectedBounds() {
         var activeTab by mutableStateOf(TabItem.HOME)
         rule.setContent {
-            MaterialTheme {
-                Box(Modifier.requiredSize(1024.dp, 768.dp)) {
-                    AdaptiveMainFrame(
-                        selectedTab = activeTab,
-                        onSelect = { activeTab = it }
-                    ) {
-                        Box(Modifier.fillMaxSize())
-                    }
+            RailFixture {
+                AdaptiveMainFrame(
+                    selectedTab = activeTab,
+                    onSelect = { activeTab = it }
+                ) {
+                    Box(Modifier.fillMaxSize())
                 }
             }
         }
@@ -188,7 +223,9 @@ class AdaptiveMainFrameTest {
         rule.mainClock.autoAdvance = false
         rule.onNodeWithTag("RailNav_HISTORY").performClick()
         rule.mainClock.advanceTimeBy(80L)
-        assertTrue(rule.onAllNodesWithTag("RailActiveIndicatorPill").fetchSemanticsNodes().size == 1)
+        val moving = rule.onNodeWithTag("RailActiveIndicatorPill").fetchSemanticsNode().boundsInRoot
+        val target = rule.onNodeWithTag("RailNav_HISTORY").fetchSemanticsNode().boundsInRoot
+        assertTrue("Highlight should be between the two tabs", moving.top > initialPill.top && moving.top < target.top)
         TabItem.entries.forEach { rule.onNodeWithTag("RailNav_${it.name}").assertIsDisplayed() }
 
         rule.mainClock.autoAdvance = true

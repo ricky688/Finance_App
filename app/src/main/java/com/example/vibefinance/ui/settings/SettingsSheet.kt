@@ -1076,6 +1076,8 @@ fun SettingsSheet(
                                     openNotificationAccess = openNotificationAccess
                                 )
 
+                                RecentBankAutoSelectSettingsCard()
+
                                 // Custom Notification Templates
                                 val templates by InMemoryDatabase.notificationTemplates.collectAsStateWithLifecycle()
                                 if (templates.isNotEmpty()) {
@@ -1812,57 +1814,6 @@ internal fun RolloverOptionCard(
                     color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun InAppNotificationOverlayToggleCard() {
-    val context = LocalContext.current
-    val view = LocalView.current
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        com.example.vibefinance.service.NotificationOverlayQueue.initialize(context)
-    }
-    val overlayEnabled by com.example.vibefinance.service.NotificationOverlayQueue.enabled.collectAsStateWithLifecycle()
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("InAppNotificationOverlayToggleCard")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.notif_overlay_settings_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = stringResource(R.string.notif_overlay_settings_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            AppSwitch(
-                checked = overlayEnabled,
-                onCheckedChange = { checked ->
-                    VibeHaptics.toggle(view)
-                    com.example.vibefinance.service.NotificationOverlayQueue.setEnabled(context, checked)
-                },
-                modifier = Modifier.testTag("InAppNotificationOverlaySwitch")
-            )
         }
     }
 }

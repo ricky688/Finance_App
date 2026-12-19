@@ -4,13 +4,30 @@
 
 package com.example.vibefinance.ui.main
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,27 +45,29 @@ import androidx.window.core.layout.computeWindowSizeClass
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlin.math.roundToInt
 import com.example.vibefinance.R
 import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.common.ScrollBlurContainer
+import com.example.vibefinance.ui.components.rememberCompletePressProgress
 import com.example.vibefinance.ui.components.VibeFinanceIcon
 import com.example.vibefinance.ui.preferences.LocalExperience
 import com.example.vibefinance.ui.preferences.MotionLevel
 import com.example.vibefinance.util.VibeHaptics
 
 val LocalMainWindowWidth = compositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
+internal val LocalMainWindowHeight = compositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
 
 /** Official Material navigation suite type for the current window (bar, medium bar or wide rail). */
 val LocalNavigationSuiteType = compositionLocalOf { NavigationSuiteType.ShortNavigationBarCompact }
@@ -69,12 +88,7 @@ internal fun rememberNavigationSuiteType(widthDp: Float, heightDp: Float): Navig
     }
 }
 
-/**
- * Material 3 Expressive collapsed wide navigation rail for medium and expanded windows.
- * The 96dp column follows the M3E collapsed rail spec and anchors the global app controls
- * (Logo, FAB, `WideNavigationRailItem` tabs, utility dock).
- * Preserves 100% stable horizontal canvas space for the dual-column Bento dashboard.
- */
+/** The window selects navigation. Pages measure the remaining space after the rail. */
 @Composable
 internal fun AdaptiveMainFrame(
     selectedTab: TabItem,
@@ -94,15 +108,14 @@ internal fun AdaptiveMainFrame(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val suiteType = rememberNavigationSuiteType(maxWidth.value, maxHeight.value)
         val useRail = suiteType == NavigationSuiteType.WideNavigationRailCollapsed
-        val view = LocalView.current
-        val triggers = remember { mutableStateMapOf<TabItem, Int>() }
 
         // Root for M3 Expressive container transforms between pages.
         com.example.vibefinance.ui.motion.ExpressiveSharedTransitionRoot {
-        CompositionLocalProvider(LocalMainWindowWidth provides maxWidth, LocalNavigationSuiteType provides suiteType) {
+        CompositionLocalProvider(LocalMainWindowWidth provides maxWidth, LocalMainWindowHeight provides maxHeight, LocalNavigationSuiteType provides suiteType) {
             Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
                 if (useRail) {
                     val railView = LocalView.current
+                    val focus = LocalFocusManager.current
                     val dialogWindow = generateSequence(railView) { it.parent as? android.view.View }
                         .filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
                     val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -124,263 +137,42 @@ internal fun AdaptiveMainFrame(
                     Surface(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(96.dp),
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
+                            .width(64.dp)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                                    Key.DirectionDown -> focus.moveFocus(FocusDirection.Next)
+                                    Key.DirectionUp -> focus.moveFocus(FocusDirection.Previous)
+                                    else -> false
+                                }
+                            },
                         color = MaterialTheme.colorScheme.surfaceContainerLow
                     ) {
                       BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                       ) {
-                        // Three zones: header (logo + FAB) on top, destinations centred in the
-                        // remaining height, utility dock at the bottom. heightIn(min) lets the
-                        // weighted spacers fill tall windows while short ones fall back to scrolling.
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                                .heightIn(min = maxHeight)
-                                .testTag("MainNavigationRail"),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            // --- TOP HEADER (App Logo & FAB per M3 Guidelines) ---
-                            Surface(
-                                modifier = Modifier
-                                    .padding(top = 12.dp, bottom = 10.dp)
-                                    .size(42.dp)
-                                    .testTag("RailAppLogo"),
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    VibeFinanceIcon(
-                                        size = 28.dp,
-                                        showBackground = false
-                                    )
-                                }
-                            }
-
-                            val (fabDescRes, fabAction) = when (selectedTab) {
-                                TabItem.RECURRING -> Pair(
-                                    R.string.btn_add_subscription,
-                                    onAddSubscription ?: onAddTransaction
-                                )
-                                TabItem.ACCOUNTS -> Pair(
-                                    R.string.btn_add_account,
-                                    onAddAccount ?: onAddTransaction
-                                )
-                                else -> Pair(
-                                    R.string.analytics_add_transaction,
-                                    onAddTransaction
-                                )
-                            }
-
-                            FloatingActionButton(
-                                onClick = {
-                                    VibeHaptics.selection(view)
-                                    fabAction()
-                                },
-                                shape = RoundedCornerShape(18.dp),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 2.dp),
-                                modifier = Modifier
-                                    .padding(bottom = 16.dp)
-                                    .testTag("RailAddTransaction")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = stringResource(fabDescRes)
-                                )
-                            }
-
-                            Spacer(Modifier.weight(1f).heightIn(min = 8.dp))
-
-                            // --- NAVIGATION TABS (vertically centred group, 12dp rhythm) ---
-                            val tabs = listOf(
-                                TabItem.HOME to Triple(R.string.nav_daily, Icons.Filled.Home, Icons.Outlined.Home),
-                                TabItem.ACCOUNTS to Triple(R.string.nav_assets, Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance),
-                                TabItem.RECURRING to Triple(R.string.nav_recurring, Icons.Filled.AutoMode, Icons.Outlined.AutoMode),
-                                TabItem.HISTORY to Triple(R.string.nav_history, Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List)
-                            )
-                            val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
-                            var tabsContainerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                            val slotOffsets = remember { mutableStateMapOf<TabItem, Offset>() }
-                            val pillOffsetAnim = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-                            var hasInitializedPill by remember { mutableStateOf(false) }
-                            val targetOffset = slotOffsets[selectedTab]
-
-                            LaunchedEffect(targetOffset, minimalMotion) {
-                                val next = targetOffset ?: return@LaunchedEffect
-                                if (!hasInitializedPill || minimalMotion) {
-                                    pillOffsetAnim.snapTo(next)
-                                    hasInitializedPill = true
-                                } else {
-                                    pillOffsetAnim.animateTo(next, VibeMotion.defaultSpatial())
-                                }
-                            }
-
-                            // Draw the active indicator pill behind the WideNavigationRailItem Column
-                            // rather than inside a SharedTransitionLayout overlay so it slides
-                            // cleanly underneath icons instead of painting over them mid-transition.
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onGloballyPositioned { tabsContainerCoords = it }
-                            ) {
-                                if (hasInitializedPill) {
-                                    Box(
-                                        Modifier
-                                            .offset {
-                                                IntOffset(
-                                                    pillOffsetAnim.value.x.roundToInt(),
-                                                    pillOffsetAnim.value.y.roundToInt()
-                                                )
-                                            }
-                                            .size(56.dp, 32.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.secondaryContainer,
-                                                CircleShape
-                                            )
-                                            .semantics(mergeDescendants = true) {}
-                                            .testTag("RailActiveIndicatorPill")
-                                    )
-                                }
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    tabs.forEach { (tab, info) ->
-                                        val title = stringResource(info.first)
-                                        WideNavigationRailItem(
-                                            selected = selectedTab == tab,
-                                            onClick = {
-                                                triggers[tab] = (triggers[tab] ?: 0) + 1
-                                                onSelect(tab)
-                                            },
-                                            colors = WideNavigationRailItemDefaults.colors(
-                                                selectedIndicatorColor = Color.Transparent
-                                            ),
-                                            indicatorPadding = PaddingValues(0.dp),
-                                            icon = {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(56.dp, 32.dp)
-                                                        .onGloballyPositioned { iconCoords ->
-                                                            val parent = tabsContainerCoords
-                                                            if (parent != null && parent.isAttached && iconCoords.isAttached) {
-                                                                val pos = parent.localPositionOf(iconCoords, Offset.Zero)
-                                                                if (slotOffsets[tab] != pos) {
-                                                                    slotOffsets[tab] = pos
-                                                                }
-                                                            }
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    BottomNavigationIcon(
-                                                        tab = tab,
-                                                        selected = selectedTab == tab,
-                                                        title = title,
-                                                        filledIcon = info.second,
-                                                        outlinedIcon = info.third,
-                                                        trigger = triggers[tab] ?: 0
-                                                    )
-                                                }
-                                            },
-                                            label = { Text(title, maxLines = 1) },
-                                            railExpanded = false,
-                                            modifier = Modifier.testTag("RailNav_${tab.name}")
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.weight(1f).heightIn(min = 16.dp))
-
-                            // --- BOTTOM UTILITY HUB (Centralized Global Controls) ---
+                        val compact = maxHeight < 660.dp
+                        val railHeight = maxHeight
+                        val scroll = rememberScrollState()
+                        ScrollBlurContainer(scroll, Modifier.fillMaxSize(), vertical = true, tagPrefix = "Rail") { edges ->
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = edges.fillMaxWidth().verticalScroll(scroll)
+                                    .heightIn(min = railHeight).testTag("MainNavigationRail")
+                                    .padding(vertical = if (compact) 6.dp else 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Privacy Mode Toggle
-                                if (onTogglePrivacy != null) {
-                                    IconButton(
-                                        onClick = {
-                                            VibeHaptics.selection(view)
-                                            onTogglePrivacy()
-                                        },
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .testTag("RailTogglePrivacy")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isPrivacyHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                            contentDescription = stringResource(if (isPrivacyHidden) R.string.privacy_show_amounts else R.string.privacy_hide_amounts),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                // Dark / Light Mode Toggle
-                                if (onToggleTheme != null) {
-                                    IconButton(
-                                        onClick = {
-                                            VibeHaptics.selection(view)
-                                            onToggleTheme()
-                                        },
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .testTag("RailToggleTheme")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                            contentDescription = stringResource(if (isDarkTheme) R.string.theme_light else R.string.theme_dark),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
-                                // Google Drive Sync (Optional)
-                                if (onTriggerSync != null) {
-                                    IconButton(
-                                        onClick = {
-                                            if (!isSyncing) {
-                                                VibeHaptics.lightTick(view)
-                                                onTriggerSync()
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .testTag("RailGoogleDriveSync")
-                                    ) {
-                                        com.example.vibefinance.ui.components.SyncStatusIndicator(
-                                            isSyncing = isSyncing,
-                                            contentDescription = stringResource(R.string.google_drive_sync_title)
-                                        )
-                                    }
-                                }
-
-                                // Settings Item
-                                WideNavigationRailItem(
-                                    selected = false,
-                                    onClick = {
-                                        VibeHaptics.selection(view)
-                                        onSettings()
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Settings,
-                                            contentDescription = stringResource(R.string.settings_title)
-                                        )
-                                    },
-                                    label = { Text(stringResource(R.string.settings_title), maxLines = 1) },
-                                    railExpanded = false,
-                                    modifier = Modifier.testTag("RailSettings")
+                                RailHeader(selectedTab, compact,
+                                    onAddTransaction, onAddSubscription, onAddAccount)
+                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.weight(1f))
+                                RailDestinations(selectedTab, compact, onSelect)
+                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.weight(1f))
+                                RailUtilities(
+                                    isPrivacyHidden, isDarkTheme, isSyncing,
+                                    onTogglePrivacy, onToggleTheme, onTriggerSync, onSettings
                                 )
                             }
                         }
@@ -396,15 +188,247 @@ internal fun AdaptiveMainFrame(
                         // Keep the card below the status bar / cutout. The bottom edge still runs
                         // behind the navigation bar because pages already pad for it themselves.
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
-                        .padding(8.dp)
+                        // Symmetric 8dp gutter matching both left and right edges of the 64dp rail around 48dp controls.
+                        .padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
                         .testTag("MainContentContainer"),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(32.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 ) { content(true) }
                 else Box(Modifier.weight(1f).fillMaxHeight()) { content(false) }
             }
         }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RailTooltip(label: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.End),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+        content = content
+    )
+}
+
+@Composable
+private fun RailHeader(
+    tab: TabItem,
+    compact: Boolean,
+    onTransaction: () -> Unit,
+    onSubscription: (() -> Unit)?,
+    onAccount: (() -> Unit)?
+) {
+    Box(
+        Modifier.size(if (compact) 34.dp else 40.dp)
+            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp))
+            .testTag("RailAppLogo"),
+        contentAlignment = Alignment.Center
+    ) {
+        VibeFinanceIcon(size = if (compact) 28.dp else 34.dp, showBackground = false)
+    }
+    Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
+    val (label, action) = when (tab) {
+        TabItem.RECURRING -> R.string.btn_add_subscription to onSubscription
+        TabItem.ACCOUNTS -> R.string.btn_add_account to onAccount
+        else -> R.string.analytics_add_transaction to onTransaction
+    }
+    val description = stringResource(if (action == null) R.string.analytics_add_transaction else label)
+    val interactions = remember { MutableInteractionSource() }
+    val press = rememberCompletePressProgress(interactions,
+        pressSpec = VibeMotion.fastSpatial(), releaseSpec = VibeMotion.defaultSpatial())
+    RailTooltip(description) {
+        FloatingActionButton(
+            onClick = action ?: onTransaction,
+            interactionSource = interactions,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 2.dp),
+            modifier = Modifier.size(if (compact) 44.dp else 48.dp)
+                .graphicsLayer { scaleX = 1f - 0.03f * press.value; scaleY = scaleX }
+                .testTag("RailAddTransaction")
+        ) {
+            Icon(Icons.Default.Add, description, Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun RailDestinations(selectedTab: TabItem, compact: Boolean, onSelect: (TabItem) -> Unit) {
+    val tabs = remember {
+        listOf(
+            TabItem.HOME to Triple(R.string.nav_daily, Icons.Filled.Home, Icons.Outlined.Home),
+            TabItem.ACCOUNTS to Triple(R.string.nav_assets, Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance),
+            TabItem.RECURRING to Triple(R.string.nav_recurring, Icons.Filled.AutoMode, Icons.Outlined.AutoMode),
+            TabItem.HISTORY to Triple(R.string.nav_history, Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List)
+        )
+    }
+    val triggers = remember { mutableStateMapOf<TabItem, Int>() }
+    val motion = LocalExperience.current.motion
+    val colors = MaterialTheme.colorScheme
+    val full = motion == MotionLevel.FULL
+    val extra = with(LocalDensity.current) { (20.sp.toDp() - 20.dp).coerceAtLeast(0.dp) }
+    val slot = (if (compact) 56.dp else 80.dp) + extra
+    val sources = remember { TabItem.entries.associateWith { MutableInteractionSource() } }
+    val press = rememberCompletePressProgress(sources.getValue(selectedTab), enabled = full,
+        pressSpec = VibeMotion.fastSpatial(), releaseSpec = VibeMotion.defaultSpatial())
+    val activeIndex = tabs.indexOfFirst { it.first == selectedTab }
+    Box(Modifier.fillMaxWidth().height(slot * tabs.size).selectableGroup()) {
+        RailIndicator(activeIndex, slot, full, press)
+        Column(Modifier.fillMaxWidth()) {
+            tabs.forEach { (tab, info) ->
+                val title = stringResource(info.first)
+                val active = selectedTab == tab
+                val reveal = remember { BringIntoViewRequester() }
+                if (active) {
+                    LaunchedEffect(tab, compact, extra) { reveal.bringIntoView() }
+                }
+                RailTooltip(title) {
+                    WideNavigationRailItem(
+                        selected = active,
+                        onClick = {
+                            triggers[tab] = (triggers[tab] ?: 0) + 1
+                            onSelect(tab)
+                        },
+                        interactionSource = sources.getValue(tab),
+                        colors = WideNavigationRailItemDefaults.colors(
+                            selectedIndicatorColor = Color.Transparent,
+                            selectedIconColor = colors.onSecondaryContainer,
+                            selectedTextColorTopIconPosition = colors.primary
+                        ),
+                        indicatorPadding = PaddingValues(0.dp),
+                        icon = {
+                            Box(Modifier.size(24.dp).clearAndSetSemantics { }) {
+                                BottomNavigationIcon(tab, active, title, info.second, info.third, triggers[tab] ?: 0)
+                            }
+                        },
+                        label = {
+                            Text(title, maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+                        },
+                        railExpanded = false,
+                        modifier = Modifier.fillMaxWidth().height(slot)
+                            .bringIntoViewRequester(reveal).pointerHoverIcon(PointerIcon.Hand).testTag("RailNav_${tab.name}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** LingUBible's leading edge arrives first, stretching one indicator in the travel direction. */
+@Composable
+private fun BoxScope.RailIndicator(index: Int, slot: Dp, full: Boolean, press: State<Float>) {
+    val travel = updateTransition(index, label = "Rail selection")
+    val top = travel.animateFloat({
+        if (!full) snap() else if (targetState < initialState) VibeMotion.fastSpatial() else VibeMotion.defaultSpatial()
+    }, label = "Rail top") { it.toFloat() }
+    val bottom = travel.animateFloat({
+        if (!full) snap() else if (targetState > initialState) VibeMotion.fastSpatial() else VibeMotion.defaultSpatial()
+    }, label = "Rail bottom") { it.toFloat() }
+    val height = 32.dp
+    Box(Modifier.align(Alignment.TopCenter)
+        .offset {
+            val center = (top.value + bottom.value) * 0.5f * slot.roundToPx()
+            IntOffset(0, (center + (slot.roundToPx() - height.roundToPx()) / 2f - 10.dp.toPx()).roundToInt())
+        }
+        .size(48.dp, height)
+        .graphicsLayer {
+            val stretch = ((bottom.value - top.value) * slot.toPx()).coerceIn(0f, 44.dp.toPx())
+            scaleY = 1f + stretch / size.height.coerceAtLeast(1f)
+            scaleX = 1f - press.value * 0.03f
+            shape = RoundedCornerShape(androidx.compose.ui.unit.lerp(height / 2, 12.dp, press.value.coerceIn(0f, 1f)))
+            clip = true
+        }
+        .background(MaterialTheme.colorScheme.secondaryContainer)
+        .testTag("RailActiveIndicatorPill"))
+}
+
+@Composable
+private fun RailUtilities(
+    hidden: Boolean,
+    dark: Boolean,
+    syncing: Boolean,
+    onPrivacy: (() -> Unit)?,
+    onTheme: (() -> Unit)?,
+    onSync: (() -> Unit)?,
+    onSettings: () -> Unit
+) {
+    val view = LocalView.current
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = colors.surfaceContainerHigh,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
+        modifier = Modifier.width(48.dp).testTag("RailUtilities")
+    ) {
+        Column(Modifier.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (onPrivacy != null) {
+                val label = stringResource(if (hidden) R.string.privacy_show_amounts else R.string.privacy_hide_amounts)
+                RailUtility("RailTogglePrivacy", label, { VibeHaptics.selection(view); onPrivacy() }, active = hidden) {
+                    Icon(if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility, label)
+                }
+            }
+            if (onTheme != null) {
+                val label = stringResource(if (dark) R.string.theme_light else R.string.theme_dark)
+                RailUtility("RailToggleTheme", label, { VibeHaptics.selection(view); onTheme() }) {
+                    Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, label)
+                }
+            }
+            if (onSync != null) {
+                val label = stringResource(R.string.google_drive_sync_title)
+                RailUtility("RailGoogleDriveSync", label, { VibeHaptics.lightTick(view); onSync() }, enabled = !syncing) {
+                    com.example.vibefinance.ui.components.SyncStatusIndicator(syncing, contentDescription = label)
+                }
+            }
+            if (onPrivacy != null || onTheme != null || onSync != null) {
+                HorizontalDivider(Modifier.width(24.dp), color = colors.outlineVariant)
+            }
+            val label = stringResource(R.string.settings_title)
+            RailUtility("RailSettings", label, onSettings) { Icon(Icons.Default.Settings, label) }
+        }
+    }
+}
+
+@Composable
+private fun RailUtility(
+    tag: String,
+    label: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    icon: @Composable () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(
+        if (active) colors.secondaryContainer else Color.Transparent,
+        if (LocalExperience.current.motion == MotionLevel.MINIMAL) snap() else VibeMotion.defaultEffects(),
+        label = "Rail utility state"
+    )
+    RailTooltip(label) {
+        Box(
+            Modifier.size(48.dp)
+                .testTag(tag).pointerHoverIcon(PointerIcon.Hand)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            // Concentric inner pill (20dp radius inside 24dp dock with 4dp optical inset).
+            Box(
+                Modifier.size(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(fill),
+                contentAlignment = Alignment.Center
+            ) {
+                CompositionLocalProvider(LocalContentColor provides
+                    if (active) colors.onSecondaryContainer else colors.onSurfaceVariant) {
+                    icon()
+                }
+            }
         }
     }
 }

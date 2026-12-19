@@ -811,25 +811,31 @@ object PendingPaymentStore {
         initialize(context)
         val pkg = payment.sourcePackage.lowercase(Locale.ROOT)
         val hint = payment.assetHint.trim().lowercase(Locale.ROOT)
-        val isTransferOrIncome = payment.isTopUp || payment.transactionType == "TRANSFER" || payment.transactionType == "INCOME"
+        val isTopUp = payment.isTopUp || (payment.transactionType == "TRANSFER" && isOctopusPayment(payment))
+        val isTransferOrIncome = isTopUp || payment.transactionType == "TRANSFER" || payment.transactionType == "INCOME"
         val accounts = InMemoryDatabase.accounts.value
+        val hasNonOctopusFunding = isTopUp && accounts.any { !isOctopusAccount(it) }
 
-        val explicitId = remembered[rememberKey(payment)]
-            ?: (!payment.cardLast4.isNullOrBlank()).let { if (it) remembered["$pkg|card:${payment.cardLast4}"] else null }
-            ?: remembered["$pkg|$hint"]
-            ?: (!payment.cardLast4.isNullOrBlank()).let { if (it) remembered["card:${payment.cardLast4}"] else null }
-            ?: remembered[hint]
-            ?: if (isBankTransferTopUp(payment)) {
-                remembered["octopus_topup_bank"]
-                    ?: remembered.entries.firstOrNull { (k, v) ->
-                        (k.endsWith("|八達通") || k.endsWith("|octopus") || k.endsWith("|smart octopus")) &&
-                            accounts.any { it.id == v && (it.type == AccountType.BANK || it.type == AccountType.DEBIT) }
-                    }?.value
-            } else null
+        val explicitId = if (isTopUp) {
+            remembered[rememberKey(payment)]
+                ?: remembered["topup|$pkg|$hint"]
+                ?: if (isBankTransferTopUp(payment)) {
+                    remembered["octopus_topup_bank"]
+                } else null
+        } else {
+            remembered[rememberKey(payment)]
+                ?: (!payment.cardLast4.isNullOrBlank()).let { if (it) remembered["$pkg|card:${payment.cardLast4}"] else null }
+                ?: remembered["$pkg|$hint"]
+                ?: (!payment.cardLast4.isNullOrBlank()).let { if (it) remembered["card:${payment.cardLast4}"] else null }
+                ?: remembered[hint]
+        }
 
         if (explicitId != null) {
             val account = accounts.firstOrNull { it.id == explicitId }
-            if (account != null && canRememberChoice(payment, account)) {
+            if (account != null &&
+                !(hasNonOctopusFunding && isOctopusAccount(account)) &&
+                canRememberChoice(payment, account)
+            ) {
                 if (!isTransferOrIncome || account.type != AccountType.CC || (payment.isTopUp && !isBankTransferTopUp(payment))) {
                     return explicitId
                 }
@@ -838,7 +844,10 @@ object PendingPaymentStore {
 
         // Auto-match against user accounts when there is a deterministic/clear match
         val matched = findMatchingAccount(payment, accounts)
-        if (matched != null && canRememberChoice(payment, matched)) {
+        if (matched != null &&
+            !(hasNonOctopusFunding && isOctopusAccount(matched)) &&
+            canRememberChoice(payment, matched)
+        ) {
             if (!isTransferOrIncome || matched.type != AccountType.CC || (payment.isTopUp && !isBankTransferTopUp(payment))) {
                 return matched.id
             }
@@ -1016,6 +1025,14 @@ object PendingPaymentStore {
 
     /** Only a specific card/account hint may be used to route a future payment without asking. */
     fun canRememberChoice(payment: PendingPayment, account: AccountEntity): Boolean {
+        val isTopUp = payment.isTopUp || (payment.transactionType == "TRANSFER" && isOctopusPayment(payment))
+        val hasNonOctopusFunding = isTopUp && InMemoryDatabase.accounts.value.any { !isOctopusAccount(it) }
+        // Never remember or auto-route an Octopus top-up onto the Octopus account itself when funding accounts exist;
+        // doing so would record the top-up as a negative-amount inflow (Income) instead of a Transfer from the funding account.
+        if (hasNonOctopusFunding && isOctopusAccount(account)) {
+            return false
+        }
+
         // If physical card last 4 digits match between payment and account, it is explicitly the same card
         if (!payment.cardLast4.isNullOrBlank() && !account.cardLast4.isNullOrBlank() && payment.cardLast4 == account.cardLast4) {
             return true
@@ -1257,36 +1274,37 @@ object PendingPaymentStore {
             val pkg = payment.sourcePackage.lowercase(Locale.ROOT)
             val hint = payment.assetHint.trim()
             val hintLower = hint.lowercase(Locale.ROOT)
-            remembered["$pkg|$hintLower"] = currentAcc.id
-            if (isBocGoHint(hintLower)) {
-                remembered["boc_go"] = currentAcc.id
-                remembered[hintLower] = currentAcc.id
-            }
-            if (isOctopusPayment(payment)) {
-                remembered["$pkg|smart octopus"] = currentAcc.id
-                remembered["$pkg|octopus"] = currentAcc.id
-                remembered["$pkg|八達通"] = currentAcc.id
-            }
-            if (isBankTransferTopUp(payment) && (currentAcc.type == AccountType.BANK || currentAcc.type == AccountType.DEBIT)) {
-                remembered["octopus_topup_bank"] = currentAcc.id
-                remembered["com.octopuscards.nfc_reader|八達通"] = currentAcc.id
-                remembered["com.octopuscards.nfc_reader|octopus"] = currentAcc.id
-                remembered["com.octopuscards.nfc_reader|smart octopus"] = currentAcc.id
+            if (isOctopusTopUpTx) {
+                remembered["topup|$pkg|$hintLower"] = currentAcc.id
+                if (isBankTransferTopUp(payment) && (currentAcc.type == AccountType.BANK || currentAcc.type == AccountType.DEBIT)) {
+                    remembered["octopus_topup_bank"] = currentAcc.id
+                }
+            } else {
+                remembered["$pkg|$hintLower"] = currentAcc.id
+                if (isBocGoHint(hintLower)) {
+                    remembered["boc_go"] = currentAcc.id
+                    remembered[hintLower] = currentAcc.id
+                }
+                if (isOctopusPayment(payment)) {
+                    remembered["$pkg|smart octopus"] = currentAcc.id
+                    remembered["$pkg|octopus"] = currentAcc.id
+                    remembered["$pkg|八達通"] = currentAcc.id
+                }
             }
             if (!payment.cardLast4.isNullOrBlank() && !isFundingSourceInTopUp) {
                 remembered["$pkg|card:${payment.cardLast4}"] = currentAcc.id
                 remembered["card:${payment.cardLast4}"] = currentAcc.id
             }
 
-            // Auto-persist alias into account's notificationAliases
-            if (hint.isNotBlank() && !isGenericHint(hint)) {
+            // Auto-persist alias into account's notificationAliases (never pollute funding account with Octopus hints/card)
+            if (hint.isNotBlank() && !isGenericHint(hint) && !(isFundingSourceInTopUp && isOctopusHint(hint))) {
                 val updatedWithAlias = addNotificationAlias(currentAcc, hint)
                 if (updatedWithAlias != currentAcc) {
                     currentAcc = updatedWithAlias
                     accChanged = true
                 }
             }
-            if (!payment.cardLast4.isNullOrBlank()) {
+            if (!payment.cardLast4.isNullOrBlank() && !isFundingSourceInTopUp) {
                 val updatedWithCard = addNotificationAlias(currentAcc, payment.cardLast4)
                 if (updatedWithCard != currentAcc) {
                     currentAcc = updatedWithCard
@@ -1407,10 +1425,15 @@ object PendingPaymentStore {
     private fun rememberKey(payment: PendingPayment): String {
         val pkg = payment.sourcePackage.lowercase(Locale.ROOT)
         val hint = payment.assetHint.trim().lowercase(Locale.ROOT)
-        return if (!payment.cardLast4.isNullOrBlank()) {
-            "$pkg|$hint|card:${payment.cardLast4}"
+        val prefix = if (payment.isTopUp || (payment.transactionType == "TRANSFER" && isOctopusPayment(payment))) {
+            "topup|"
         } else {
-            "$pkg|$hint"
+            ""
+        }
+        return if (!payment.cardLast4.isNullOrBlank()) {
+            "$prefix$pkg|$hint|card:${payment.cardLast4}"
+        } else {
+            "$prefix$pkg|$hint"
         }
     }
 

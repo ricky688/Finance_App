@@ -425,7 +425,7 @@ object InMemoryDatabase {
                 nextTxs = nextTxs + withAccountTypeSnapshot(charge)
                 val delta = if (account.type == AccountType.CC) current.amount else -current.amount
                 nextAccounts = nextAccounts.map {
-                    if (it.id == account.id) it.copy(balance = it.balance + delta) else it
+                    if (it.id == account.id) it.copy(balance = normalizeMoney(it.balance + delta)) else it
                 }
             }
         } else if (!isPaid) {
@@ -435,7 +435,7 @@ object InMemoryDatabase {
                 if (account != null) {
                     val delta = if (account.type == AccountType.CC) -existingTx.amount else existingTx.amount
                     nextAccounts = nextAccounts.map {
-                        if (it.id == account.id) it.copy(balance = it.balance + delta) else it
+                        if (it.id == account.id) it.copy(balance = normalizeMoney(it.balance + delta)) else it
                     }
                 }
                 nextTxs = nextTxs.filterNot { it.id == existingTx.id }
@@ -458,7 +458,7 @@ object InMemoryDatabase {
 
     fun insertAccount(account: AccountEntity, requireDurable: Boolean = false): Long = synchronized(diskIoLock) {
         val id = nextAccountId
-        val updatedAccounts = accounts.value + account.copy(id = id)
+        val updatedAccounts = accounts.value + account.copy(id = id, balance = normalizeMoney(account.balance))
         // The editor acknowledges success only after AtomicFile has finished. Existing callers
         // retain their original persistence policy; the snapshot format and ID allocation are unchanged.
         persistToDisk(accountsSnapshot = updatedAccounts, nextAccountIdSnapshot = id + 1,
@@ -479,7 +479,7 @@ object InMemoryDatabase {
                 created[acc.name] = existing.id
             } else {
                 val id = nextAccountId++
-                val newAcc = acc.copy(id = id)
+                val newAcc = acc.copy(id = id, balance = normalizeMoney(acc.balance))
                 currentAccounts.add(newAcc)
                 newAccountsToAdd.add(newAcc)
                 created[acc.name] = id
@@ -495,7 +495,8 @@ object InMemoryDatabase {
     fun updateAccount(account: AccountEntity) = synchronized(diskIoLock) {
         val previous = accounts.value.firstOrNull { it.id == account.id }
             ?: throw IllegalArgumentException("Account ${account.id} no longer exists")
-        val updatedAccounts = accounts.value.map { if (it.id == account.id) account else it }
+        val normalizedAccount = account.copy(balance = normalizeMoney(account.balance))
+        val updatedAccounts = accounts.value.map { if (it.id == account.id) normalizedAccount else it }
         val updatedTransactions = snapshotLegacyTypeBeforeEdit(previous, account)
         persistToDisk(
             accountsSnapshot = updatedAccounts,
@@ -516,7 +517,7 @@ object InMemoryDatabase {
         val requestedCents = (account.balance * 100.0).roundToLong()
         val deltaCents = requestedCents - previousCents
         val updatedAccount = account.copy(
-            balance = if (deltaCents == 0L) previous.balance else requestedCents / 100.0
+            balance = if (deltaCents == 0L) normalizeMoney(previous.balance) else normalizeMoney(requestedCents / 100.0)
         )
         val adjustment = if (deltaCents != 0L) {
             val delta = deltaCents / 100.0
@@ -593,7 +594,7 @@ object InMemoryDatabase {
         accounts.update { list ->
             list.map { acc ->
                 val delta = deltas[acc.id]
-                if (delta != null) acc.copy(balance = acc.balance + delta) else acc
+                if (delta != null) acc.copy(balance = normalizeMoney(acc.balance + delta)) else acc
             }
         }
         persistToDisk()
@@ -624,7 +625,7 @@ object InMemoryDatabase {
             com.example.vibefinance.util.Reimbursements.validate(survivingTransactions)
             transactions.value = survivingTransactions
             accounts.value = accounts.value.filter { it.id != account.id }.map { existing ->
-                existing.copy(balance = existing.balance + (survivingAccountDeltas[existing.id] ?: 0.0))
+                existing.copy(balance = normalizeMoney(existing.balance + (survivingAccountDeltas[existing.id] ?: 0.0)))
             }
             cashbackRules.value = cashbackRules.value.filterKeys { !it.startsWith("${account.id}_") }
             sharedPrefs?.let { prefs ->
@@ -722,8 +723,8 @@ object InMemoryDatabase {
         val updatedTransactions = transactions.value + withAccountTypeSnapshot(transaction.copy(id = id))
         val updatedAccounts = accounts.value.map { current ->
             when (current.id) {
-                account.id -> current.copy(balance = current.balance + sourceBalanceDelta)
-                toAccount?.id -> current.copy(balance = current.balance + toBalanceDelta!!)
+                account.id -> current.copy(balance = normalizeMoney(current.balance + sourceBalanceDelta))
+                toAccount?.id -> current.copy(balance = normalizeMoney(current.balance + toBalanceDelta!!))
                 else -> current
             }
         }
@@ -763,7 +764,7 @@ object InMemoryDatabase {
         )
         val updatedTransactions = transactions.value.map { if (it.id == existing.id) updatedTx else it }
         val updatedAccounts = accounts.value.map { current ->
-            if (current.id == destination.id) current.copy(balance = current.balance + toBalanceDelta) else current
+            if (current.id == destination.id) current.copy(balance = normalizeMoney(current.balance + toBalanceDelta)) else current
         }
         persistToDisk(
             accountsSnapshot = updatedAccounts,
@@ -887,9 +888,9 @@ object InMemoryDatabase {
         }
 
         val finalAccounts = stagedAccounts.map { account ->
-            val balance = account.balance + (balanceDeltas[account.id] ?: 0.0)
-            require(balance.isFinite()) { "Imported balance is invalid for ${account.name}" }
-            account.copy(balance = balance)
+            val rawBalance = account.balance + (balanceDeltas[account.id] ?: 0.0)
+            require(rawBalance.isFinite()) { "Imported balance is invalid for ${account.name}" }
+            account.copy(balance = normalizeMoney(rawBalance))
         }
         persistToDisk(
             accountsSnapshot = finalAccounts,
@@ -1034,9 +1035,9 @@ object InMemoryDatabase {
             }
         }
         val updatedAccounts = accounts.value.map { account ->
-            val balance = account.balance + (deltas[account.id] ?: 0.0)
-            require(balance.isFinite()) { "Resulting balance must be finite" }
-            account.copy(balance = balance)
+            val rawBalance = account.balance + (deltas[account.id] ?: 0.0)
+            require(rawBalance.isFinite()) { "Resulting balance must be finite" }
+            account.copy(balance = normalizeMoney(rawBalance))
         }
         val updatedTransactions = transactions.value.filterNot(matches)
         com.example.vibefinance.util.Reimbursements.validate(updatedTransactions)
@@ -1136,9 +1137,9 @@ object InMemoryDatabase {
         apply(stored, -1.0)
         apply(updated, 1.0)
         val updatedAccounts = accounts.value.map { account ->
-            val balance = account.balance + (deltas[account.id] ?: 0.0)
-            require(balance.isFinite()) { "Resulting balance must be finite" }
-            account.copy(balance = balance)
+            val rawBalance = account.balance + (deltas[account.id] ?: 0.0)
+            require(rawBalance.isFinite()) { "Resulting balance must be finite" }
+            account.copy(balance = normalizeMoney(rawBalance))
         }
         val updatedTransactions = transactions.value.map {
             when {
@@ -1231,9 +1232,9 @@ object InMemoryDatabase {
         removed.forEach { apply(it, -1.0) }
         added.forEach { apply(it, 1.0) }
         val updatedAccounts = accounts.value.map {
-            val balance = it.balance + (deltas[it.id] ?: 0.0)
-            require(balance.isFinite())
-            it.copy(balance = balance)
+            val rawBalance = it.balance + (deltas[it.id] ?: 0.0)
+            require(rawBalance.isFinite())
+            it.copy(balance = normalizeMoney(rawBalance))
         }
         persistToDisk(accountsSnapshot = updatedAccounts, transactionsSnapshot = updatedTransactions,
             nextTransactionIdSnapshot = nextId, subscriptionsSnapshot = subscriptionUpdates,
@@ -1657,7 +1658,7 @@ object InMemoryDatabase {
                             nickname = if (obj.has("nickname") && !obj.isNull("nickname"))
                                 obj.optString("nickname").takeIf { it.isNotBlank() } else null,
                             type = type,
-                            balance = obj.getDouble("balance"),
+                            balance = normalizeMoney(obj.getDouble("balance")),
                             icon = obj.optString("icon", "wallet"),
                             creditLimit = if (obj.has("creditLimit") && !obj.isNull("creditLimit")) obj.getDouble("creditLimit") else null,
                             billingDate = if (obj.has("billingDate") && !obj.isNull("billingDate")) obj.getInt("billingDate") else null,
@@ -1879,7 +1880,7 @@ object InMemoryDatabase {
                     accounts.update { list ->
                         list.map { account ->
                             val correction = corrections[account.id]
-                            if (correction != null) account.copy(balance = account.balance + correction) else account
+                            if (correction != null) account.copy(balance = normalizeMoney(account.balance + correction)) else account
                         }
                     }
                 }
@@ -1889,5 +1890,24 @@ object InMemoryDatabase {
         } catch (e: Exception) {
             android.util.Log.e("InMemoryDatabase", "Failed to load data from disk", e)
         }
+    }
+
+    /** Rounds a monetary Double to 2 decimal places and collapses IEEE-754 near-zero / -0.0 drift to 0.0. */
+    internal fun normalizeMoney(value: Double): Double {
+        if (!value.isFinite()) return value
+        val rounded = java.math.BigDecimal.valueOf(value)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+            .toDouble()
+        return if (rounded == 0.0) 0.0 else rounded
+    }
+
+    /** Formats a monetary Double for text-field editing without ever producing scientific notation (e.g. E-13). */
+    internal fun formatEditableMoney(value: Double): String {
+        val normalized = normalizeMoney(value)
+        if (!normalized.isFinite()) return "0"
+        val bd = java.math.BigDecimal.valueOf(normalized)
+            .setScale(2, java.math.RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+        return if (bd.compareTo(java.math.BigDecimal.ZERO) == 0) "0" else bd.toPlainString()
     }
 }

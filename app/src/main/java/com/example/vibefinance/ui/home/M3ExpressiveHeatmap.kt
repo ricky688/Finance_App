@@ -84,7 +84,7 @@ object HeatmapCalculator {
         weeksCount: Int = 16
     ): HeatmapMatrix {
         val validTxs = transactions.filter {
-            it.toAccountId == null && !it.isExcludedFromDailyBudget && it.amount > 0
+            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0
         }
 
         // Group spending & count by date
@@ -726,14 +726,14 @@ private fun InspectionCalloutCard(
 ) {
     val daySpent = remember(transactions, date) {
         transactions.filter {
-            it.toAccountId == null && !it.isExcludedFromDailyBudget && it.amount > 0 &&
+            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0 &&
                     Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == date
         }.sumOf { it.amount }
     }
 
     val txCount = remember(transactions, date) {
         transactions.count {
-            it.toAccountId == null && !it.isExcludedFromDailyBudget && it.amount > 0 &&
+            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0 &&
                     Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == date
         }
     }

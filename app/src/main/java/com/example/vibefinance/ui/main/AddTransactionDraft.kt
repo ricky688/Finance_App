@@ -16,6 +16,9 @@ internal class AddTransactionDraft(
     val currency = mutableStateOf("HKD")
     val sourceAccountId = mutableStateOf(sourceId)
     val destinationAccountId = mutableStateOf(destinationId)
+    val userEditedSource = mutableStateOf(false)
+    val userEditedDestination = mutableStateOf(false)
+    val transferAutoSelectApplied = mutableStateOf(false)
 
     fun switchMode(next: TransactionMode): Boolean {
         if (mode.value == next) return false

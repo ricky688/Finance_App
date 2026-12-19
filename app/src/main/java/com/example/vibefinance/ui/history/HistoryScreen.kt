@@ -21,7 +21,6 @@ import com.example.vibefinance.R
 import com.example.vibefinance.ui.motion.sharedTransitionBounds
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -469,7 +468,13 @@ fun HistoryScreen(
     }
 
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
-    var viewingDetailTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    val useInspector = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
+        ?: LocalConfiguration.current.screenWidthDp.dp) >= 600.dp
+    var inspectedTransactionId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    // One selection survives moving between the compact dialog and the inspector.
+    val viewingDetailTransaction = inspectedTransactionId?.takeUnless { useInspector }?.let { id ->
+        state.transactions.firstOrNull { it.id == id }
+    }
     var viewingAdjustment by remember { mutableStateOf<TransactionEntity?>(null) }
     androidx.compose.runtime.SideEffect {
         onEditorActiveChanged(editingTransaction != null || viewingDetailTransaction != null ||
@@ -497,7 +502,6 @@ fun HistoryScreen(
         if (updated != baseTx) {
             optimisticTransactions[tx.id] = baseTx to updated
         }
-        if (viewingDetailTransaction?.id == tx.id) viewingDetailTransaction = updated
         if (editingTransaction?.id == tx.id) {
             editingTransaction = editingTransaction!!.withRepositionedLocation(lat, lng, label)
         }
@@ -531,7 +535,7 @@ fun HistoryScreen(
             progressFlow.collect { }
             if (!editBusy) editingTransaction = null
             viewingAdjustment = null
-            viewingDetailTransaction = null
+            inspectedTransactionId = null
         } catch (e: kotlinx.coroutines.CancellationException) {
         }
     }
@@ -580,12 +584,13 @@ fun HistoryScreen(
     LaunchedEffect(visibleIds, multiSelect) {
         if (multiSelect && !batchBusy) selectionArray = selectedIds.intersect(visibleIds).toLongArray()
     }
-    val useInspector = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
-        ?: LocalConfiguration.current.screenWidthDp.dp) >= 600.dp
-    var analyticsExpanded by androidx.compose.runtime.saveable.rememberSaveable(useInspector, categoryFilter) {
-        mutableStateOf(useInspector || categoryFilter != null)
+    var analyticsExpanded by androidx.compose.runtime.saveable.rememberSaveable(categoryFilter) {
+        mutableStateOf(categoryFilter != null)
     }
-    var inspectedTransactionId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(useInspector) {
+        // Swipe-to-edit on compact screens can start without a detail dialog.
+        if (useInspector) editingTransaction?.let { inspectedTransactionId = it.id }
+    }
     LaunchedEffect(requestedDetailId, state.isLoading) {
         if (requestedDetailId == null || state.isLoading) return@LaunchedEffect
         state.transactions.firstOrNull { it.id == requestedDetailId }?.let { tx ->
@@ -599,7 +604,7 @@ fun HistoryScreen(
             searchThrough = ""
             searchMinimum = ""
             searchMaximum = ""
-            if (useInspector) inspectedTransactionId = tx.id else viewingDetailTransaction = tx
+            inspectedTransactionId = tx.id
         }
         onDetailRequestConsumed()
     }
@@ -631,6 +636,7 @@ fun HistoryScreen(
                                                 editIsDailyBudget = tx.amount < 0 || !tx.isExcludedFromDailyBudget
                                             }
     }
+    var hasAutoOpenedHistoryAdd by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val historyList: @Composable () -> Unit = {
     ContentEntranceViewport(
         modifier = Modifier.fillMaxSize(),
@@ -680,7 +686,7 @@ fun HistoryScreen(
                             when {
                                 useInspector -> inspectedTransactionId = tx.id
                                 tx.isBalanceAdjustment -> viewingAdjustment = tx
-                                else -> viewingDetailTransaction = tx
+                                else -> inspectedTransactionId = tx.id
                             }
                         },
                         onExpandedChange = { isSearchExpanded ->
@@ -917,15 +923,12 @@ fun HistoryScreen(
 
                     // 2. Transaction Item Flat list (M3 grouped list items)
                     itemsIndexed(items = txsForDate, key = { _, tx -> tx.id }) { index, tx ->
-                        val selectedColor = if (multiSelect) {
-                            animateColorAsState(
-                                if (tx.id in selectedIds) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                                animationSpec = if (motion == MotionLevel.MINIMAL) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
-                                label = "historySelectedColor_${tx.id}"
-                            ).value
-                        } else {
-                            Color.Transparent
-                        }
+                        val rowHighlighted = if (multiSelect) tx.id in selectedIds else useInspector && inspectedTransactionId == tx.id
+                        val selectedColor by animateColorAsState(
+                            if (rowHighlighted) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            animationSpec = if (motion == MotionLevel.MINIMAL) snap() else MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "historySelectedColor"
+                        )
                         val sourceAccount = accountsMap[tx.accountId]
                         val destAccount = tx.toAccountId?.let { toId -> accountsMap[toId] }
                         val isFuture = tx.timestamp > System.currentTimeMillis()
@@ -979,8 +982,7 @@ fun HistoryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("TransactionRow_${tx.id}")
-                                            .semantics { if (multiSelect) selected = tx.id in selectedIds else if (useInspector) selected = inspectedTransactionId == tx.id }
-                                            .background(if (useInspector && inspectedTransactionId == tx.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, itemShape),
+                                            .semantics { if (multiSelect || useInspector) selected = rowHighlighted },
                                         shape = itemShape,
                                         selectionMode = multiSelect,
                                         interactionSource = rowInteractionSource,
@@ -993,15 +995,8 @@ fun HistoryScreen(
                                         onClick = {
                                             if (multiSelect) { toggleSelected(tx.id); return@ExpressiveSwipeRow }
                                             com.example.vibefinance.util.VibeHaptics.selection(view)
-                                            if (useInspector) {
-                                                inspectedTransactionId = tx.id
-                                            } else {
-                                                if (tx.isBalanceAdjustment) {
-                                                    viewingAdjustment = tx
-                                                } else {
-                                                    viewingDetailTransaction = tx
-                                                }
-                                            }
+                                            if (!useInspector && tx.isBalanceAdjustment) viewingAdjustment = tx
+                                            else inspectedTransactionId = tx.id
                                         },
                                         onDelete = { transitionState.targetState = false }
                                     ) {
@@ -1549,9 +1544,9 @@ fun HistoryScreen(
         val inContentContainer = com.example.vibefinance.ui.main.LocalNavigationSuiteType.current ==
             androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType.WideNavigationRailCollapsed
         var historyDualPane by remember { mutableStateOf(false) }
-        var hasAutoOpenedHistoryAdd by remember { mutableStateOf(false) }
-        LaunchedEffect(historyDualPane, onRequestDefaultAddPane) {
-            if (historyDualPane && !hasAutoOpenedHistoryAdd && onRequestDefaultAddPane != null &&
+        LaunchedEffect(historyDualPane, state.isLoading, state.transactions.isEmpty(), onRequestDefaultAddPane) {
+            if (historyDualPane && !state.isLoading && state.transactions.isEmpty() &&
+                !hasAutoOpenedHistoryAdd && onRequestDefaultAddPane != null &&
                 requestedDetailId == null && inspectedTransactionId == null && addPane == null
             ) {
                 hasAutoOpenedHistoryAdd = true
@@ -1658,45 +1653,14 @@ fun HistoryScreen(
                             { if (addPane != null) onDismissAddPane() else inspectedTransactionId = null },
                             Modifier.fillMaxSize().padding(horizontal = horizontalContentPadding),
                             historyList,
+                            hasActiveDialog = editingTransaction != null || inspectDelete != null,
                             instantDetail = addPane != null,
                             onDualPaneChanged = { historyDualPane = it },
                             placeholderContent = {
-                                val quickAddAction = onRequestDefaultAddPane ?: onAddTransaction
-                                Surface(
-                                    shape = RoundedCornerShape(28.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                                    modifier = Modifier.widthIn(max = 420.dp).padding(24.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(24.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.adaptive_choose_record),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        if (quickAddAction != null) {
-                                            com.example.vibefinance.ui.components.CompletePressFilledTonalButton(
-                                                onClick = quickAddAction,
-                                                shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes()
-                                            ) {
-                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(stringResource(R.string.analytics_add_transaction))
-                                            }
-                                        }
-                                    }
-                                }
+                                HistoryOverview(
+                                    transactionsList, accountFilterId, onRequestDefaultAddPane ?: onAddTransaction,
+                                    Modifier.padding(top = topContentPadding, bottom = 16.dp)
+                                )
                             }
                         ) { id ->
                             if (id == ADD_TRANSACTION_PANE_ID) {
@@ -1722,6 +1686,7 @@ fun HistoryScreen(
                                             accounts = state.accounts,
                                             allTransactions = state.transactions,
                                             embedded = true,
+                                            showCloseButton = historyDualPane,
                                             editing = paneEditing,
                                             editUi = editingTransaction?.takeIf { paneEditing }?.let { transactionEditUi(it) },
                                             onClose = { inspectedTransactionId = null },
@@ -1818,7 +1783,7 @@ fun HistoryScreen(
                 editing = isEditing,
                 fullScreenMapOpen = fullScreenMapTx != null,
                 onDismissRequest = {
-                    if (isEditing) { if (!editBusy) editingTransaction = null } else viewingDetailTransaction = null
+                    if (isEditing) { if (!editBusy) editingTransaction = null } else inspectedTransactionId = null
                 },
                 fullScreenMap = {
                     fullScreenMapTx?.let { mapTx ->
@@ -1845,13 +1810,13 @@ fun HistoryScreen(
                             accounts = state.accounts,
                             allTransactions = state.transactions,
                             inline = true,
-                            onDismissRequest = { viewingDetailTransaction = null },
+                            onDismissRequest = { inspectedTransactionId = null },
                             onEdit = {
                                 com.example.vibefinance.util.VibeHaptics.selection(view)
                                 beginTransactionEdit(it)
                             },
                             onDelete = {
-                                viewingDetailTransaction = null
+                                inspectedTransactionId = null
                                 onIntent(FinanceIntent.DeleteTransaction(it))
                             },
                             onUpdateTransaction = { updated ->
@@ -1859,7 +1824,6 @@ fun HistoryScreen(
                                 if (updated != baseTx) {
                                     optimisticTransactions[tx.id] = baseTx to updated
                                 }
-                                viewingDetailTransaction = updated
                                 onIntent(FinanceIntent.EditTransaction(baseTx, updated))
                             },
                             onMoneyBack = {

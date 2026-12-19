@@ -25,8 +25,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
@@ -104,6 +102,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.material.icons.filled.Clear
 import com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup
@@ -427,8 +426,10 @@ fun RecurringScreen(
     bottomVisibilityInsetProvider: () -> Dp = { bottomVisibilityInset },
     editorState: SubscriptionEditorState = rememberSubscriptionEditorState(),
     renderEditor: Boolean = true,
+    sharedDraft: SubscriptionDraft? = null,
 ) {
     val haptic = rememberVibeHapticFeedback()
+    val draft = sharedDraft ?: rememberSubscriptionDraft(state, editorState)
     var pendingDeleteSub by remember { mutableStateOf<SubscriptionEntity?>(null) }
     var renewalId by rememberSaveable { mutableStateOf<Long?>(null) }
     val toggleSubscriptionPaid: (SubscriptionEntity, Boolean) -> Unit = { sub, isPaid ->
@@ -493,13 +494,35 @@ fun RecurringScreen(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWideScreen = (com.example.vibefinance.ui.main.LocalMainWindowWidth.current ?: maxWidth) >= 600.dp
 
-            val recurringItems: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+            val insights: LazyListScope.() -> Unit = {
+                item(key = "income-estimate") {
+                    PageContentEntrance("income-estimate") {
+                        com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state,
+                            Modifier.padding(bottom = 14.dp))
+                    }
+                }
 
+                item {
+                    PageContentEntrance("category-chart") {
+                        RecurringCategoryDonutChart(
+                            subscriptions = state.subscriptions,
+                            installments = activeInstallments,
+                            modifier = Modifier.padding(bottom = 14.dp)
+                        )
+                    }
+                }
+            }
+            val list: @Composable (Boolean) -> Unit = { split ->
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().testTag("RecurringList"),
+                    contentPadding = PaddingValues(top = topContentPadding, bottom = 100.dp)
+                ) {
                     // 1. Bento Hero Summary Card
                     item {
                         PageContentEntrance("summary") {
                             RecurringHeroSummaryCard(
-                                headerActions = { if (!isWideScreen) CalendarExportMenu(state) },
+                                headerActions = { if (!split) CalendarExportMenu(state) },
                                 totalMonthly = totalMonthlyRecurring,
                                 totalAnnual = totalAnnualRecurring,
                                 dailyImpact = dailyImpact,
@@ -510,24 +533,6 @@ fun RecurringScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     editorState.open()
                                 },
-                                modifier = Modifier.padding(bottom = 14.dp)
-                            )
-                        }
-                    }
-
-                    item(key = "income-estimate") {
-                        PageContentEntrance("income-estimate") {
-                            com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state,
-                                Modifier.padding(bottom = 14.dp))
-                        }
-                    }
-
-                    // 1.5 Recurring Category Donut Chart
-                    item {
-                        PageContentEntrance("category-chart") {
-                            RecurringCategoryDonutChart(
-                                subscriptions = state.subscriptions,
-                                installments = activeInstallments,
                                 modifier = Modifier.padding(bottom = 14.dp)
                             )
                         }
@@ -583,142 +588,99 @@ fun RecurringScreen(
                         selectedSubscriptionId = editorState.subscriptionId.takeIf { editorState.isOpen }
                     )
 
-                    item {
-                        Spacer(modifier = Modifier.height(100.dp))
-                    }
-                            }
-            if (!isWideScreen) {
-                // Compact Single Column Layout (< 600dp)
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                        .testTag("RecurringList"),
-                    contentPadding = PaddingValues(top = topContentPadding),
-                    verticalArrangement = Arrangement.Top
-                ) { recurringItems() }
-                        } else {
-                val upcomingSubs = remember(filteredSubscriptions, today) {
-                    val todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    filteredSubscriptions.filter { it.nextPaymentDate >= todayStart }
+                    if (!split) insights()
                 }
-                val timelineContent: @Composable () -> Unit = {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(end = 16.dp).testTag("RecurringRenewalTimeline"),
-                        contentPadding = PaddingValues(top = topContentPadding, bottom = 100.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        item(key = "calendar-export-status") {
-                            Card(shape = RoundedCornerShape(24.dp)) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(stringResource(R.string.calendar_export), style = MaterialTheme.typography.titleMedium)
-                                    CalendarExportMenu(state)
-                                    Text(stringResource(R.string.calendar_export_note), style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        if (upcomingSubs.isEmpty() && filteredInstallments.isEmpty()) {
-                            item(key = "timeline-empty") {
-                                PageContentEntrance("timeline-empty") {
-                                    EmptyRecurringCard(
-                                        onAddNew = { editorState.open() },
-                                        showAddButton = false
-                                    )
-                                }
-                            }
-                        } else {
-                            subscriptionItemsSection(
-                                filteredSubscriptions = upcomingSubs,
-                                filteredInstallments = filteredInstallments,
-                                accounts = state.accounts,
-                                isTimelineView = true,
-                                today = today,
-                                activeSwipeId = activeSwipeId,
-                                activeSwipeOffset = activeSwipeOffset,
-                                onSwipeChange = { id, off -> activeSwipeId = id; activeSwipeOffset = off },
-                                activeSwipeGroupId = activeSwipeInstallmentId,
-                                activeSwipeGroupOffset = activeSwipeInstallmentOffset,
-                                onSwipeGroupChange = { id, off -> activeSwipeInstallmentId = id; activeSwipeInstallmentOffset = off },
-                                onEdit = { sub ->
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    editorState.open(sub = sub)
-                                },
-                                onDelete = { sub ->
-                                    pendingDeleteSub = sub
-                                },
-                                onDeleteInstallment = { groupId, accountId ->
-                                    onIntent(FinanceIntent.DeleteInstallmentGroup(groupId, accountId))
-                                },
-                                onTogglePaid = toggleSubscriptionPaid,
-                                onAddNew = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    editorState.open()
-                                },
-                                showEmptyAddButton = false,
-                                selectedSubscriptionId = editorState.subscriptionId.takeIf { editorState.isOpen }
-                            )
-                        }
-                    }
-                }
-
-                // Unified add/edit pattern: on large screens the subscription editor opens in the
-                // right pane, sliding in over the renewal timeline (list stays in place).
-                val twoPane = maxWidth >= 724.dp
-                val paneContent: @Composable () -> Unit = {
-                    AnimatedContent(
-                        targetState = editorState.isOpen,
-                        transitionSpec = {
-                            if (targetState) {
-                                // The editor arrives through its container transform (PaneContainerTransform).
-                                androidx.compose.animation.EnterTransition.None
-                                    .togetherWith(fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()))
-                            } else {
-                                (slideInHorizontally(com.example.vibefinance.theme.VibeMotion.slowSpatial()) { -it / 8 } +
-                                    fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()))
-                                    .togetherWith(slideOutHorizontally(com.example.vibefinance.theme.VibeMotion.slowSpatial()) { it / 3 } +
-                                        fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()))
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        label = "recurringPaneEditor"
-                    ) { open ->
-                        if (open) {
-                            SubscriptionEditorPane(
-                                state = state,
-                                editorState = editorState,
-                                onIntent = onIntent,
-                                modifier = Modifier.padding(top = topContentPadding, end = 16.dp, bottom = 16.dp),
-                                onDismiss = { editorState.close(); onDismissAddSheet() }
-                            )
-                        } else {
-                            timelineContent()
-                        }
-                    }
-                }
-                AdaptiveRecurringScene(
-                    selectedId = null,
-                    // Two panes: the editor swaps into the right pane. One pane: it replaces the list.
-                    isEditing = editorState.isOpen && !twoPane,
-                    onClose = { editorState.close() },
-                    modifier = Modifier.fillMaxSize().testTag("RecurringDualColumn"),
-                    listContent = {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("RecurringList"),
-                            contentPadding = PaddingValues(top = topContentPadding, bottom = 100.dp)
-                        ) { recurringItems() }
-                    },
-                    hasActiveDialog = pendingDeleteSub != null,
-                    placeholderContent = paneContent,
-                    detailContent = { _ -> paneContent() }
-                )
             }
+            val timelineState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val upcomingSubs = remember(filteredSubscriptions, today) {
+                val todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                filteredSubscriptions.filter { it.nextPaymentDate >= todayStart }
+            }
+            val timelineContent: @Composable () -> Unit = {
+                LazyColumn(
+                    state = timelineState,
+                    modifier = Modifier.fillMaxSize().testTag("RecurringRenewalTimeline"),
+                    contentPadding = PaddingValues(top = topContentPadding, bottom = 100.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item(key = "calendar-export-status") {
+                        Card(modifier = Modifier.paneEntrance(0), shape = RoundedCornerShape(24.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.calendar_export), Modifier.weight(1f),
+                                        style = MaterialTheme.typography.titleMedium)
+                                    CalendarExportMenu(state)
+                                }
+                                Text(stringResource(R.string.calendar_export_note), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (upcomingSubs.isNotEmpty() || filteredInstallments.isNotEmpty()) {
+                        subscriptionItemsSection(
+                            filteredSubscriptions = upcomingSubs,
+                            filteredInstallments = filteredInstallments,
+                            accounts = state.accounts,
+                            isTimelineView = true,
+                            today = today,
+                            activeSwipeId = activeSwipeId,
+                            activeSwipeOffset = activeSwipeOffset,
+                            onSwipeChange = { id, off -> activeSwipeId = id; activeSwipeOffset = off },
+                            activeSwipeGroupId = activeSwipeInstallmentId,
+                            activeSwipeGroupOffset = activeSwipeInstallmentOffset,
+                            onSwipeGroupChange = { id, off -> activeSwipeInstallmentId = id; activeSwipeInstallmentOffset = off },
+                            onEdit = { sub ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                editorState.open(sub = sub)
+                            },
+                            onDelete = { sub ->
+                                pendingDeleteSub = sub
+                            },
+                            onDeleteInstallment = { groupId, accountId ->
+                                onIntent(FinanceIntent.DeleteInstallmentGroup(groupId, accountId))
+                            },
+                            onTogglePaid = toggleSubscriptionPaid,
+                            onAddNew = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                editorState.open()
+                            },
+                            showEmptyAddButton = false,
+                            selectedSubscriptionId = editorState.subscriptionId.takeIf { editorState.isOpen }
+                        )
+                    }
+                    insights()
+                }
+            }
+            AdaptiveRecurringScene(
+                selectedId = editorState.subscriptionId.takeIf { isWideScreen && editorState.isOpen },
+                isEditing = isWideScreen && editorState.isOpen,
+                onClose = { editorState.close(); onDismissAddSheet() },
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("RecurringDualColumn"),
+                listContent = { list(false) },
+                dualListContent = { list(true) },
+                hasActiveDialog = pendingDeleteSub != null,
+                placeholderContent = {
+                    com.example.vibefinance.ui.motion.StaggeredPane(Modifier.fillMaxSize()) {
+                        timelineContent()
+                    }
+                },
+                detailContent = {
+                    SubscriptionEditorPane(
+                        sharedDraft = draft,
+                        state = state,
+                        editorState = editorState,
+                        onIntent = onIntent,
+                        modifier = Modifier.padding(top = topContentPadding, bottom = 16.dp),
+                        onDismiss = { editorState.close(); onDismissAddSheet() }
+                    )
+                }
+            )
         }
     }
 
-    if (renderEditor) {
+    if (renderEditor && (com.example.vibefinance.ui.main.LocalMainWindowWidth.current
+            ?: androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp) < 600.dp) {
         SubscriptionEntryHost(
+            sharedDraft = draft,
             visible = editorState.isOpen,
             state = state,
             editorState = editorState,
@@ -2098,6 +2060,13 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
         )
     ) {
         PageContentEntrance("subscription:${subscription.id}") {
+            val highlight by animateColorAsState(
+                if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                animationSpec = if (com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+                    com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
+                ) androidx.compose.animation.core.snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                label = "subscriptionSelectedColor"
+            )
             Column(modifier = Modifier.fillMaxWidth()) {
                 ExpressiveSwipeRow(
                     shape = itemShape,
@@ -2107,10 +2076,12 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("SubscriptionRow_${subscription.id}")
+                        .semantics { selected = isSelected }
                 ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(highlight)
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -3173,7 +3144,8 @@ fun AddEditSubscriptionSheet(
     exchangeRateLoader: ExchangeRateLoader? = null,
     modifier: Modifier = Modifier,
     onSaveInstallment: (totalAmount: Double, category: String, accountId: Long, description: String, installments: Int, firstDueDate: Long) -> Unit = { _, _, _, _, _, _ -> },
-    onAddNewAccount: ((AccountEntity) -> Unit)? = null
+    onAddNewAccount: ((AccountEntity) -> Unit)? = null,
+    sharedDraft: SubscriptionDraft? = null,
 ) {
     val haptic = rememberVibeHapticFeedback()
     val context = LocalContext.current
@@ -3182,7 +3154,39 @@ fun AddEditSubscriptionSheet(
     val resources = context.resources
 
     // Currency & Exchange Rate State
-    var selectedCurrency by rememberSaveable { mutableStateOf("HKD") }
+    // Unified Expense Categories matching Daily Page Add Expense
+    val initialExpenseCategories = remember(transactions, subscriptions, categoryLimits, categoryMergeRules) {
+        val extra = POPULAR_SUBSCRIPTION_PRESETS.map { it.category } +
+            listOfNotNull(subscription?.category, initialPreset?.category)
+        resolveRecurringExpenseCategories(
+            transactions = transactions,
+            subscriptions = subscriptions,
+            categoryLimits = categoryLimits,
+            categoryMergeRules = categoryMergeRules,
+            extraCategories = extra
+        )
+    }
+    val expenseCategories = remember(initialExpenseCategories) {
+        initialExpenseCategories.toMutableStateList()
+    }
+    val draft = sharedDraft ?: rememberSubscriptionFields(subscription, initialPreset, accounts, expenseCategories)
+    var selectedCurrency by draft.selectedCurrency
+    var selectedSheetTab by draft.selectedSheetTab
+    var nameText by draft.nameText
+    var amountText by draft.amountText
+    var categoryText by draft.categoryText
+    var intervalText by draft.intervalText
+    var frequencyText by draft.frequencyText
+    var accountIdText by draft.accountIdText
+    var nextPaymentDateState by draft.nextPaymentDateState
+    var isPaidState by draft.isPaidState
+    var isAutoPaidState by draft.isAutoPaidState
+    var installmentNameText by draft.installmentNameText
+    var installmentTotalAmountText by draft.installmentTotalAmountText
+    var installmentCategoryText by draft.installmentCategoryText
+    var installmentMonths by draft.installmentMonths
+    var installmentAccountId by draft.installmentAccountId
+    var installmentFirstDueDate by draft.installmentFirstDueDate
     val defaultRateLoader = remember(context.applicationContext) {
         ExchangeRateRepository(File(context.applicationContext.cacheDir, "exchange_rates"))
     }
@@ -3218,79 +3222,9 @@ fun AddEditSubscriptionSheet(
         }
     }
 
-    // 0: Subscription, 1: Installment Plan (only switchable when adding new)
-    var selectedSheetTab by rememberSaveable { mutableIntStateOf(0) }
-
-    // Unified Expense Categories matching Daily Page Add Expense
-    val initialExpenseCategories = remember(transactions, subscriptions, categoryLimits, categoryMergeRules) {
-        val extra = POPULAR_SUBSCRIPTION_PRESETS.map { it.category } +
-            listOfNotNull(subscription?.category, initialPreset?.category)
-        resolveRecurringExpenseCategories(
-            transactions = transactions,
-            subscriptions = subscriptions,
-            categoryLimits = categoryLimits,
-            categoryMergeRules = categoryMergeRules,
-            extraCategories = extra
-        )
-    }
-    val expenseCategories = remember(initialExpenseCategories) {
-        initialExpenseCategories.toMutableStateList()
-    }
-    val defaultExpenseCategory = remember(expenseCategories) {
-        expenseCategories.firstOrNull() ?: "Food"
-    }
-
-    // --- Subscription Form State ---
-    var nameText by rememberSaveable { mutableStateOf(subscription?.name ?: initialPreset?.name ?: "") }
-    var amountText by rememberSaveable {
-        val initialAmount = subscription?.amount ?: initialPreset?.defaultAmount
-        mutableStateOf(
-            initialAmount?.let {
-                if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
-            } ?: ""
-        )
-    }
     val amountFocusRequester = remember { FocusRequester() }
-    var categoryText by rememberSaveable {
-        mutableStateOf(subscription?.category ?: initialPreset?.category ?: defaultExpenseCategory)
-    }
-    var intervalText by rememberSaveable { mutableStateOf((subscription?.interval ?: 1).toString()) }
-    var frequencyText by rememberSaveable {
-        mutableStateOf(subscription?.frequency ?: initialPreset?.frequency ?: "Monthly")
-    }
-    var accountIdText by rememberSaveable {
-        val defaultAcc = accounts.firstOrNull()?.id ?: 0L
-        mutableStateOf(subscription?.accountId ?: defaultAcc)
-    }
-    var nextPaymentDateState by rememberSaveable {
-        mutableStateOf(subscription?.nextPaymentDate ?: (System.currentTimeMillis() + (7 * 24 * 60 * 60 * 1000L)))
-    }
-    var isPaidState by rememberSaveable {
-        mutableStateOf(subscription?.isPaid ?: false)
-    }
-    var isAutoPaidState by rememberSaveable {
-        mutableStateOf(subscription?.isAutoPaid ?: true)
-    }
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    // --- Installment Form State ---
-    var installmentNameText by rememberSaveable { mutableStateOf("") }
-    var installmentTotalAmountText by rememberSaveable { mutableStateOf("") }
     val installmentAmountFocusRequester = remember { FocusRequester() }
-    var installmentCategoryText by rememberSaveable {
-        mutableStateOf(
-            expenseCategories.firstOrNull { it.equals("Shopping", ignoreCase = true) }
-                ?: defaultExpenseCategory
-        )
-    }
-    var installmentMonths by rememberSaveable { mutableIntStateOf(12) }
-    var installmentAccountId by rememberSaveable {
-        val defaultCc = accounts.firstOrNull { it.type == AccountType.CC }?.id ?: accounts.firstOrNull()?.id ?: 0L
-        mutableLongStateOf(defaultCc)
-    }
-    var installmentFirstDueDate by rememberSaveable {
-        mutableLongStateOf(System.currentTimeMillis())
-    }
+    var showDatePicker by remember { mutableStateOf(false) }
     var showInstallmentDatePicker by remember { mutableStateOf(false) }
 
     var showInlineAddCategory by remember { mutableStateOf(false) }

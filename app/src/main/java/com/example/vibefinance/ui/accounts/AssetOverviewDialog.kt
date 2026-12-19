@@ -59,12 +59,12 @@ internal fun AssetOverviewDialog(
     transactions: List<TransactionEntity>,
     hideAmounts: Boolean,
     editing: Boolean,
+    editor: @Composable () -> Unit,
     onClose: () -> Unit,
     onEdit: () -> Unit,
     onHistory: (() -> Unit)?,
-    editor: @Composable () -> Unit,
 ) {
-    val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
+    val minimal = LocalExperience.current.motion == MotionLevel.MINIMAL
     BasicAlertDialog(
         onDismissRequest = { if (!editing) onClose() },
         properties = DialogProperties(
@@ -74,23 +74,25 @@ internal fun AssetOverviewDialog(
             dismissOnClickOutside = !editing,
         ),
     ) {
+        // A shared element cannot cross Android windows. Keep this dialog for both states.
         ExpressiveSharedTransitionRoot {
             AnimatedContent(
                 targetState = editing,
                 contentAlignment = Alignment.Center,
                 transitionSpec = {
-                    if (minimalMotion) EnterTransition.None togetherWith ExitTransition.None
+                    if (minimal) (EnterTransition.None togetherWith ExitTransition.None).using(null)
                     else (fadeIn(VibeMotion.defaultEffects()) togetherWith fadeOut(VibeMotion.fastEffects()))
                         .using(SizeTransform(clip = false) { _, _ -> VibeMotion.slowSpatial() })
                 },
-                label = "Asset overview to edit",
+                label = "Asset overview and editor",
             ) { showEditor ->
                 CompositionLocalProvider(
                     LocalSharedContentScope provides this,
                     LocalIsSharedTargetPage provides (showEditor == editing),
                 ) {
-                    if (showEditor) Box(Modifier.fillMaxSize()) { editor() }
-                    else {
+                    if (showEditor) {
+                        Box(Modifier.fillMaxSize()) { editor() }
+                    } else {
                         Surface(
                             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                                 .padding(20.dp).widthIn(max = 420.dp).fillMaxWidth()

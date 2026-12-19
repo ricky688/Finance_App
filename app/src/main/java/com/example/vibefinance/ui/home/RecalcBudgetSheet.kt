@@ -191,21 +191,27 @@ fun RecalcBudgetSheet(
         }
     }
 
-    // Calculate options matching official Buckwheat algorithm
+    // Use single-source-of-truth preview values computed by BudgetRepository so Hero card & sheet always match
     val daysLeft = budgetInfo.daysLeft.coerceAtLeast(1)
-    // Period remaining before today (excluding today's expenses) for exact rollover preview math
-    val periodRemainingBeforeToday = budgetInfo.periodRemainingBeforeSpendingToday
+    val periodRemainingBeforeToday = budgetInfo.periodRemainingBeforeSpendingToday.coerceAtLeast(0.0)
 
-    // Option 1: Split by remaining days including today (按剩餘天數分割) -> B_rem_before_today / daysLeft
-    val dailyDistribute = if (daysLeft > 0) (periodRemainingBeforeToday / daysLeft).coerceAtLeast(0.0) else 0.0
+    // Option 1: Split by remaining days including today (按剩餘天數平均分配)
+    val dailyDistribute = budgetInfo.distributeDailyPreview
+        ?: if (daysLeft > 0) (periodRemainingBeforeToday / daysLeft).coerceAtLeast(0.0) else 0.0
 
-    // Option 2: Add to today only (加至今天預算) -> Today gets (baseDaily + yesterdayLeftover), Next days get baseDaily
+    // Option 2: Carry cumulative unspent rollover into today (保留至今天), capped by remaining period pool
     val startLocal = java.time.Instant.ofEpochMilli(budgetInfo.startDate).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
     val endLocal = java.time.Instant.ofEpochMilli(budgetInfo.endDate).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
     val totalDaysInPeriod = (java.time.temporal.ChronoUnit.DAYS.between(startLocal, endLocal) + 1).coerceAtLeast(1).toDouble()
     val baseDaily = if (totalDaysInPeriod > 0) (budgetInfo.totalMonthlyBudget / totalDaysInPeriod).coerceAtLeast(0.0) else 0.0
-    val dailyTodayAdd = baseDaily + yesterdayLeftover.coerceAtLeast(0.0) + budgetInfo.reimbursementDailyShare
-    val dailyNextDays = baseDaily + if (daysLeft > 1) budgetInfo.reimbursementDailyShare else 0.0
+    val dailyTodayAdd = budgetInfo.addToTodayDailyPreview
+        ?: (if (yesterdayLeftover >= 0.0) {
+            baseDaily + yesterdayLeftover + budgetInfo.reimbursementDailyShare
+        } else {
+            dailyDistribute
+        }).coerceIn(0.0, periodRemainingBeforeToday)
+    val dailyNextDays = budgetInfo.addToNextDaysPreview
+        ?: (baseDaily + if (daysLeft > 1) budgetInfo.reimbursementDailyShare else 0.0)
 
     // Color tokens adaptation for Light & Dark mode
     val sheetContainerColor = if (isDark) Color(0xFF16181D) else Color(0xFFFAFAFD)

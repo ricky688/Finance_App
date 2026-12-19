@@ -298,7 +298,7 @@ internal class TransactionEditUi(
 /**
  * One page for viewing and editing a transaction (M3 Expressive redesign, item 2).
  * Phones show it full screen through [TransactionDetailPageHost]; wide windows show it in the
- * list-detail pane ([embedded] = true, so no back arrow while viewing). Edit mode swaps the body
+ * list-detail pane with a close action to return to the overview. Edit mode swaps the body
  * for the shared edit form in place and shows Cancel / Save in a floating toolbar.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -321,6 +321,7 @@ internal fun TransactionDetailPage(
     reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
     onRecordReimbursement: ((String, Double, Long, String) -> Unit)? = null,
     onOpenFullScreenMap: (() -> Unit)? = null,
+    showCloseButton: Boolean = !embedded,
 ) {
     val hideAmounts = com.example.vibefinance.ui.preferences.LocalExperience.current.hideAmounts
     val context = LocalContext.current
@@ -383,7 +384,7 @@ internal fun TransactionDetailPage(
                 ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!embedded || editing) {
+                if (showCloseButton || editing) {
                     IconButton(
                         onClick = {
                             com.example.vibefinance.util.VibeHaptics.selection(view)
@@ -392,7 +393,7 @@ internal fun TransactionDetailPage(
                         modifier = Modifier.testTag("DetailCloseButton")
                     ) {
                         Icon(
-                            if (editing) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                            if (editing || embedded) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(if (editing) R.string.btn_cancel else R.string.btn_close)
                         )
                     }
@@ -2432,11 +2433,9 @@ private fun NotificationSourceCard(
     if (pkg == null && title == null && body == null) return
 
     val context = LocalContext.current
-    val view = LocalView.current
     val appLabel = remember(pkg) {
         if (pkg == null) "" else com.example.vibefinance.ui.settings.resolveAppLabel(context, pkg)
     }
-    var replayEvent by remember { mutableStateOf<com.example.vibefinance.service.NotificationOverlayEvent?>(null) }
 
     Surface(
         modifier = modifier.testTag("TransactionNotificationSourceCard"),
@@ -2471,46 +2470,6 @@ private fun NotificationSourceCard(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .testTag("ReplayTxNotificationExtraction")
-                        .clickable {
-                            com.example.vibefinance.util.VibeHaptics.selection(view)
-                            val inferredType = when {
-                                transaction.toAccountId != null -> "TRANSFER"
-                                transaction.isExcludedFromDailyBudget && transaction.category.equals("Income", ignoreCase = true) -> "INCOME"
-                                else -> "EXPENSE"
-                            }
-                            replayEvent = com.example.vibefinance.service.NotificationOverlayEvent(
-                                id = "replay_tx_${transaction.id}",
-                                packageName = pkg.orEmpty(),
-                                appLabel = appLabel.ifBlank { accountName ?: "Notification" },
-                                rawTitle = title.orEmpty(),
-                                rawText = body.orEmpty(),
-                                receivedAt = transaction.timestamp,
-                                amount = kotlin.math.abs(transaction.amount),
-                                merchant = transaction.description,
-                                assetHint = accountName ?: appLabel,
-                                transactionType = inferredType,
-                                isPending = false,
-                                transactionId = transaction.id,
-                                resolvedAccountName = accountName,
-                                resolvedCategory = transaction.category,
-                                isReplay = true
-                            )
-                        }
-                ) {
-                    Text(
-                        text = stringResource(R.string.notif_overlay_replay_short),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
             }
             if (title != null) {
                 Text(
@@ -2530,13 +2489,6 @@ private fun NotificationSourceCard(
                 )
             }
         }
-    }
-
-    replayEvent?.let { evt ->
-        com.example.vibefinance.ui.components.NotificationExtractionDialog(
-            event = evt,
-            onDismiss = { replayEvent = null }
-        )
     }
 }
 

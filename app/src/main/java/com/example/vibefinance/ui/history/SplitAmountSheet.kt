@@ -4,6 +4,7 @@ package com.example.vibefinance.ui.history
 
 import com.example.vibefinance.ui.components.CompletePressTextButton
 import com.example.vibefinance.ui.components.postPressIconBounce
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 
 import android.content.Context
 import android.content.Intent
@@ -778,10 +779,12 @@ fun SplitAmountSheet(
                     }
                 }
 
+                val peopleCountScroll = rememberScrollState()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge(peopleCountScroll, 16.dp)
+                        .horizontalScroll(peopleCountScroll),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(2, 3, 4, 5, 6, 8).forEach { targetN ->
@@ -1035,10 +1038,12 @@ fun SplitAmountSheet(
                 }
 
                 if (benchParticipants.isNotEmpty()) {
+                    val benchScroll = rememberScrollState()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalFadingEdge(benchScroll, 16.dp)
+                            .horizontalScroll(benchScroll),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         benchParticipants.forEachIndexed { idx, person ->

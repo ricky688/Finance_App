@@ -1,6 +1,9 @@
 package com.example.vibefinance.ui.accounts
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.dp
+import com.example.vibefinance.ui.main.LocalMainWindowWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,7 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -61,19 +64,22 @@ class CardPaymentNetworkEditorTest {
         var saveResult by mutableStateOf<AccountSaveResult?>(null)
         val savedCards = CopyOnWriteArrayList<AccountEntity>()
         rule.setContent {
-            MaterialTheme {
-                AccountsScreen(
-                    state = state, saveResult = saveResult,
-                    onIntent = { intent ->
-                        if (intent is FinanceIntent.SaveAccount) {
-                            savedCards += intent.account
-                            saveResult = AccountSaveResult.Saved(intent.editorRequestId!!, intent.account)
-                            state = state.copy(accounts = state.accounts.map { account ->
-                                if (account.id == intent.account.id) intent.account else account
-                            })
+            // This fixture verifies the compact dialog, even on a tablet test host.
+            CompositionLocalProvider(LocalMainWindowWidth provides 390.dp) {
+                MaterialTheme {
+                    AccountsScreen(
+                        state = state, saveResult = saveResult,
+                        onIntent = { intent ->
+                            if (intent is FinanceIntent.SaveAccount) {
+                                savedCards += intent.account
+                                saveResult = AccountSaveResult.Saved(intent.editorRequestId!!, intent.account)
+                                state = state.copy(accounts = state.accounts.map { account ->
+                                    if (account.id == intent.account.id) intent.account else account
+                                })
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
 
@@ -94,9 +100,9 @@ class CardPaymentNetworkEditorTest {
         }
 
         fun openCardDesign(expectedNetwork: String) {
-            waitFor(hasScrollAction())
+            waitFor(hasTestTag("AssetsList"))
             // LazyColumn must compose a card below the bank before its name can be clicked.
-            rule.onNode(hasScrollAction()).performScrollToNode(hasText(CARD_NAME))
+            rule.onNodeWithTag("AssetsList").performScrollToNode(hasText(CARD_NAME))
             rule.onNodeWithText(CARD_NAME).performScrollTo().performClick()
             rule.onNodeWithTag("AssetOverviewEdit").performClick()
             waitFor(hasText(editorTitle))

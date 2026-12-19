@@ -687,8 +687,6 @@
     <string name="adaptive_choose_record">Choose an item to inspect</string>
     <string name="adaptive_back_to_list">Back to list</string>
     <string name="adaptive_recent_transactions">Account transactions</string>
-    <string name="rail_expand">Expand navigation menu</string>
-    <string name="rail_collapse">Collapse navigation menu</string>
     <string name="rail_dock_title">Quick Controls</string>
     <string name="transaction_map_unavailable">Map unavailable. Please check your connection.</string>
     <string name="transaction_map_retry">Retry</string>
@@ -753,4 +751,12 @@
     <string name="reimbursement_net_cost">Net $%1$,.2f</string>
     <string name="reimbursement_over_recovered">+$%1$,.2f net gain</string>
     <string name="reimbursement_summary_line">Recovered $%1$,.2f / $%2$,.2f (%3$d)</string>
+    <string name="recent_bank_auto_select_title">Auto-select recent bank app on transfer</string>
+    <string name="recent_bank_auto_select_desc">Only matches assets where you explicitly linked an App Shortcut.</string>
+    <string name="recent_bank_permission_granted">Usage access granted</string>
+    <string name="recent_bank_permission_needed">Usage access required</string>
+    <string name="recent_bank_permission_action">Grant access</string>
+    <string name="recent_bank_privacy_note">Checked locally only when opening Transfer; never uploaded.</string>
+    <string name="transfer_auto_selected_banner">Auto-selected from recent app: %1$s</string>
+    <string name="transfer_swap_accounts">Swap</string>
 </resources>

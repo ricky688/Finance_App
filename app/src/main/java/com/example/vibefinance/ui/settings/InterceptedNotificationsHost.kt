@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -190,40 +191,6 @@ private fun InterceptedNotificationsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                CompletePressTextButton(
-                    onClick = {
-                        VibeHaptics.selection(view)
-                        val sample = com.example.vibefinance.service.NotificationOverlayEvent(
-                            id = "demo_overlay_${System.currentTimeMillis()}",
-                            packageName = context.packageName,
-                            appLabel = "HSBC HK",
-                            rawTitle = context.getString(R.string.notif_overlay_demo_raw_title),
-                            rawText = context.getString(R.string.notif_overlay_demo_raw_text),
-                            receivedAt = System.currentTimeMillis(),
-                            amount = 128.50,
-                            merchant = "Starbucks",
-                            assetHint = "Visa •••• 1234",
-                            cardLast4 = "1234",
-                            transactionType = "EXPENSE",
-                            isPending = false,
-                            resolvedAccountName = "HSBC Visa",
-                            resolvedCategory = "Dining",
-                            isDemo = true
-                        )
-                        com.example.vibefinance.service.NotificationOverlayQueue.enqueueDemo(context, sample)
-                        onDismiss()
-                    },
-                    shapes = AppButtonDefaults.shapes(),
-                    modifier = Modifier.testTag("InterceptedNotificationsDemo")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp).postPressIconBounce()
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.notif_overlay_demo_btn))
-                }
                 if (allEntries.isNotEmpty()) {
                     CompletePressTextButton(
                         onClick = {
@@ -245,11 +212,13 @@ private fun InterceptedNotificationsContent(
             }
 
             // Status filter chips
+            val filterScrollState = rememberScrollState()
             Row(
                 modifier = Modifier
                     .paneEntrance(1)
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalFadingEdge(filterScrollState, 18.dp)
+                    .horizontalScroll(filterScrollState)
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -502,77 +471,6 @@ private fun InterceptedNotificationRowCard(
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                }
-            }
-
-            if (entry.status == InterceptedNotificationStatus.LOGGED ||
-                entry.status == InterceptedNotificationStatus.PENDING
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .testTag("InterceptedRowReplay_${entry.id}")
-                            .clickable {
-                                val accounts = InMemoryDatabase.accounts.value
-                                val parsed = com.example.vibefinance.service.PaymentNotificationListener
-                                    .parseNotification(entry.title, entry.text, entry.packageName)
-                                val matchingTx = entry.paymentId?.let { pid ->
-                                    InMemoryDatabase.transactions.value.firstOrNull { it.groupId == "notification:$pid" }
-                                }
-                                val matchedAcc = matchingTx?.let { tx ->
-                                    accounts.firstOrNull { it.id == tx.accountId }
-                                } ?: parsed?.cardLast4?.let { last4 ->
-                                    accounts.firstOrNull { it.cardLast4 == last4 }
-                                }
-                                val evt = com.example.vibefinance.service.NotificationOverlayEvent(
-                                    id = "replay_log_${entry.id}",
-                                    packageName = entry.packageName,
-                                    appLabel = appLabel.ifBlank { "Notification" },
-                                    rawTitle = entry.title,
-                                    rawText = entry.text,
-                                    receivedAt = entry.receivedAt,
-                                    amount = entry.amount ?: parsed?.amount ?: 0.0,
-                                    merchant = entry.merchant ?: parsed?.merchant.orEmpty(),
-                                    assetHint = parsed?.assetName ?: appLabel,
-                                    cardLast4 = parsed?.cardLast4,
-                                    balanceRemaining = parsed?.balanceRemaining,
-                                    transactionType = parsed?.transactionType ?: "EXPENSE",
-                                    isTopUp = parsed?.isTopUp ?: false,
-                                    isPending = entry.status == InterceptedNotificationStatus.PENDING,
-                                    paymentId = entry.paymentId,
-                                    transactionId = matchingTx?.id,
-                                    resolvedAccountName = matchedAcc?.name,
-                                    resolvedCategory = matchingTx?.category,
-                                    isReplay = true
-                                )
-                                com.example.vibefinance.service.NotificationOverlayQueue.requestReplay(evt)
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.notif_overlay_replay_short),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
                     }
                 }
             }

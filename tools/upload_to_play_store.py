@@ -5,6 +5,7 @@ Uploads an Android App Bundle (.aab) to Google Play Console via Google Play Deve
 
 import sys
 import os
+import json
 import argparse
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -13,7 +14,7 @@ from googleapiclient.http import MediaFileUpload
 PACKAGE_NAME = "com.ricky688.vibefinance"
 DEFAULT_KEY_FILE = "play-service-account.json"
 
-def upload_bundle(aab_path, key_path=DEFAULT_KEY_FILE, track="alpha", release_status="completed"):
+def upload_bundle(aab_path, key_path=DEFAULT_KEY_FILE, track="alpha", release_status="completed", release_name=None, release_notes=None):
     if not os.path.exists(aab_path):
         print(f"[-] Error: AAB file not found at {aab_path}")
         sys.exit(1)
@@ -48,20 +49,19 @@ def upload_bundle(aab_path, key_path=DEFAULT_KEY_FILE, track="alpha", release_st
         version_code = bundle_response["versionCode"]
         print(f"[+] Successfully uploaded bundle with versionCode: {version_code}")
 
+        release_body = {
+            "name": release_name or f"Release v{version_code}",
+            "versionCodes": [str(version_code)],
+            "status": release_status,
+        }
+        if release_notes:
+            release_body["releaseNotes"] = release_notes
         print(f"[*] Assigning bundle to track: '{track}' (status: {release_status})...")
         track_response = service.edits().tracks().update(
             packageName=PACKAGE_NAME,
             editId=edit_id,
             track=track,
-            body={
-                "releases": [
-                    {
-                        "name": f"Release v{version_code}",
-                        "versionCodes": [str(version_code)],
-                        "status": release_status,
-                    }
-                ]
-            }
+            body={"releases": [release_body]}
         ).execute()
         print(f"[+] Track updated: {track_response['track']}")
 
@@ -87,6 +87,8 @@ if __name__ == "__main__":
     parser.add_argument("--key", default=DEFAULT_KEY_FILE, help="Path to play-service-account.json")
     parser.add_argument("--track", default="alpha", help="Target track (e.g., alpha, internal, beta, production)")
     parser.add_argument("--status", default="completed", help="Release status (completed, draft, inProgress)")
+    parser.add_argument("--release-name", default=None, help="Display name for the release in Play Console")
+    parser.add_argument("--release-notes", default=None, help="Path to JSON file containing Play Console releaseNotes array")
 
     args = parser.parse_args()
 
@@ -108,5 +110,17 @@ if __name__ == "__main__":
         print("    Usage: python3 tools/upload_to_play_store.py --aab path/to/app.aab")
         sys.exit(1)
 
+    notes_payload = None
+    if args.release_notes:
+        with open(args.release_notes, "r", encoding="utf-8") as f:
+            notes_payload = json.load(f)
+
     print(f"Target AAB: {aab_file}")
-    upload_bundle(aab_file, key_path=args.key, track=args.track, release_status=args.status)
+    upload_bundle(
+        aab_file,
+        key_path=args.key,
+        track=args.track,
+        release_status=args.status,
+        release_name=args.release_name,
+        release_notes=notes_payload,
+    )

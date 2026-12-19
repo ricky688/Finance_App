@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.SaveableStateHolder
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.example.vibefinance.data.entity.AccountEntity
 import com.example.vibefinance.data.entity.AccountType
 import com.example.vibefinance.ui.AccountSaveResult
@@ -60,7 +60,7 @@ class AssetEditorState {
         tab: String? = null,
         sourceBounds: Rect? = null,
     ) {
-        if (overviewAccountId != accountId) overviewAccountId = null
+        if (accountId != overviewAccountId) overviewAccountId = null
         requestedOverviewId = null
         this.accountId = accountId
         prefillAccount = prefill
@@ -149,7 +149,7 @@ fun rememberAssetEditorState(): AssetEditorState =
     rememberSaveable(saver = AssetEditorState.Saver) { AssetEditorState() }
 
 @Composable
-fun AssetEditorHost(
+internal fun AssetEditorHost(
     state: FinanceUiState,
     editorState: AssetEditorState,
     onIntent: (FinanceIntent) -> Unit,
@@ -160,15 +160,11 @@ fun AssetEditorHost(
     /** Large screens: render inside the Assets right pane, without the window scrim. */
     inPane: Boolean = false,
     onViewAccountHistory: ((Long) -> Unit)? = null,
-    draftStateHolder: SaveableStateHolder = rememberSaveableStateHolder(),
+    draft: AssetEditorDraft? = rememberAssetEditorDraft(state, editorState),
 ) {
     val sessionId = editorState.sessionId
-    DisposableEffect(sessionId, draftStateHolder) {
-        onDispose {
-            if (sessionId != editorState.sessionId) draftStateHolder.removeState(sessionId)
-        }
-    }
     val overview = state.accounts.firstOrNull { it.id == editorState.overviewAccountId }
+    val morphOverview = !inPane && overview != null
     val editor: @Composable () -> Unit = {
         DisposableEffect(transition.currentState, transition.targetState) {
             editorState.isTransitionActive = transition.currentState || transition.targetState
@@ -177,32 +173,42 @@ fun AssetEditorHost(
             }
         }
 
-        val progress by transition.animateFloat(
-            transitionSpec = { com.example.vibefinance.theme.VibeMotion.slowSpatial() },
-            label = "containerProgress"
+        val minimalMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
+        val alphaState = transition.animateFloat(
+            transitionSpec = {
+                if (minimalMotion) androidx.compose.animation.core.snap()
+                else com.example.vibefinance.theme.VibeMotion.defaultEffects()
+            },
+            label = "editorAlpha"
         ) { open ->
             if (open) 1f else 0f
         }
-
-        val scrimAlpha by transition.animateFloat(
+        val slideState = transition.animateFloat(
             transitionSpec = {
-                androidx.compose.animation.core.tween(
-                    durationMillis = 300,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing
-                )
+                if (minimalMotion) androidx.compose.animation.core.snap()
+                else com.example.vibefinance.theme.VibeMotion.defaultSpatial()
             },
-            label = "scrimAlpha"
+            label = "editorSlide"
         ) { open ->
-            if (open) 0.12f else 0f
+            if (open) 0f else 1f
         }
+        val isTransitionRunning = transition.currentState != transition.targetState
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = if (inPane) 0f else scrimAlpha))
+                .then(
+                    if (inPane || morphOverview) Modifier
+                    else Modifier.graphicsLayer {
+                        alpha = alphaState.value.coerceIn(0f, 1f)
+                        translationY = if (minimalMotion) 0f else slideState.value * 32.dp.toPx()
+                    }
+                )
         ) {
-            draftStateHolder.SaveableStateProvider(sessionId) {
+            key(sessionId) {
                 AssetEditorScreen(
+                    draft = draft,
                     state = state,
                     editorState = editorState,
                     onIntent = onIntent,
@@ -210,7 +216,7 @@ fun AssetEditorHost(
                     onAccountCreated = onAccountCreated,
                     onDismissCreate = onDismissCreate,
                     transition = transition,
-                    transformProgress = progress,
+                    isTransitionRunning = isTransitionRunning,
                     inPane = inPane,
                 )
             }
@@ -219,9 +225,10 @@ fun AssetEditorHost(
     if (!inPane && overview != null) {
         AssetOverviewDialog(
             account = overview,
+            editing = editorState.isOpen && editorState.accountId == overview.id,
+            editor = editor,
             transactions = state.transactions,
             hideAmounts = state.hideAmounts,
-            editing = editorState.isOpen && editorState.accountId == overview.id,
             onClose = editorState::closeOverview,
             onEdit = { if (!editorState.isOpen) editorState.open(accountId = overview.id) },
             onHistory = onViewAccountHistory?.let { showHistory ->
@@ -230,7 +237,6 @@ fun AssetEditorHost(
                     showHistory(overview.id)
                 }
             },
-            editor = editor,
         )
     } else if (transition.currentState || transition.targetState) {
         editor()

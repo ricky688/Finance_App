@@ -685,8 +685,6 @@
     <string name="adaptive_choose_record">選擇項目查看詳情</string>
     <string name="adaptive_back_to_list">返回清單</string>
     <string name="adaptive_recent_transactions">帳戶交易</string>
-    <string name="rail_expand">展開導航選單</string>
-    <string name="rail_collapse">收合導航選單</string>
     <string name="rail_dock_title">快捷控制</string>
     <string name="transaction_map_unavailable">地圖暫時無法載入，請檢查網絡連線。</string>
     <string name="transaction_map_retry">重試</string>
@@ -751,4 +749,12 @@
     <string name="reimbursement_net_cost">淨支出 $%1$,.2f</string>
     <string name="reimbursement_over_recovered">多收回 $%1$,.2f</string>
     <string name="reimbursement_summary_line">已收回 $%1$,.2f / $%2$,.2f（%3$d 筆）</string>
+    <string name="recent_bank_auto_select_title">轉帳自動偵測最近銀行 App</string>
+    <string name="recent_bank_auto_select_desc">僅會比對您在資產頁明確設定過「App 捷徑」的帳戶。</string>
+    <string name="recent_bank_permission_granted">已授予使用情況存取權</string>
+    <string name="recent_bank_permission_needed">需要「使用情況存取權」</string>
+    <string name="recent_bank_permission_action">前往授權</string>
+    <string name="recent_bank_privacy_note">僅在開啟轉帳時於本機比對已綁定 App，絕不上傳任何紀錄。</string>
+    <string name="transfer_auto_selected_banner">已依最近使用銀行 App 自動選取：%1$s</string>
+    <string name="transfer_swap_accounts">互換</string>
 </resources>

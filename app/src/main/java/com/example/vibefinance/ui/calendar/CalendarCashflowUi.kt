@@ -135,7 +135,7 @@ internal fun CalendarCashflowSettingsSection(
                         primaries.ifEmpty { setOf(loaded.first().calendarId) }
                     )
                 }
-                CalendarCashflowNotification.syncAndScheduleNext(context)
+                CalendarCashflowNotification.requestRefresh(context)
             }
         }
     }
@@ -147,6 +147,7 @@ internal fun CalendarCashflowSettingsSection(
             if (snapshot.selectedCalendarIds.isEmpty() && loaded.isNotEmpty()) {
                 val primaries = loaded.filter { it.isPrimary }.map { it.calendarId }.toSet()
                 CalendarLinkStore.setSelectedCalendarIds(primaries.ifEmpty { setOf(loaded.first().calendarId) })
+                CalendarCashflowNotification.requestRefresh(context)
             }
         }
     }
@@ -190,13 +191,13 @@ internal fun CalendarCashflowSettingsSection(
                             if (dataSource.hasReadPermission()) {
                                 hasPermission = true
                                 CalendarLinkStore.setEnabled(true)
-                                scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                                CalendarCashflowNotification.requestRefresh(context)
                             } else {
                                 permissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                             }
                         } else {
                             CalendarLinkStore.setEnabled(false)
-                            scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                            CalendarCashflowNotification.requestRefresh(context)
                         }
                     }
                 )
@@ -226,7 +227,7 @@ internal fun CalendarCashflowSettingsSection(
                             onCheckedChange = { checked ->
                                 VibeHaptics.lightTick(view)
                                 CalendarLinkStore.setLiveReminderEnabled(checked)
-                                scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                                CalendarCashflowNotification.requestRefresh(context)
                             }
                         )
                     }
@@ -254,7 +255,7 @@ internal fun CalendarCashflowSettingsSection(
                                             snapshot.selectedCalendarIds + cal.calendarId
                                         }
                                         CalendarLinkStore.setSelectedCalendarIds(next)
-                                        scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                                        CalendarCashflowNotification.requestRefresh(context)
                                     },
                                     label = {
                                         Text(cal.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -347,7 +348,7 @@ internal fun CalendarCashflowSettingsSection(
                                             onClick = {
                                                 VibeHaptics.lightTick(view)
                                                 CalendarLinkStore.removeRule(rule.ruleId)
-                                                scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                                                CalendarCashflowNotification.requestRefresh(context)
                                             }
                                         ) {
                                             Icon(
@@ -389,7 +390,6 @@ internal fun CalendarEventLinkDialog(
     }
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
     val snapshot by CalendarLinkStore.snapshot.collectAsStateWithLifecycle()
     val dataSource = remember(context) { AndroidCalendarEventDataSource(context) }
 
@@ -569,7 +569,7 @@ internal fun CalendarEventLinkDialog(
                                 accountId = selectedAccountId,
                             )
                         )
-                        scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                        CalendarCashflowNotification.requestRefresh(context)
                         editingEvent = null
                     }
                 ) { Text(stringResource(R.string.btn_save)) }
@@ -715,7 +715,6 @@ internal fun CalendarDayLinkedCashflowSection(
     if (items.isEmpty()) return
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
     var confirmingItem by remember { mutableStateOf<PendingCalendarCashflowItem?>(null) }
     val paymentAccounts = remember(accounts) { accounts.filter { it.type != AccountType.INVESTMENT } }
 
@@ -785,6 +784,7 @@ internal fun CalendarDayLinkedCashflowSection(
                                     status = OccurrenceResolutionStatus.SKIPPED,
                                 )
                                 CalendarCashflowNotification.cancel(context, item.occurrenceKey)
+                                CalendarCashflowNotification.requestRefresh(context)
                             },
                             shapes = AppButtonDefaults.shapes(),
                         ) {
@@ -879,7 +879,7 @@ internal fun CalendarDayLinkedCashflowSection(
                             status = OccurrenceResolutionStatus.CONFIRMED,
                         )
                         CalendarCashflowNotification.cancel(context, itemToConfirm.occurrenceKey)
-                        scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
+                        CalendarCashflowNotification.requestRefresh(context)
                         confirmingItem = null
                     }
                 ) { Text(stringResource(R.string.cal_action_confirm_log)) }
@@ -899,43 +899,16 @@ internal fun CalendarDayLinkedCashflowSection(
  */
 @Composable
 internal fun PendingCalendarCashflowCard(
+    dueItems: List<PendingCalendarCashflowItem>,
     accounts: List<AccountEntity>,
     onIntent: (FinanceIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(context) { CalendarLinkStore.initialize(context) }
-
-    val snapshot by CalendarLinkStore.snapshot.collectAsStateWithLifecycle()
-    val dataSource = remember(context) { AndroidCalendarEventDataSource(context) }
-    var dueItems by remember { mutableStateOf<List<PendingCalendarCashflowItem>>(emptyList()) }
-    var confirmingItem by remember { mutableStateOf<PendingCalendarCashflowItem?>(null) }
-
-    LaunchedEffect(snapshot) {
-        if (!snapshot.enabled || snapshot.rules.isEmpty() || !dataSource.hasReadPermission()) {
-            dueItems = emptyList()
-            return@LaunchedEffect
-        }
-        val now = System.currentTimeMillis()
-        val instances = dataSource.queryInstances(
-            calendarIds = snapshot.selectedCalendarIds,
-            windowStartMillis = now - 14L * 86_400_000L,
-            windowEndMillis = now + 7L * 86_400_000L,
-        )
-        dueItems = CalendarCashflowMatcher.buildItems(
-            rules = snapshot.rules,
-            instances = instances,
-            resolutions = snapshot.resolutions,
-            nowMillis = now,
-        ).filter { it.isDueNow }
-        CalendarCashflowNotification.syncAndScheduleNext(context, now)
-    }
-
+    var confirmingKey by remember { mutableStateOf<String?>(null) }
     if (dueItems.isEmpty()) return
 
-    val paymentAccounts = remember(accounts) { accounts.filter { it.type != AccountType.INVESTMENT } }
 
     Surface(
         modifier = modifier
@@ -1002,6 +975,7 @@ internal fun PendingCalendarCashflowCard(
                                     status = OccurrenceResolutionStatus.SKIPPED,
                                 )
                                 CalendarCashflowNotification.cancel(context, item.occurrenceKey)
+                                CalendarCashflowNotification.requestRefresh(context)
                             },
                             shapes = AppButtonDefaults.shapes(),
                         ) {
@@ -1010,7 +984,7 @@ internal fun PendingCalendarCashflowCard(
                         CompletePressButton(
                             onClick = {
                                 VibeHaptics.selection(view)
-                                confirmingItem = item
+                                confirmingKey = item.occurrenceKey
                             },
                             shapes = AppButtonDefaults.shapes(),
                         ) {
@@ -1024,19 +998,33 @@ internal fun PendingCalendarCashflowCard(
         }
     }
 
-    val itemToConfirm = confirmingItem
-    if (itemToConfirm != null) {
-        var amountInput by remember(itemToConfirm) {
+    dueItems.firstOrNull { it.occurrenceKey == confirmingKey }?.let { item ->
+        CalendarConfirmationDialog(item, accounts, onIntent) { confirmingKey = null }
+    }
+}
+
+@Composable
+internal fun CalendarConfirmationDialog(
+    itemToConfirm: PendingCalendarCashflowItem,
+    accounts: List<AccountEntity>,
+    onIntent: (FinanceIntent) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val paymentAccounts = remember(accounts) { accounts.filter { it.type != AccountType.INVESTMENT } }
+    androidx.compose.runtime.key(itemToConfirm.occurrenceKey) {
+        var amountInput by remember(itemToConfirm.occurrenceKey) {
             mutableStateOf(String.format(Locale.US, "%.2f", itemToConfirm.rule.expectedAmount))
         }
         val fallbackAccId = paymentAccounts.firstOrNull { it.id == itemToConfirm.rule.accountId }?.id
             ?: paymentAccounts.firstOrNull()?.id
-        var chosenAccId by remember(itemToConfirm) { mutableStateOf(fallbackAccId) }
+        var chosenAccId by remember(itemToConfirm.occurrenceKey) { mutableStateOf(fallbackAccId) }
         val amt = amountInput.toDoubleOrNull()
         val isIncome = itemToConfirm.rule.type == CalendarCashflowType.INCOME
 
         AlertDialog(
-            onDismissRequest = { confirmingItem = null },
+            onDismissRequest = { onDismiss() },
             shape = RoundedCornerShape(28.dp),
             title = { Text(stringResource(R.string.cal_confirm_dialog_title)) },
             text = {
@@ -1062,7 +1050,7 @@ internal fun PendingCalendarCashflowCard(
                     )
                     if (paymentAccounts.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            paymentAccounts.take(5).forEach { acc ->
+                            paymentAccounts.sortedByDescending { it.id == fallbackAccId }.take(5).forEach { acc ->
                                 FilterChip(
                                     selected = chosenAccId == acc.id,
                                     onClick = { chosenAccId = acc.id },
@@ -1081,6 +1069,12 @@ internal fun PendingCalendarCashflowCard(
                         val finalAmt = amt ?: return@CompletePressButton
                         val accId = chosenAccId ?: return@CompletePressButton
                         VibeHaptics.selection(view)
+                        val current = CalendarLinkStore.snapshot.value
+                        if (!current.enabled || current.resolutions.any { it.occurrenceKey == itemToConfirm.occurrenceKey } ||
+                            itemToConfirm.rule !in current.rules || itemToConfirm.rule.calendarId !in current.selectedCalendarIds) {
+                            onDismiss()
+                            return@CompletePressButton
+                        }
                         onIntent(
                             FinanceIntent.AddTransaction(
                                 amount = if (isIncome) -finalAmt else finalAmt,
@@ -1096,13 +1090,13 @@ internal fun PendingCalendarCashflowCard(
                             status = OccurrenceResolutionStatus.CONFIRMED,
                         )
                         CalendarCashflowNotification.cancel(context, itemToConfirm.occurrenceKey)
-                        scope.launch { CalendarCashflowNotification.syncAndScheduleNext(context) }
-                        confirmingItem = null
+                        CalendarCashflowNotification.requestRefresh(context)
+                        onDismiss()
                     }
                 ) { Text(stringResource(R.string.cal_action_confirm_log)) }
             },
             dismissButton = {
-                CompletePressTextButton(onClick = { confirmingItem = null }, shapes = AppButtonDefaults.shapes()) {
+                CompletePressTextButton(onClick = { onDismiss() }, shapes = AppButtonDefaults.shapes()) {
                     Text(stringResource(R.string.btn_cancel))
                 }
             }

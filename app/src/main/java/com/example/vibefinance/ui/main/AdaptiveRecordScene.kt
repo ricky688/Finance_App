@@ -12,6 +12,8 @@ import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -24,7 +26,7 @@ import com.example.vibefinance.R
 @Serializable private data object RecordList : NavKey
 @Serializable private data class RecordDetail(val id: Long) : NavKey
 
-/** The native SceneStrategy owns both single-pane navigation and wide list-detail motion. */
+/** Stable split panes when space permits, native list-detail navigation otherwise. */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AdaptiveRecordScene(
@@ -33,41 +35,32 @@ internal fun AdaptiveRecordScene(
     modifier: Modifier = Modifier,
     listContent: @Composable () -> Unit,
     hasActiveDialog: Boolean = false,
-    /**
-     * True while an add/edit page owns the detail pane: it brings its own container transform (or
-     * card flight), so the pane switches without the default cross-fade underneath it.
-     */
+    /** Editors handle their own staggered entrance and exit, including Back. */
     instantDetail: Boolean = false,
     placeholderContent: (@Composable () -> Unit)? = null,
     onDualPaneChanged: ((Boolean) -> Unit)? = null,
+    dualListContent: (@Composable () -> Unit)? = null,
     detailContent: @Composable (Long) -> Unit
 ) {
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    var windowX by remember { mutableFloatStateOf(0f) }
+    BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { windowX = it.positionInWindow().x }) {
         val view = androidx.compose.ui.platform.LocalView.current
         val adaptiveInfo = currentWindowAdaptiveInfo()
-        val verticalSeparatingHinge = adaptiveInfo.windowPosture.hingeList.firstOrNull { it.isSeparating && it.isVertical }
-        val canShowBoth = verticalSeparatingHinge != null || maxWidth >= 724.dp
+        val plan = measuredContentPlan(maxWidth, maxHeight, false, windowX)
+        val canShowBoth = plan.split
         LaunchedEffect(canShowBoth) {
             onDualPaneChanged?.invoke(canShowBoth)
         }
 
-        val preferredListWidth = if (canShowBoth && maxWidth < 800.dp) 340.dp else 400.dp
         if (canShowBoth) {
             // Side-by-side dual pane: keep the list pane mounted in a stable slot so switching
             // between placeholder, add pane, and detail records never disposes or replays the
             // list pane's animations (e.g., LinearWavyProgressIndicator or ContentEntrance).
             Row(modifier = Modifier.fillMaxSize()) {
-                val leftPaneModifier = if (verticalSeparatingHinge != null) {
-                    Modifier.weight(1f).fillMaxHeight()
-                } else {
-                    Modifier.width(preferredListWidth).fillMaxHeight()
+                Box(Modifier.width(plan.left).fillMaxHeight()) {
+                    (dualListContent ?: listContent)()
                 }
-                Box(modifier = leftPaneModifier) {
-                    listContent()
-                }
-                if (verticalSeparatingHinge == null) {
-                    Spacer(modifier = Modifier.width(16.dp))
-                }
+                Spacer(Modifier.width(plan.gap))
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     if (selectedId != null) {
                         Box(Modifier.fillMaxSize().testTag("InspectionDetail")) {
@@ -89,20 +82,22 @@ internal fun AdaptiveRecordScene(
                 maxHorizontalPartitions = 1,
                 maxVerticalPartitions = 1,
                 horizontalPartitionSpacerSize = 16.dp,
-                defaultPanePreferredWidth = preferredListWidth
+                defaultPanePreferredWidth = 400.dp
             )
             val strategy = rememberListDetailSceneStrategy<NavKey>(directive = directive)
             val stack = listOfNotNull<NavKey>(RecordList, selectedId?.let(::RecordDetail))
 
             val isImeVisible = WindowInsets.isImeVisible
-            val backEnabled = (selectedId != null) && !hasActiveDialog && !isImeVisible
+            val backEnabled = (selectedId != null) && !hasActiveDialog && !instantDetail && !isImeVisible
             BackHandler(enabled = backEnabled) {
                 onClose()
             }
 
             val instant: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation3.scene.Scene<NavKey>>.() -> androidx.compose.animation.ContentTransform =
                 { androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None) }
-            NavDisplay(backStack = stack, onBack = onClose, sceneStrategy = strategy,
+            NavDisplay(
+                modifier = Modifier.absolutePadding(left = plan.insetLeft, right = plan.insetRight),
+                backStack = stack, onBack = onClose, sceneStrategy = strategy,
                 transitionSpec = if (instantDetail) instant else androidx.navigation3.ui.defaultTransitionSpec(),
                 popTransitionSpec = if (instantDetail) instant else androidx.navigation3.ui.defaultPopTransitionSpec(),
                 entryProvider = entryProvider {
@@ -115,7 +110,7 @@ internal fun AdaptiveRecordScene(
                     entry<RecordDetail>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
                         Box(Modifier.fillMaxSize().testTag("InspectionDetail")) {
                             detailContent(key.id)
-                            SmallFloatingActionButton(onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onClose() },
+                            if (!hasActiveDialog && !instantDetail) SmallFloatingActionButton(onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onClose() },
                                 modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
                                     .padding(16.dp).navigationBarsPadding().testTag("InspectionBack")) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.adaptive_back_to_list))

@@ -19,6 +19,7 @@ internal class WearBudgetTransport(private val context: Context) {
         val path = item.uri.path ?: return
         val source = item.uri.host ?: return
         val allowed = phones(CapabilityClient.FILTER_ALL)
+        if (allowed.singleOrNull() != source) return
         var changed = false
         when (path) {
             WearBudgetSnapshot.DATA_PATH -> {
@@ -36,7 +37,18 @@ internal class WearBudgetTransport(private val context: Context) {
         }
     }
 
+    private suspend fun readDataItems() {
+        val items = Wearable.getDataClient(context).dataItems.await()
+        try {
+            for (item in items) receive(item)
+        } finally {
+            items.release()
+        }
+    }
+
     suspend fun refresh() = withTimeout(12_000) {
+        // Data Layer can already contain an update even if the phone has gone offline.
+        readDataItems()
         val reachable = phones(CapabilityClient.FILTER_REACHABLE)
         check(reachable.size == 1)
         val prevBudgetRev = BudgetCache(context).read().snapshot?.revision ?: 0L
@@ -48,12 +60,7 @@ internal class WearBudgetTransport(private val context: Context) {
             .await()
 
         while (true) {
-            val items = Wearable.getDataClient(context).dataItems.await()
-            try {
-                for (item in items) receive(item)
-            } finally {
-                items.release()
-            }
+            readDataItems()
             val newBudgetRev = BudgetCache(context).read().snapshot?.revision ?: 0L
             val newCompRev = CompanionCache(context).read().snapshot?.revision ?: 0L
             if (maxOf(newBudgetRev, newCompRev) > baseline) break
@@ -72,14 +79,7 @@ internal class WearBudgetTransport(private val context: Context) {
                 .await()
             val result = deferred.await()
             // Pull latest data items immediately so UI reflects updated budget/pending/recent lists.
-            runCatching {
-                val items = Wearable.getDataClient(context).dataItems.await()
-                try {
-                    for (item in items) receive(item)
-                } finally {
-                    items.release()
-                }
-            }
+            runCatching { readDataItems() }
             result
         } finally {
             pendingReplies.remove(command.requestId)

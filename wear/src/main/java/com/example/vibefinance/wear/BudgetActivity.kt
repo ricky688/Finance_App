@@ -155,6 +155,8 @@ private fun LiveBudgetScreen(
             try {
                 transport.flushQueuedCommands()
                 transport.refresh()
+            } catch (_: TimeoutCancellationException) {
+                failed = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -658,6 +660,7 @@ internal fun BudgetScreen(
                             Text(
                                 stringResource(
                                     when {
+                                        refreshing && snapshot == null -> R.string.refreshing
                                         budget.expired -> R.string.expired
                                         snapshot?.status == BudgetStatus.HIDDEN -> R.string.hidden
                                         snapshot?.status == BudgetStatus.NO_BUDGET -> R.string.no_budget

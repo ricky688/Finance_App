@@ -31,6 +31,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.vibefinance.data.IncomeReminderStore
 import com.example.vibefinance.service.IncomeReminders
+import com.example.vibefinance.service.CalendarCashflowNotification
+import com.example.vibefinance.service.NotificationActionReceiver
+import com.example.vibefinance.data.calendar.CalendarLinkStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -66,7 +69,13 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         com.example.vibefinance.data.repository.BudgetRepository.refreshForCurrentDate()
-        lifecycleScope.launch(Dispatchers.IO) { IncomeReminders.refresh(applicationContext) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            CalendarLinkStore.initialize(applicationContext)
+            if (CalendarLinkStore.snapshot.value.enabled || CalendarCashflowNotification.dueItems.value.isNotEmpty()) {
+                CalendarCashflowNotification.requestRefresh(applicationContext)
+            }
+            IncomeReminders.refresh(applicationContext)
+        }
     }
 
     override fun onStop() {
@@ -250,6 +259,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: android.content.Intent?) {
+        if (intent?.action == NotificationActionReceiver.ACTION_OPEN_CALENDAR_CASHFLOW) {
+            val key = intent.getStringExtra(NotificationActionReceiver.EXTRA_CALENDAR_OCCURRENCE_KEY)
+            intent.removeExtra(NotificationActionReceiver.EXTRA_CALENDAR_OCCURRENCE_KEY)
+            // Never use an intent-supplied amount, title or account. Only show a matching due event.
+            if (key != null && key.length <= 64 && intent.data?.lastPathSegment == key) {
+                viewModel.requestCalendarOccurrence(key)
+                CalendarCashflowNotification.requestRefresh(applicationContext)
+            }
+            return
+        }
         if (intent?.action == IncomeReminders.OPEN_ACTION) {
             val token = intent.getStringExtra(IncomeReminders.TOKEN)
             intent.removeExtra(IncomeReminders.TOKEN)

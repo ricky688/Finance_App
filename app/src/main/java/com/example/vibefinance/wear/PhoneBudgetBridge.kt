@@ -134,9 +134,11 @@ object PhoneBudgetBridge {
         val info = if (allowed) {
             InMemoryDatabase.ensureInitialized(context)
             PendingPaymentStore.initialize(context)
+            BudgetRepository.refreshForCurrentDate(calculationDate)
             var result = BudgetRepository().getDailyAllowanceFlow().first()
             if (LocalDate.now(zone) != calculationDate) {
                 calculationDate = LocalDate.now(zone)
+                BudgetRepository.refreshForCurrentDate(calculationDate)
                 result = BudgetRepository().getDailyAllowanceFlow().first()
             }
             result
@@ -200,15 +202,16 @@ class PhoneBudgetService : WearableListenerService() {
         when (event.path) {
             WearBudgetSnapshot.REFRESH_PATH -> {
                 if (event.data.isNotEmpty()) return
-                // Publish immediately for low-latency watch refresh; fall back to WorkManager if needed.
-                serviceScope.launch {
-                    val ok = PhoneBudgetBridge.publishSafely(app)
-                    if (!ok) {
-                        WorkManager.getInstance(app).enqueueUniqueWork(
-                            "wear-budget-request", ExistingWorkPolicy.KEEP,
-                            OneTimeWorkRequestBuilder<PhoneBudgetWorker>().build()
-                        )
-                    }
+                // Keep the listener's worker callback alive until publication or durable handoff.
+                // Returning immediately can destroy the service and cancel an in-flight refresh.
+                val published = runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(8_000) { PhoneBudgetBridge.publishSafely(app) }
+                }
+                if (published != true) {
+                    WorkManager.getInstance(app).enqueueUniqueWork(
+                        "wear-budget-request", ExistingWorkPolicy.KEEP,
+                        OneTimeWorkRequestBuilder<PhoneBudgetWorker>().build()
+                    )
                 }
             }
             WearCommand.COMMAND_PATH -> {

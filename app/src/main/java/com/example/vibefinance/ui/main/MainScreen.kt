@@ -11,7 +11,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Sync
 import com.example.vibefinance.ui.components.AppButtonDefaults
-import com.example.vibefinance.ui.components.notificationTheaterBackdropBlur
 
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
@@ -359,7 +358,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithContent
 import com.example.vibefinance.ui.recurring.RecurringScreen
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -771,7 +769,7 @@ fun MainScreen(
     var savingPaymentId by remember { mutableStateOf<String?>(null) }
     var settlingEditorPaymentId by remember { mutableStateOf<String?>(null) }
     val assetEditorState = rememberAssetEditorState()
-    val assetDraftStateHolder = rememberSaveableStateHolder()
+    val assetDraft = com.example.vibefinance.ui.accounts.rememberAssetEditorDraft(state, assetEditorState)
     LaunchedEffect(selectedTab) {
         if (selectedTab != TabItem.ACCOUNTS && assetEditorState.overviewAccountId != null) {
             assetEditorState.close()
@@ -881,6 +879,15 @@ fun MainScreen(
     )
 
     val isAnyModalActive = assetEditorState.isOpen || subscriptionEditorState.isOpen || editingPaymentCategoryId != null || showBudgetDialog || showAddDialog || showInterceptedNotifications || showAddRecurringSheet || showRecalcSheet || showNewPeriodSheet || state.importPreview != null
+    val requestedOccurrence by viewModel.requestedCalendarOccurrence.collectAsStateWithLifecycle()
+    if (requestedOccurrence != null && !state.isLoading) {
+        val pending by com.example.vibefinance.service.CalendarCashflowNotification.dueItems.collectAsStateWithLifecycle()
+        pending.firstOrNull { it.occurrenceKey == requestedOccurrence }?.let { item ->
+            com.example.vibefinance.ui.calendar.CalendarConfirmationDialog(
+                item, state.accounts, viewModel::dispatch
+            ) { viewModel.requestCalendarOccurrence(null) }
+        }
+    }
     LaunchedEffect(requestedIncomeReminder, state.isLoading) {
         if (requestedIncomeReminder && !state.isLoading) {
             viewModel.clearRequestedIncomeReminder()
@@ -965,29 +972,7 @@ fun MainScreen(
 
     fun computeYesterdayRemainingBudget(): Double {
         if (budgetInfo.totalMonthlyBudget <= 0 || budgetInfo.startDate <= 0 || budgetInfo.endDate <= 0) return 0.0
-        val today = LocalDate.now()
-        val todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val yesterdayStart = today.minusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-        val startLocal = Instant.ofEpochMilli(budgetInfo.startDate).atZone(ZoneId.systemDefault()).toLocalDate()
-        val endLocal = Instant.ofEpochMilli(budgetInfo.endDate).atZone(ZoneId.systemDefault()).toLocalDate()
-
-        if (today.minusDays(1).isBefore(startLocal)) {
-            return 0.0
-        }
-
-        val totalDaysInPeriod = (java.time.temporal.ChronoUnit.DAYS.between(startLocal, endLocal) + 1).coerceAtLeast(1).toDouble()
-        val standardBaseDaily = if (totalDaysInPeriod > 0) budgetInfo.totalMonthlyBudget / totalDaysInPeriod else 0.0
-
-        val yesterdayExpenses = state.transactions.filter {
-            it.toAccountId == null &&
-            !it.isExcludedFromDailyBudget &&
-            it.amount > 0 &&
-            it.timestamp >= yesterdayStart &&
-            it.timestamp < todayStart
-        }.sumOf { it.amount }
-
-        return (standardBaseDaily - yesterdayExpenses).coerceAtLeast(0.0)
+        return budgetInfo.cumulativePastLeftover
     }
 
     fun checkAndTriggerAutoSheets() {
@@ -1099,10 +1084,20 @@ fun MainScreen(
     val interceptedNotificationsTransition = androidx.compose.animation.core.updateTransition(
         showInterceptedNotifications, label = "Intercepted notifications navigation"
     )
+    val subscriptionDraft = com.example.vibefinance.ui.recurring.rememberSubscriptionDraft(state, subscriptionEditorState)
     val subscriptionEditorTransition = androidx.compose.animation.core.updateTransition(
         subscriptionEditorState.isOpen, label = "Subscription editor navigation"
     )
     val isWideScreen = (LocalMainWindowWidth.current ?: LocalConfiguration.current.screenWidthDp.dp) >= 600.dp
+    // Own the same draft above the compact and in-pane hosts during a live resize.
+    val transactionDraft = if ((selectedTab == TabItem.HOME || selectedTab == TabItem.HISTORY) && (showAddDialog || transactionEditorTransition.currentState)) {
+        rememberSaveable(saver = AddTransactionDraft.Saver) {
+            AddTransactionDraft(activeTransactionMode,
+                state.accounts.sortedByDescending { accountFrequency[it.id] ?: 0 }
+                    .firstOrNull { it.id != prefilledTransferCardId }?.id,
+                prefilledTransferCardId)
+        }
+    } else null
     val assetEditorHost: @Composable (Boolean) -> Unit = { inPane ->
         // In the pane the editor is composed only once it opens, so it runs its own transition
         // starting from "closed"; the shared one would already have settled and the card would
@@ -1136,7 +1131,7 @@ fun MainScreen(
                 assetEditorState.originTab?.let { selectedTab = TabItem.valueOf(it) }
             },
             inPane = inPane,
-            draftStateHolder = assetDraftStateHolder,
+            draft = assetDraft,
             onViewAccountHistory = { id ->
                 historyAccountFilterId = id
                 historyCategoryFilter = null
@@ -1187,6 +1182,7 @@ fun MainScreen(
         val transactionEntryPane: (@Composable () -> Unit)? = if (isWideScreen && showAddDialog) {
             {
                 TransactionEntryPane(
+                    sharedDraft = transactionDraft,
                     state = state, onIntent = viewModel::dispatch, onDismiss = dismissTransactionEntry,
                     initialMode = activeTransactionMode, categoryFrequency = categoryFrequency,
                     accountFrequency = accountFrequency, prefilledDestinationAccountId = prefilledTransferCardId,
@@ -1870,6 +1866,7 @@ fun MainScreen(
                                 editorPane = if (isWideScreen) { { assetEditorHost(true) } } else null
                             )
                             TabItem.RECURRING -> RecurringScreen(
+                                sharedDraft = subscriptionDraft,
                                 state = state,
                                 onIntent = viewModel::dispatch,
                                 modifier = Modifier.fillMaxSize(),
@@ -1932,7 +1929,7 @@ fun MainScreen(
                         scaleOut(targetScale = 0.9f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(24.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         tonalElevation = 6.dp
@@ -1997,6 +1994,7 @@ fun MainScreen(
 
     if (!isWideScreen) {
         TransactionEntryHost(
+            sharedDraft = transactionDraft,
             visible = showAddDialog, state = state, onIntent = viewModel::dispatch,
             onDismiss = { showAddDialog = false; prefilledTransferCardId = null },
             initialMode = activeTransactionMode, categoryFrequency = categoryFrequency,
@@ -2007,6 +2005,7 @@ fun MainScreen(
         )
 
         SubscriptionEntryHost(
+            sharedDraft = subscriptionDraft,
             visible = subscriptionEditorState.isOpen,
             state = state,
             editorState = subscriptionEditorState,
@@ -2260,7 +2259,15 @@ fun MainScreen(
             isToday = false,
             onSelectMode = { selectedMode, rememberChoice ->
                 val finalStart = if (budgetInfo.startDate > 0) budgetInfo.startDate else System.currentTimeMillis()
-                viewModel.dispatch(FinanceIntent.SetCustomPeriodBudget(budgetInfo.totalMonthlyBudget, finalStart, budgetInfo.endDate, selectedMode))
+                viewModel.dispatch(
+                    FinanceIntent.SetCustomPeriodBudget(
+                        amount = budgetInfo.totalMonthlyBudget,
+                        startDate = finalStart,
+                        endDate = budgetInfo.endDate,
+                        rolloverMode = selectedMode,
+                        categoryBudgets = budgetInfo.categoryBudgets.associate { it.symbol.name to it.budgetAmount }
+                    )
+                )
                 prefs.edit().putString("last_daily_recalc_date", currentDateStr).apply()
                 if (rememberChoice) {
                     prefs.edit().putBoolean("auto_apply_recalc_choice", true).apply()
@@ -2823,7 +2830,7 @@ fun ModeSwitcherAnimatedIcon(
 }
 
 @Composable
-fun AddExpenseSheetContent(
+internal fun AddExpenseSheetContent(
     state: com.example.vibefinance.ui.FinanceUiState,
     onIntent: (com.example.vibefinance.ui.FinanceIntent) -> Unit,
     onDismissAddDialog: () -> Unit,
@@ -2834,13 +2841,14 @@ fun AddExpenseSheetContent(
     exchangeRateLoader: ExchangeRateLoader? = null,
     prefilledDestinationAccountId: Long? = null,
     selectorNavigationReady: Boolean = true,
+    sharedDraft: AddTransactionDraft? = null,
     reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null
 ) {
     val context = LocalContext.current
     val localFocusManager = LocalFocusManager.current
     val haptic = rememberVibeHapticFeedback()
     val hapticView = androidx.compose.ui.platform.LocalView.current
-    val draft = rememberSaveable(saver = AddTransactionDraft.Saver) {
+    val draft = sharedDraft ?: rememberSaveable(saver = AddTransactionDraft.Saver) {
         AddTransactionDraft(initialMode,
             state.accounts.sortedByDescending { accountFrequency[it.id] ?: 0 }
                 .firstOrNull { it.id != prefilledDestinationAccountId }?.id,
@@ -2987,6 +2995,42 @@ fun AddExpenseSheetContent(
     var selectedToAccountId by draft.destinationAccountId
     val selectedAccount = state.accounts.firstOrNull { it.id == selectedAccountId }
     val selectedToAccount = state.accounts.firstOrNull { it.id == selectedToAccountId }
+    var transferAutoSelectHint by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(transactionMode, state.accounts) {
+        if (transactionMode != TransactionMode.TRANSFER) return@LaunchedEffect
+        if (draft.transferAutoSelectApplied.value) return@LaunchedEffect
+        if (draft.userEditedSource.value && draft.userEditedDestination.value) return@LaunchedEffect
+        if (!com.example.vibefinance.util.RecentBankAppDetector.isEnabled(context)) return@LaunchedEffect
+        val selection = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val recent = com.example.vibefinance.util.RecentBankAppDetector.queryRecentForegroundPackages(context)
+            com.example.vibefinance.util.RecentBankAppDetector.resolveTransferAccounts(
+                recentPackages = recent,
+                accounts = state.accounts,
+                accountFrequency = accountFrequency,
+                prefilledDestinationAccountId = prefilledDestinationAccountId,
+            )
+        } ?: return@LaunchedEffect
+
+        var changed = false
+        if (!draft.userEditedSource.value && selection.sourceAccountId != null) {
+            selectedAccountId = selection.sourceAccountId
+            if (selectedToAccountId == selection.sourceAccountId) {
+                selectedToAccountId = null
+            }
+            changed = true
+        }
+        if (!draft.userEditedDestination.value && prefilledDestinationAccountId == null && selection.destinationAccountId != null) {
+            if (selection.destinationAccountId != selectedAccountId) {
+                selectedToAccountId = selection.destinationAccountId
+                changed = true
+            }
+        }
+        if (changed) {
+            draft.transferAutoSelectApplied.value = true
+            transferAutoSelectHint = selection.matchedAccountNames.joinToString(" → ")
+        }
+    }
 
     var showInlineAddCategory by remember { mutableStateOf(false) }
     var isCategoryExpanded by rememberSaveable { mutableStateOf(false) }
@@ -3430,14 +3474,65 @@ fun AddExpenseSheetContent(
                             }
                                         }
                                         TransactionMode.TRANSFER -> {
-                            LiveTransferBalanceFlowCard(
-                                sourceAccount = selectedAccount,
-                                destAccount = selectedToAccount,
-                                amount = liveEffectiveAmount,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                AnimatedVisibility(
+                                    visible = transferAutoSelectHint != null,
+                                    enter = fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()) + expandVertically(com.example.vibefinance.theme.VibeMotion.fastSpatial()),
+                                    exit = fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) + shrinkVertically(com.example.vibefinance.theme.VibeMotion.fastSpatial()),
+                                ) {
+                                    val hintLabel = transferAutoSelectHint.orEmpty()
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("TransferAutoSelectHint"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.SwapHoriz,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.transfer_auto_selected_banner, hintLabel),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (selectedAccountId != null && selectedToAccountId != null) {
+                                                TextButton(
+                                                    onClick = {
+                                                        com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                                                        val prevSource = selectedAccountId
+                                                        selectedAccountId = selectedToAccountId
+                                                        selectedToAccountId = prevSource
+                                                        draft.userEditedSource.value = true
+                                                        draft.userEditedDestination.value = true
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.heightIn(min = 32.dp).testTag("TransferAutoSelectSwap"),
+                                                ) {
+                                                    Text(stringResource(R.string.transfer_swap_accounts))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                LiveTransferBalanceFlowCard(
+                                    sourceAccount = selectedAccount,
+                                    destAccount = selectedToAccount,
+                                    amount = liveEffectiveAmount,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp)
+                                )
+                            }
                                         }
                                         TransactionMode.INCOME -> {
                             LiveIncomeAssetBoostCard(
@@ -4148,9 +4243,12 @@ fun AddExpenseSheetContent(
                     selectableAccounts.map { it.type }.distinct()
                 }
                 if (availableTypes.size > 1) {
+                    val accountFilterListState = androidx.compose.foundation.lazy.rememberLazyListState()
                     androidx.compose.foundation.lazy.LazyRow(
+                        state = accountFilterListState,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalFadingEdge(accountFilterListState, 16.dp)
                             .padding(bottom = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -4217,8 +4315,10 @@ fun AddExpenseSheetContent(
                                         com.example.vibefinance.util.VibeHaptics.selection(hapticView)
                                         if (isPickingDestination) {
                                             selectedToAccountId = acc.id
+                                            draft.userEditedDestination.value = true
                                         } else {
                                             selectedAccountId = acc.id
+                                            draft.userEditedSource.value = true
                                             if (isTransfer && selectedToAccountId == selectedAccountId) {
                                                 selectedToAccountId = null
                                             }

@@ -19,6 +19,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.vibefinance.ui.common.pressBounce
+import com.example.vibefinance.ui.common.horizontalFadingEdge
 import com.example.vibefinance.ui.components.AppSwitch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -584,10 +585,12 @@ internal fun AppearancePickerSheet(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    val paletteScrollState = androidx.compose.foundation.rememberScrollState()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+                            .horizontalFadingEdge(paletteScrollState, 18.dp)
+                            .horizontalScroll(paletteScrollState)
                             .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
