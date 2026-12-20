@@ -10,6 +10,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -51,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -179,6 +181,37 @@ fun MoneySeparationChart(
     }
 
     val assetSegments = segments.filter { it.percentage > 0f }
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val segEntered = remember(assetSegments.size) {
+        MutableList(assetSegments.size) {
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
+        }.toMutableStateList()
+    }
+    var debtEntered by remember {
+        mutableStateOf(motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL)
+    }
+    LaunchedEffect(motion, assetSegments.size) {
+        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+            for (i in segEntered.indices) segEntered[i] = true
+            debtEntered = true
+        } else {
+            for (i in segEntered.indices) {
+                if (!segEntered[i]) {
+                    kotlinx.coroutines.delay(if (i == 0) 40L else 40L)
+                    segEntered[i] = true
+                }
+            }
+            if (!debtEntered) {
+                kotlinx.coroutines.delay(45L)
+                debtEntered = true
+            }
+        }
+    }
+    val entranceSpec = when (motion) {
+        com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial<Float>()
+        com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects<Float>()
+        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap<Float>()
+    }
 
     Surface(
         modifier = modifier
@@ -338,14 +371,23 @@ fun MoneySeparationChart(
                         animationSpec = com.example.vibefinance.theme.VibeMotion.slowSpatial(),
                         label = "segment_scale_spring"
                     )
+                    val segmentEntrance by animateFloatAsState(
+                        targetValue = if (segEntered.getOrElse(index) { true }) 1f else 0f,
+                        animationSpec = entranceSpec,
+                        label = "segment_entrance_$index"
+                    )
 
                     Box(
                         modifier = Modifier
                             .weight(animatedFraction)
                             .height(segmentHeight)
                             .graphicsLayer {
-                                scaleX = segmentScale
-                                scaleY = segmentScale
+                                val e = segmentEntrance
+                                val eScale = 0.85f + 0.15f * e
+                                alpha = e.coerceIn(0f, 1f)
+                                scaleX = segmentScale * eScale
+                                scaleY = segmentScale * eScale
+                                translationY = (1f - e) * 8.dp.toPx()
                             }
                             .clip(CircleShape)
                             .background(seg.color.copy(alpha = segmentAlpha))
@@ -380,8 +422,8 @@ fun MoneySeparationChart(
 
             val debtFraction = if (totalAssets > 0) (debtTotal / totalAssets).toFloat().coerceIn(0.02f, 1f) else if (debtTotal > 0) 1f else 0f
             val debtAnimatedFraction by animateFloatAsState(
-                targetValue = if (debtTotal > 0) debtFraction else 0f,
-                animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial(),
+                targetValue = if (debtTotal > 0 && debtEntered) debtFraction else 0f,
+                animationSpec = entranceSpec,
                 label = "debt_bar_fraction"
             )
             val isDebtSelected = selectedSegmentId == "debt"

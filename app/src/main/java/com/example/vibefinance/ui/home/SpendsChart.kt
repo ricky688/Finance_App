@@ -1,10 +1,14 @@
 package com.example.vibefinance.ui.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -12,11 +16,42 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.vibefinance.data.entity.TransactionEntity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+private val RideDecelerateEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Evaluates y on a horizontal-tangent cubic Bezier segment matching SpendsChart's ridge path. */
+private fun evalRidgeY(points: List<Offset>, x: Float): Float {
+    if (points.isEmpty()) return 0f
+    if (x <= points.first().x) return points.first().y
+    if (x >= points.last().x) return points.last().y
+    for (i in 1 until points.size) {
+        val p0 = points[i - 1]
+        val p3 = points[i]
+        if (x <= p3.x) {
+            val midX = (p0.x + p3.x) * 0.5f
+            var lo = 0f
+            var hi = 1f
+            var t = 0.5f
+            repeat(12) {
+                t = (lo + hi) * 0.5f
+                val u = 1f - t
+                val bx = u * u * u * p0.x + 3f * u * u * t * midX + 3f * u * t * t * midX + t * t * t * p3.x
+                if (bx < x) lo = t else hi = t
+            }
+            val u = 1f - t
+            return u * u * u * p0.y + 3f * u * u * t * p0.y + 3f * u * t * t * p3.y + t * t * t * p3.y
+        }
+    }
+    return points.last().y
+}
 
 @Composable
 fun SpendsChart(
@@ -28,6 +63,7 @@ fun SpendsChart(
     chartPadding: PaddingValues = PaddingValues(0.dp),
     colorMin: Color = Color(0xFF185ED6),
     colorMax: Color = Color(0xFFDD1414),
+    entranceDelayMs: Long = 0L,
 ) {
     if (spends.isEmpty()) return
 
@@ -60,6 +96,42 @@ fun SpendsChart(
         sortedSpends.subList(firstShowIndex, lastShowIndex)
     }
 
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val hillProgress = remember {
+        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
+    }
+    val rideProgress = remember {
+        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
+    }
+    val haloPop = remember {
+        Animatable(1f)
+    }
+    LaunchedEffect(motion, entranceDelayMs) {
+        when (motion) {
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> {
+                hillProgress.snapTo(1f)
+                rideProgress.snapTo(1f)
+                haloPop.snapTo(1f)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> {
+                rideProgress.snapTo(1f)
+                haloPop.snapTo(1f)
+                hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.fastEffects())
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
+                if (hillProgress.value >= 1f && rideProgress.value >= 1f) return@LaunchedEffect
+                delay(60L + entranceDelayMs)
+                launch {
+                    hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.defaultSpatial())
+                }
+                delay(180L)
+                rideProgress.animateTo(1f, tween(durationMillis = 620, easing = RideDecelerateEasing))
+                haloPop.animateTo(1.38f, com.example.vibefinance.theme.VibeMotion.fastSpatial())
+                haloPop.animateTo(1f, com.example.vibefinance.theme.VibeMotion.defaultSpatial())
+            }
+        }
+    }
+
     Canvas(modifier = modifier) {
         if (displaySpends.isEmpty()) return@Canvas
 
@@ -68,6 +140,8 @@ fun SpendsChart(
         val heightWithPaddings = height - topOffset - bottomOffset
         val widthWithPaddings = width - startOffset - endOffset
         val size = (displaySpends.size - 1).toFloat().coerceAtLeast(1f)
+        val hillP = hillProgress.value
+        val ridgePoints = ArrayList<Offset>(displaySpends.size)
 
         val trianglePath = Path().apply {
             var lastY = 0f
@@ -78,9 +152,12 @@ fun SpendsChart(
                 } else {
                     ((spent.amount - minSpentValue) / range).toFloat()
                 }
+                val px = startOffset + widthWithPaddings * (index / size)
+                val py = topOffset + heightWithPaddings * (1f - scale)
+                ridgePoints.add(Offset(px, py))
 
                 if (index == 0) {
-                    lastY = topOffset + heightWithPaddings * (1f - scale)
+                    lastY = py
                     moveTo(0f, lastY)
                 }
 
@@ -88,12 +165,12 @@ fun SpendsChart(
                     startOffset + widthWithPaddings * ((index - 0.5f).coerceAtLeast(0f) / size),
                     lastY,
                     startOffset + widthWithPaddings * ((index - 0.5f).coerceAtLeast(0f) / size),
-                    topOffset + heightWithPaddings * (1f - scale),
-                    startOffset + widthWithPaddings * (index / size),
-                    topOffset + heightWithPaddings * (1f - scale),
+                    py,
+                    px,
+                    py,
                 )
 
-                lastY = topOffset + heightWithPaddings * (1f - scale)
+                lastY = py
             }
 
             lineTo(width, lastY)
@@ -109,42 +186,46 @@ fun SpendsChart(
             }
 
             colors.mapIndexed { index, color ->
-                color.copy(alpha = 0.25f - abs(scale - (index.toFloat() / (colors.size - 1))) * 0.15f)
+                color.copy(alpha = (0.25f - abs(scale - (index.toFloat() / (colors.size - 1))) * 0.15f) * hillP.coerceIn(0f, 1f))
             }
         } else {
             colors.mapIndexed { index, color ->
-                color.copy(alpha = 0.25f - (index.toFloat() / (colors.size - 1)) * 0.15f)
+                color.copy(alpha = (0.25f - (index.toFloat() / (colors.size - 1)) * 0.15f) * hillP.coerceIn(0f, 1f))
             }
         }
 
-        drawPath(
-            path = trianglePath,
-            Brush.verticalGradient(colors = chartColors),
-            style = Fill
-        )
+        // Phase 1: Pop the hill upward from the bottom edge without distorting the circular marker.
+        withTransform({
+            scale(scaleX = 1f, scaleY = hillP.coerceAtLeast(0.001f), pivot = Offset(width * 0.5f, height))
+        }) {
+            drawPath(
+                path = trianglePath,
+                Brush.verticalGradient(colors = chartColors),
+                style = Fill
+            )
+        }
 
+        // Phase 2: Ride the marker point smoothly along the Bezier ridge from the left edge to target.
         if (markedTransaction != null && indexMarked != null && indexMarked >= firstShowIndex && indexMarked < lastShowIndex) {
-            val scale = if (range <= 0.0) {
-                0.5f
-            } else {
-                ((markedTransaction.amount - minSpentValue) / range).toFloat()
-            }
-
             val color = if (markedTransaction.id == sortedSpends.maxByOrNull { it.amount }?.id) colorMax else colorMin
-
-            val x = startOffset + widthWithPaddings * ((indexMarked - firstShowIndex) / size)
-            val y = topOffset + heightWithPaddings * (1f - scale)
+            val rideP = rideProgress.value
+            val targetX = startOffset + widthWithPaddings * ((indexMarked - firstShowIndex) / size)
+            val currentX = targetX * rideP
+            val ridgeY = evalRidgeY(ridgePoints, currentX)
+            val currentY = height - (height - ridgeY) * hillP
+            val dotAlpha = (rideP / 0.12f).coerceIn(0f, 1f)
+            val haloScale = haloPop.value
 
             drawCircle(
-                color = color.copy(0.15f),
-                radius = with(localDensity) { 8.dp.toPx() },
-                center = Offset(x, y)
+                color = color.copy(0.16f * dotAlpha),
+                radius = with(localDensity) { 8.dp.toPx() } * haloScale,
+                center = Offset(currentX, currentY)
             )
 
             drawCircle(
-                color = color,
-                radius = with(localDensity) { 3.dp.toPx() },
-                center = Offset(x, y)
+                color = color.copy(alpha = dotAlpha),
+                radius = with(localDensity) { 3.dp.toPx() } * (0.9f + 0.1f * dotAlpha),
+                center = Offset(currentX, currentY)
             )
         }
     }

@@ -757,4 +757,17 @@
     <string name="recent_bank_privacy_note">僅在開啟轉帳時於本機比對已綁定 App，絕不上傳任何紀錄。</string>
     <string name="transfer_auto_selected_banner">已依最近使用銀行 App 自動選取：%1$s</string>
     <string name="transfer_swap_accounts">互換</string>
+    <string name="trend_within_budget_count">已達標 %1$d/%2$d 日</string>
+    <string name="trend_daily_avg_pill">日均 %1$s</string>
+    <string name="trend_total_7d_pill">7日總計 %1$s</string>
+    <string name="trend_daily_budget_goal">目標 %1$s</string>
+    <string name="daily_category_month_limit">本月類別上限已用 %1$.1f%%</string>
+    <string name="category_period_7d">近 7 日</string>
+    <string name="category_period_month">本月</string>
+    <string name="category_tx_count_avg">%1$d 筆 · 筆均 %2$s</string>
+    <string name="category_view_details">查看明細</string>
+    <string name="category_budget_compact_cta">設定類別上限，即時警示超支</string>
+    <string name="spending_map_top_locations">常去已定位地點</string>
+    <string name="period_elapsed_format">已過 %1$d / %2$d 天</string>
+    <string name="budget_used_ratio_format">本期已用 %1$d%%</string>
 </resources>

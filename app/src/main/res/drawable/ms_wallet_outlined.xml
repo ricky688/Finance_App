@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+    <group android:translateY="960">
+        <path
+            android:name="body"
+            android:fillColor="@android:color/white"
+            android:pathData="M200-200v-560 560ZM200 -120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v100h-80v-100H200v560h560v-100h80v100q0 33-23.5 56.5T760-120H200Z" />
+        <path
+            android:name="flap"
+            android:fillColor="@android:color/white"
+            android:pathData="M520 -280q-33 0-56.5-23.5T440-360v-240q0-33 23.5-56.5T520-680h280q33 0 56.5 23.5T880-600v240q0 33-23.5 56.5T800-280H520ZM800 -360v-240H520v240h280Z" />
+        <path
+            android:name="snap"
+            android:fillColor="@android:color/white"
+            android:pathData="M640 -420q25 0 42.5-17.5T700-480q0-25-17.5-42.5T640-540q-25 0-42.5 17.5T580-480q0 25 17.5 42.5T640-420Z" />
+    </group>
+</vector>

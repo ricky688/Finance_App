@@ -33,6 +33,28 @@ class PeriodIncomeEstimateTest {
     private fun save(amount: Double?) = InMemoryDatabase.setPeriodIncomeEstimate(budget.startDate, budget.endDate, amount)
     private fun rejected(action: () -> Unit) { assertTrue(runCatching(action).isFailure) }
 
+    @Test fun categoryEditsAndClearingSurviveReloadWithoutOverwritingPeriodFields() {
+        val original = budget.copy(estimatedIncome = 1234.0,
+            rolloverMode = com.example.vibefinance.data.entity.RolloverMode.ADD_TO_NEXT_DAY)
+        InMemoryDatabase.insertBudget(original)
+        val repository = BudgetRepository()
+        for (limits in listOf(mapOf("FOOD" to 300.0), mapOf("FOOD" to 120.0), emptyMap())) {
+            repository.setCategoryBudgets(original.startDate, original.endDate, limits)
+            InMemoryDatabase.initialize(context)
+            val saved = InMemoryDatabase.budgets.value.single()
+            assertEquals(limits, saved.categoryBudgetsMap())
+            assertEquals(original, saved.copy(categoryBudgetsJson = "{}"))
+        }
+    }
+
+    @Test fun failedOrStaleCategoryEditsDoNotPublishUnsavedLimits() {
+        val limits = mapOf("FOOD" to 200.0)
+        rejected { InMemoryDatabase.setPeriodCategoryBudgets(budget.startDate - 1, budget.endDate, limits) }
+        assertTrue(staging.mkdir())
+        rejected { InMemoryDatabase.setPeriodCategoryBudgets(budget.startDate, budget.endDate, limits) }
+        assertEquals(budget, InMemoryDatabase.budgets.value.single())
+    }
+
     @Test fun legacyEstimatePersistsButNoLongerOverridesTheAutomaticForecast() = runTest {
         val repository = BudgetRepository()
         val before = repository.getDailyAllowanceFlow().first()

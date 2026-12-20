@@ -637,6 +637,73 @@ fun HistoryScreen(
                                             }
     }
     var hasAutoOpenedHistoryAdd by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var historyDualPane by remember { mutableStateOf(false) }
+    val periodCardContent: @Composable (Modifier) -> Unit = { cardModifier ->
+        com.example.vibefinance.ui.components.BudgetPeriodIndicatorCard(
+            budgetInfo = state.budgetInfo,
+            selectedFilter = periodFilterMode,
+            onSelectFilter = { mode -> periodFilterMode = mode },
+            modifier = cardModifier.testTag("HistoryBudgetPeriod")
+        )
+    }
+    val analyticsCardContent: @Composable (Modifier) -> Unit = { cardModifier ->
+        val cardContext = LocalContext.current
+        com.example.vibefinance.ui.components.CategoryBreakdownCard(
+            transactions = analyticsTransactions,
+            expanded = analyticsExpanded || historyDualPane || accountTransactions.isEmpty(),
+            onExpandedChange = if (accountTransactions.isEmpty()) null else { expanded ->
+                analyticsExpanded = expanded
+            },
+            onSearch = null,
+            onSelectTransactions = { multiSelect = true; com.example.vibefinance.util.VibeHaptics.heavyLongPress(view) },
+            searchExpanded = false,
+            searchActive = searchQuery != HistoryQuery(),
+            searchSummary = if (searchQuery != HistoryQuery()) stringResource(R.string.history_results_count, transactionsList.size) else null,
+            onExportCsv = {
+                val csvContent = com.example.vibefinance.util.CsvExportEngine.generateCsvContent(
+                    transactions = filteredTransactions,
+                    accounts = state.accounts
+                )
+                com.example.vibefinance.util.CsvExportEngine.shareCsvFile(cardContext, csvContent)
+            },
+            selectedCategory = selectedCategoryFilter,
+            onSelectCategory = { cat ->
+                selectedCategoryFilter = cat
+                if (cat == null) onClearCategoryFilter()
+            },
+            periodMode = effectiveAnalyticsMode,
+            periodLabel = analyticsPeriodLabel,
+            hasBudgetPeriod = hasBudgetPeriod,
+            onSelectPeriod = { mode ->
+                analyticsPeriodMode = mode
+                if (mode == CategoryAnalyticsPeriodMode.ALL_TIME) {
+                    periodFilterMode = com.example.vibefinance.ui.components.PeriodFilterMode.ALL
+                }
+                selectedCategoryFilter = null
+                onClearCategoryFilter()
+            },
+            onPreviousMonth = {
+                analyticsMonth = analyticsMonth.minusMonths(1)
+                selectedCategoryFilter = null
+                onClearCategoryFilter()
+            },
+            onNextMonth = {
+                if (analyticsMonth.isBefore(YearMonth.now(zone))) {
+                    analyticsMonth = analyticsMonth.plusMonths(1)
+                    selectedCategoryFilter = null
+                    onClearCategoryFilter()
+                }
+            },
+            canGoToNextMonth = analyticsMonth.isBefore(YearMonth.now(zone)),
+            onImportData = { launchFilePicker() },
+            emptyStateMessage = if (accountTransactions.isEmpty()) stringResource(R.string.no_transactions) else null,
+            emptyStateHint = if (accountTransactions.isEmpty()) stringResource(R.string.analytics_empty_hint) else null,
+            onAddTransaction = onAddTransaction,
+            onViewAllRecords = if (effectiveAnalyticsMode != CategoryAnalyticsPeriodMode.ALL_TIME &&
+                accountExpenses.isNotEmpty() && !analyticsHasExpenses) viewAllRecords else null,
+            modifier = cardModifier
+        )
+    }
     val historyList: @Composable () -> Unit = {
     ContentEntranceViewport(
         modifier = Modifier.fillMaxSize(),
@@ -740,79 +807,17 @@ fun HistoryScreen(
                     }
                 }
             }
-            // --- 📅 ACTIVE BUDGET PERIOD INDICATOR & FILTER CARD ---
-            if (accountFilterId == null) item {
+            // --- 📅 ACTIVE BUDGET PERIOD INDICATOR & FILTER CARD (phone/single-pane) ---
+            if (!historyDualPane && accountFilterId == null) item {
                 PageContentEntrance("period") {
-                    com.example.vibefinance.ui.components.BudgetPeriodIndicatorCard(
-                        budgetInfo = state.budgetInfo,
-                        selectedFilter = periodFilterMode,
-                        onSelectFilter = { mode -> periodFilterMode = mode },
-                        modifier = Modifier.padding(bottom = 12.dp).testTag("HistoryBudgetPeriod")
-                    )
+                    periodCardContent(Modifier.padding(bottom = 12.dp))
                 }
             }
 
-            // --- 📊 CATEGORY BREAKDOWN & CSV EXPORT CARD ---
-            item {
-                val context = LocalContext.current
+            // --- 📊 CATEGORY BREAKDOWN & CSV EXPORT CARD (phone/single-pane) ---
+            if (!historyDualPane) item {
                 PageContentEntrance("analytics") {
-                    com.example.vibefinance.ui.components.CategoryBreakdownCard(
-                        transactions = analyticsTransactions,
-                        expanded = analyticsExpanded || accountTransactions.isEmpty(),
-                        onExpandedChange = if (accountTransactions.isEmpty()) null else { expanded ->
-                            analyticsExpanded = expanded
-                        },
-                        onSearch = null,
-                        onSelectTransactions = { multiSelect = true; com.example.vibefinance.util.VibeHaptics.heavyLongPress(view) },
-                        searchExpanded = false,
-                        searchActive = searchQuery != HistoryQuery(),
-                        searchSummary = if (searchQuery != HistoryQuery()) stringResource(R.string.history_results_count, transactionsList.size) else null,
-                        onExportCsv = {
-                            val csvContent = com.example.vibefinance.util.CsvExportEngine.generateCsvContent(
-                                transactions = filteredTransactions,
-                                accounts = state.accounts
-                            )
-                            com.example.vibefinance.util.CsvExportEngine.shareCsvFile(context, csvContent)
-                        },
-                        selectedCategory = selectedCategoryFilter,
-                        onSelectCategory = { cat ->
-                            selectedCategoryFilter = cat
-                            if (cat == null) onClearCategoryFilter()
-                        },
-                        periodMode = effectiveAnalyticsMode,
-                        periodLabel = analyticsPeriodLabel,
-                        hasBudgetPeriod = hasBudgetPeriod,
-                        onSelectPeriod = { mode ->
-                            analyticsPeriodMode = mode
-                            if (mode == CategoryAnalyticsPeriodMode.ALL_TIME) {
-                                periodFilterMode = com.example.vibefinance.ui.components.PeriodFilterMode.ALL
-                            }
-                            selectedCategoryFilter = null
-                            onClearCategoryFilter()
-                        },
-                        onPreviousMonth = {
-                            analyticsMonth = analyticsMonth.minusMonths(1)
-                            selectedCategoryFilter = null
-                            onClearCategoryFilter()
-                        },
-                        onNextMonth = {
-                            if (analyticsMonth.isBefore(YearMonth.now(zone))) {
-                                analyticsMonth = analyticsMonth.plusMonths(1)
-                                selectedCategoryFilter = null
-                                onClearCategoryFilter()
-                            }
-                        },
-                        canGoToNextMonth = analyticsMonth.isBefore(YearMonth.now(zone)),
-                        onImportData = {
-                            launchFilePicker()
-                        },
-                        emptyStateMessage = if (accountTransactions.isEmpty()) stringResource(R.string.no_transactions) else null,
-                        emptyStateHint = if (accountTransactions.isEmpty()) stringResource(R.string.analytics_empty_hint) else null,
-                        onAddTransaction = onAddTransaction,
-                        onViewAllRecords = if (effectiveAnalyticsMode != CategoryAnalyticsPeriodMode.ALL_TIME &&
-                            accountExpenses.isNotEmpty() && !analyticsHasExpenses) viewAllRecords else null,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
+                    analyticsCardContent(Modifier.padding(bottom = 12.dp))
                 }
             }
 
@@ -881,7 +886,8 @@ fun HistoryScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             if (dailySummaryTransactions.isNotEmpty()) {
                                 Text(
@@ -898,11 +904,12 @@ fun HistoryScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = activeVibeColor,
                                     maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.testTag("HistoryDayNet")
                                 )
                             }
 
-                            if (bInfo != null && bInfo.startDate > 0L && bInfo.endDate > 0L) {
+                            if (!historyDualPane && bInfo != null && bInfo.startDate > 0L && bInfo.endDate > 0L) {
                                 Surface(
                                     shape = CircleShape,
                                     color = if (isInActivePeriod) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
@@ -914,6 +921,21 @@ fun HistoryScreen(
                                         color = if (isInActivePeriod) MaterialTheme.colorScheme.primary
                                                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                         fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else if (historyDualPane && !isInActivePeriod && bInfo != null && bInfo.startDate > 0L && bInfo.endDate > 0L) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.badge_past_period),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
@@ -1129,27 +1151,13 @@ fun HistoryScreen(
                                                         color = amountColor
                                                     )
 
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            text = timeText,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                                        )
-                                                        IconButton(
-                                                            onClick = { transitionState.targetState = false },
-                                                            modifier = Modifier.size(20.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Delete,
-                                                                contentDescription = strDelete,
-                                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.4f),
-                                                                modifier = Modifier.size(14.dp)
-                                                            )
-                                                        }
-                                                    }
+                                                    Text(
+                                                        text = timeText,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
                                                 }
                                             }
                                     }
@@ -1543,7 +1551,6 @@ fun HistoryScreen(
         val inspectorMapHost = remember { SharedMapHost() }
         val inContentContainer = com.example.vibefinance.ui.main.LocalNavigationSuiteType.current ==
             androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType.WideNavigationRailCollapsed
-        var historyDualPane by remember { mutableStateOf(false) }
         LaunchedEffect(historyDualPane, state.isLoading, state.transactions.isEmpty(), onRequestDefaultAddPane) {
             if (historyDualPane && !state.isLoading && state.transactions.isEmpty() &&
                 !hasAutoOpenedHistoryAdd && onRequestDefaultAddPane != null &&
@@ -1658,8 +1665,12 @@ fun HistoryScreen(
                             onDualPaneChanged = { historyDualPane = it },
                             placeholderContent = {
                                 HistoryOverview(
-                                    transactionsList, accountFilterId, onRequestDefaultAddPane ?: onAddTransaction,
-                                    Modifier.padding(top = topContentPadding, bottom = 16.dp)
+                                    records = transactionsList,
+                                    accountId = accountFilterId,
+                                    onAdd = onRequestDefaultAddPane ?: onAddTransaction,
+                                    modifier = Modifier.padding(top = topContentPadding),
+                                    periodCard = if (accountFilterId == null) { { periodCardContent(Modifier) } } else null,
+                                    analyticsCard = { analyticsCardContent(Modifier) }
                                 )
                             }
                         ) { id ->

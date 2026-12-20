@@ -6,7 +6,7 @@ VibeFinance is a modern, high-fidelity personal finance and daily budgeting Andr
 
 ## Compact navigation rail (1.6.41)
 
-The navigation rail stays 80dp wide on tablets and desktops. Use the arrow keys to move between destinations and long-press an action for its label. Compact-width, compact-height and tabletop windows keep bottom navigation.
+The navigation rail stays 64dp wide on tablets and desktops. Use the arrow keys to move between destinations and long-press an action for its label. Compact-width, compact-height and tabletop windows keep bottom navigation.
 
 ## Adaptive History and Recurring (1.6.38)
 

@@ -5,8 +5,12 @@
 package com.example.vibefinance.ui.main
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.foundation.shape.CircleShape
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -138,7 +144,7 @@ internal fun AdaptiveMainFrame(
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
-                            .width(64.dp)
+                            .width(72.dp)
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) false else when (event.key) {
                                     Key.DirectionDown -> focus.moveFocus(FocusDirection.Next)
@@ -180,22 +186,30 @@ internal fun AdaptiveMainFrame(
                     }
                 }
 
-                // --- MAIN CONTENT CONTAINER (100% Stable Horizontal Space) ---
-                if (useRail) Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        // Keep the card below the status bar / cutout. The bottom edge still runs
-                        // behind the navigation bar because pages already pad for it themselves.
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
-                        // Symmetric 8dp gutter matching both left and right edges of the 64dp rail around 48dp controls.
-                        .padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
-                        .testTag("MainContentContainer"),
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                ) { content(true) }
-                else Box(Modifier.weight(1f).fillMaxHeight()) { content(false) }
+                // --- MAIN CONTENT CONTAINER (Full-bleed M3E Canonical Canvas) ---
+                if (useRail) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("MainContentContainer"),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
+                        ) {
+                            content(true)
+                        }
+                    }
+                } else Box(Modifier.weight(1f).fillMaxHeight()) { content(false) }
             }
         }
         }
@@ -223,13 +237,13 @@ private fun RailHeader(
 ) {
     Box(
         Modifier.size(if (compact) 34.dp else 40.dp)
-            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
             .testTag("RailAppLogo"),
         contentAlignment = Alignment.Center
     ) {
-        VibeFinanceIcon(size = if (compact) 28.dp else 34.dp, showBackground = false)
+        VibeFinanceIcon(size = if (compact) 26.dp else 30.dp, showBackground = false)
     }
-    Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
+    Spacer(Modifier.height(if (compact) 6.dp else 12.dp))
     val (label, action) = when (tab) {
         TabItem.RECURRING -> R.string.btn_add_subscription to onSubscription
         TabItem.ACCOUNTS -> R.string.btn_add_account to onAccount
@@ -243,7 +257,7 @@ private fun RailHeader(
         FloatingActionButton(
             onClick = action ?: onTransaction,
             interactionSource = interactions,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(androidx.compose.ui.unit.lerp(16.dp, 12.dp, press.value.coerceIn(0f, 1f))),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 0.dp, pressedElevation = 2.dp),
@@ -251,21 +265,35 @@ private fun RailHeader(
                 .graphicsLayer { scaleX = 1f - 0.03f * press.value; scaleY = scaleX }
                 .testTag("RailAddTransaction")
         ) {
-            Icon(Icons.Default.Add, description, Modifier.size(24.dp))
+            Icon(ImageVector.vectorResource(R.drawable.ms_add_outlined), description, Modifier.size(24.dp))
         }
     }
 }
 
 @Composable
 private fun RailDestinations(selectedTab: TabItem, compact: Boolean, onSelect: (TabItem) -> Unit) {
-    val tabs = remember {
-        listOf(
-            TabItem.HOME to Triple(R.string.nav_daily, Icons.Filled.Home, Icons.Outlined.Home),
-            TabItem.ACCOUNTS to Triple(R.string.nav_assets, Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance),
-            TabItem.RECURRING to Triple(R.string.nav_recurring, Icons.Filled.AutoMode, Icons.Outlined.AutoMode),
-            TabItem.HISTORY to Triple(R.string.nav_history, Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List)
+    val tabs = listOf(
+        TabItem.HOME to Triple(
+            R.string.nav_daily,
+            ImageVector.vectorResource(R.drawable.ms_today_filled),
+            ImageVector.vectorResource(R.drawable.ms_today_outlined)
+        ),
+        TabItem.ACCOUNTS to Triple(
+            R.string.nav_assets,
+            ImageVector.vectorResource(R.drawable.ms_wallet_filled),
+            ImageVector.vectorResource(R.drawable.ms_wallet_outlined)
+        ),
+        TabItem.RECURRING to Triple(
+            R.string.nav_recurring,
+            ImageVector.vectorResource(R.drawable.ms_event_repeat_filled),
+            ImageVector.vectorResource(R.drawable.ms_event_repeat_outlined)
+        ),
+        TabItem.HISTORY to Triple(
+            R.string.nav_history,
+            ImageVector.vectorResource(R.drawable.ms_receipt_long_filled),
+            ImageVector.vectorResource(R.drawable.ms_receipt_long_outlined)
         )
-    }
+    )
     val triggers = remember { mutableStateMapOf<TabItem, Int>() }
     val motion = LocalExperience.current.motion
     val colors = MaterialTheme.colorScheme
@@ -309,7 +337,7 @@ private fun RailDestinations(selectedTab: TabItem, compact: Boolean, onSelect: (
                             Text(title, maxLines = 1,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                autoSize = TextAutoSize.StepBased(9.sp, 12.sp))
+                                autoSize = TextAutoSize.StepBased(10.sp, 12.sp))
                         },
                         railExpanded = false,
                         modifier = Modifier.fillMaxWidth().height(slot)
@@ -331,13 +359,13 @@ private fun BoxScope.RailIndicator(index: Int, slot: Dp, full: Boolean, press: S
     val bottom = travel.animateFloat({
         if (!full) snap() else if (targetState > initialState) VibeMotion.fastSpatial() else VibeMotion.defaultSpatial()
     }, label = "Rail bottom") { it.toFloat() }
-    val height = 32.dp
+    val height = 34.dp
     Box(Modifier.align(Alignment.TopCenter)
         .offset {
             val center = (top.value + bottom.value) * 0.5f * slot.roundToPx()
             IntOffset(0, (center + (slot.roundToPx() - height.roundToPx()) / 2f - 10.dp.toPx()).roundToInt())
         }
-        .size(48.dp, height)
+        .size(56.dp, height)
         .graphicsLayer {
             val stretch = ((bottom.value - top.value) * slot.toPx()).coerceIn(0f, 44.dp.toPx())
             scaleY = 1f + stretch / size.height.coerceAtLeast(1f)
@@ -361,23 +389,48 @@ private fun RailUtilities(
 ) {
     val view = LocalView.current
     val colors = MaterialTheme.colorScheme
+    val motion = LocalExperience.current.motion
+    val scope = rememberCoroutineScope()
+    val privacyBlink = remember { Animatable(1f) }
+    val settingsRotation = remember { Animatable(0f) }
+    val themeRotation by animateFloatAsState(
+        targetValue = if (dark) 180f else 0f,
+        animationSpec = if (motion == MotionLevel.MINIMAL) snap() else VibeMotion.defaultSpatial(),
+        label = "railThemeRotation"
+    )
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerHigh,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.4f)),
+        color = colors.surfaceContainer,
         modifier = Modifier.width(48.dp).testTag("RailUtilities")
     ) {
         Column(Modifier.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (onPrivacy != null) {
                 val label = stringResource(if (hidden) R.string.privacy_show_amounts else R.string.privacy_hide_amounts)
-                RailUtility("RailTogglePrivacy", label, { VibeHaptics.selection(view); onPrivacy() }, active = hidden) {
-                    Icon(if (hidden) Icons.Default.VisibilityOff else Icons.Default.Visibility, label)
+                RailUtility("RailTogglePrivacy", label, {
+                    VibeHaptics.selection(view)
+                    if (motion == MotionLevel.FULL) {
+                        scope.launch {
+                            privacyBlink.animateTo(0.25f, VibeMotion.fastSpatial())
+                            privacyBlink.animateTo(1f, VibeMotion.defaultSpatial())
+                        }
+                    }
+                    onPrivacy()
+                }, active = hidden) {
+                    Icon(
+                        ImageVector.vectorResource(if (hidden) R.drawable.ms_visibility_off_outlined else R.drawable.ms_visibility_outlined),
+                        label,
+                        modifier = Modifier.graphicsLayer { scaleY = privacyBlink.value }
+                    )
                 }
             }
             if (onTheme != null) {
                 val label = stringResource(if (dark) R.string.theme_light else R.string.theme_dark)
                 RailUtility("RailToggleTheme", label, { VibeHaptics.selection(view); onTheme() }) {
-                    Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, label)
+                    Icon(
+                        ImageVector.vectorResource(if (dark) R.drawable.ms_light_mode_outlined else R.drawable.ms_dark_mode_outlined),
+                        label,
+                        modifier = Modifier.graphicsLayer { rotationZ = themeRotation }
+                    )
                 }
             }
             if (onSync != null) {
@@ -387,10 +440,23 @@ private fun RailUtilities(
                 }
             }
             if (onPrivacy != null || onTheme != null || onSync != null) {
-                HorizontalDivider(Modifier.width(24.dp), color = colors.outlineVariant)
+                HorizontalDivider(Modifier.width(24.dp), color = colors.outlineVariant.copy(alpha = 0.55f))
             }
             val label = stringResource(R.string.settings_title)
-            RailUtility("RailSettings", label, onSettings) { Icon(Icons.Default.Settings, label) }
+            RailUtility("RailSettings", label, {
+                if (motion == MotionLevel.FULL) {
+                    scope.launch {
+                        settingsRotation.animateTo(settingsRotation.value + 45f, VibeMotion.fastSpatial())
+                    }
+                }
+                onSettings()
+            }) {
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ms_settings_outlined),
+                    label,
+                    modifier = Modifier.graphicsLayer { rotationZ = settingsRotation.value }
+                )
+            }
         }
     }
 }

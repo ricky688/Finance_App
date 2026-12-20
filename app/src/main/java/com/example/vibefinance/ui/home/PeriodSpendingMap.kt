@@ -5,6 +5,9 @@ package com.example.vibefinance.ui.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -24,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -141,45 +145,150 @@ internal fun PeriodSpendingMapPreview(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(period, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val widePreview = maxWidth >= 600.dp && data.points.isNotEmpty()
             val previewHeight = if (maxWidth >= 520.dp) 260.dp else 180.dp
-            Box(Modifier.fillMaxWidth().height(previewHeight)) {
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !host.expanded,
-                enter = if (motion == MotionLevel.MINIMAL) EnterTransition.None else fadeIn(VibeMotion.fastEffects()),
-                exit = if (motion == MotionLevel.MINIMAL) ExitTransition.None else fadeOut(VibeMotion.fastEffects()),
-            ) {
-                CompositionLocalProvider(LocalSharedContentScope provides this@AnimatedVisibility) {
-                    val frame = if (motion == MotionLevel.FULL) {
-                        Modifier.sharedTransitionBounds("daily-period-map", contentScale = ContentScale.Crop,
-                            alignment = Alignment.Center)
-                    } else Modifier
-                    Surface(
-                        modifier = frame.fillMaxSize().testTag("PeriodSpendingMapPreview"),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+            val mapBox: @Composable (Modifier) -> Unit = { mapMod ->
+                Box(mapMod.height(previewHeight)) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !host.expanded,
+                        enter = if (motion == MotionLevel.MINIMAL) EnterTransition.None else fadeIn(VibeMotion.fastEffects()),
+                        exit = if (motion == MotionLevel.MINIMAL) ExitTransition.None else fadeOut(VibeMotion.fastEffects()),
                     ) {
-                        Box {
-                            if (!host.expanded && (data.points.isEmpty() || host.data != null)) {
-                                if (data.points.isEmpty()) EmptySpendingMap(Modifier.matchParentSize())
-                                else host.map(Modifier.matchParentSize())
-                            }
-                            if (data.records.isNotEmpty()) {
-                                val openLabel = stringResource(R.string.tx_detail_fullscreen_map)
-                                Box(Modifier.matchParentSize().clickable(onClickLabel = openLabel) {
-                                    host.expanded = true
-                                })
-                                FilledTonalIconButton(
-                                    onClick = { host.expanded = true },
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                                ) { Icon(Icons.Default.OpenInFull, openLabel) }
+                        CompositionLocalProvider(LocalSharedContentScope provides this@AnimatedVisibility) {
+                            val frame = if (motion == MotionLevel.FULL) {
+                                Modifier.sharedTransitionBounds("daily-period-map", contentScale = ContentScale.Crop,
+                                    alignment = Alignment.Center)
+                            } else Modifier
+                            Surface(
+                                modifier = frame.fillMaxSize().testTag("PeriodSpendingMapPreview"),
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Box {
+                                    if (!host.expanded && (data.points.isEmpty() || host.data != null)) {
+                                        if (data.points.isEmpty()) EmptySpendingMap(Modifier.matchParentSize())
+                                        else host.map(Modifier.matchParentSize())
+                                    }
+                                    if (data.records.isNotEmpty()) {
+                                        val openLabel = stringResource(R.string.tx_detail_fullscreen_map)
+                                        Box(Modifier.matchParentSize().clickable(onClickLabel = openLabel) {
+                                            host.expanded = true
+                                        })
+                                        val expandPop = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+                                        LaunchedEffect(motion) {
+                                            when (motion) {
+                                                MotionLevel.MINIMAL -> expandPop.snapTo(1f)
+                                                MotionLevel.REDUCED -> expandPop.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+                                                MotionLevel.FULL -> {
+                                                    delay(180L)
+                                                    expandPop.animateTo(1f, VibeMotion.fastSpatial())
+                                                }
+                                            }
+                                        }
+                                        FilledTonalIconButton(
+                                            onClick = { host.expanded = true },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(8.dp)
+                                                .graphicsLayer {
+                                                    val p = expandPop.value
+                                                    alpha = p.coerceIn(0f, 1f)
+                                                    val s = 0.72f + 0.28f * p
+                                                    scaleX = s
+                                                    scaleY = s
+                                                }
+                                        ) { Icon(Icons.Default.OpenInFull, openLabel) }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+            if (widePreview) {
+                val mappedIds = remember(data.points) { data.points.mapTo(hashSetOf()) { it.id } }
+                val topMapped = remember(data.records, mappedIds) {
+                    data.records.filter { it.id in mappedIds }.take(3)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    mapBox(Modifier.weight(0.6f))
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.weight(0.4f).height(previewHeight)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(14.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.spending_map_top_locations),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                topMapped.forEachIndexed { idx, tx ->
+                                    val rowAnim = remember(tx.id) { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+                                    LaunchedEffect(tx.id, motion) {
+                                        when (motion) {
+                                            MotionLevel.MINIMAL -> rowAnim.snapTo(1f)
+                                            MotionLevel.REDUCED -> rowAnim.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+                                            MotionLevel.FULL -> {
+                                                delay(80L + idx * 45L)
+                                                rowAnim.animateTo(1f, VibeMotion.defaultSpatial())
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                val p = rowAnim.value
+                                                alpha = p.coerceIn(0f, 1f)
+                                                if (motion == MotionLevel.FULL) translationY = (1f - p) * 10.dp.toPx()
+                                            },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = tx.locationName?.takeIf { it.isNotBlank() }
+                                                ?: tx.description?.takeIf { it.isNotBlank() }
+                                                ?: tx.category,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                        )
+                                        PrivacyText(
+                                            text = CurrencyEngine.formatSignedAmount(tx.amount, prefix = "HK$"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                            SpendingMapSummary(data)
+                        }
+                    }
+                }
+            } else {
+                mapBox(Modifier.fillMaxWidth())
+            }
         }
+        if (data.points.isEmpty()) SpendingMapSummary(data)
+        else {
+            // Summary already shown inside wide split card; keep visible on compact screens.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 600.dp) SpendingMapSummary(data)
+            }
         }
-        SpendingMapSummary(data)
     }
 }
 

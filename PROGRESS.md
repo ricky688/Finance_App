@@ -4,6 +4,56 @@ This document details all recent features, architectural changes, modified files
 
 ---
 
+### 2026-12-20 — Daily budget fixes, 1.6.52 (265)
+
+- Category edits write only the active period’s limits. The sheet waits for confirmation and clearing the final limit survives reload. Stale periods and failed writes leave existing limits intact.
+- Total expenses retains the history total. The progress bar and overspending warning use net spending in the active period.
+- The Daily hero now uses the wallet entrance on the same timeline as the receipt. Warning states keep their own icons. Adaptive tests cover the narrow mosaic and side-by-side layout.
+- The batch undo test uses real time to avoid fast-forwarding the recurring midnight ticker.
+- Verified both Debug compilation paths, 667 GitHub Debug unit tests and 27 Waydroid UI tests. Installed GitHub Debug with data retained. Category edits used fixtures. No physical device or release deployment.
+
+### 2026-12-20 — Falling and curling receipt, 1.6.50 (263)
+
+- The Daily expense receipt flutters down, rolls over its printed rows and settles into ReceiptLong within the 18dp icon. Existing card interactions, badge and amount stay unchanged. Reduced motion skips the entrance.
+- Checked 112 controlled frames and tested the bottom edge trajectory, icon bounds, return and reduced motion. GitHub Debug build, Play Debug Kotlin compilation, 27 JVM tests and 8 Waydroid tests passed. Installed on Waydroid only.
+
+### 2026-12-20 — Expense icon path entrance, 1.6.49 (262)
+
+- Reveal only the original 18dp ReceiptLong vector on first visibility with the transaction mode icons’ 1200ms FastOutSlowInEasing. Preserve the normal card entrance, static badge, text and amount. Reduced motion skips the trace.
+- Verified 112 controlled frames with synthetic data, including the settled vector, and tested amount changes, tab return and reduced motion. GitHub Debug build, Play Debug Kotlin compilation, 27 JVM tests and 8 Waydroid tests passed.
+- Installed on Waydroid only. The preview uses the Compose test clock and does not measure physical-device frame pacing.
+
+### 2026-12-20 — Restore original expense icon, 1.6.48 (261)
+
+- Reverted the 1.6.47 receipt printing, badge rotation and rolling amount. Restored the original ReceiptLong vector, amount text and standard Daily entrance. Reviewed ModeSwitcherAnimatedIcon for a future icon-only change. No replacement motion was added.
+- Verified GitHub Debug build, Play Debug Kotlin compilation, 27 JVM tests and 8 Waydroid tests including all three transaction modes. Installed on Waydroid only.
+
+### 2026-12-20 — Daily expense receipt, 1.6.47 (260)
+
+- Added a single 520ms paper and ink entrance, a line feed on total changes, rolling digits and a counter-rotating receipt linked to the existing card press. Reduced and minimal motion show a settled badge.
+- Verified printing, amount changes, press navigation, tab return and minimal motion using synthetic expenses and controlled Compose frames. GitHub Debug build, Play Debug Kotlin compilation, 27 JVM tests and 7 Waydroid tests passed.
+- Installed GitHub Debug on Waydroid only. Physical-device frame pacing remains unmeasured.
+
+### 2026-12-20 — Curved category segments, 1.6.46 (259)
+
+- Daily chart slices now follow concentric arcs with rounded corners and a maximum gap of 1.5°. Verified the 5% slice before and after selection using Waydroid captures.
+- GitHub Debug build and Play Debug Kotlin compilation passed, along with 27 JVM and 7 Waydroid tests. Installed on Waydroid only.
+
+### 2026-12-20 — Rounded Daily chart, 1.6.45 (258)
+
+- Rounded the interactive ring's segment ends and fitted short slices to their angular bounds during entrance and selection. Confirmed separation in the default and selected 5% category captures.
+- GitHub Debug build, Play Debug Kotlin compilation, 27 JVM tests and 7 Waydroid tests passed. Installed on Waydroid only.
+
+### 2026-12-20 — Daily category chart, 1.6.44 (257)
+
+- Implemented the segmented ring, rolling summary, connected period controls and grouped top-five list. Select a slice or row to preview it, then use the heading to open filtered History. Empty periods stay empty.
+- Verified the clockwise sweep and stable bounds with captured Compose frames. GitHub Debug build and Play Debug Kotlin compilation passed, along with 27 JVM and 7 Waydroid tests. Installed GitHub Debug on Waydroid only. Physical-device frame pacing remains unmeasured.
+
+### 2026-12-20 — Calendar reminders and rail verification, 1.6.43 (256)
+
+- Verified the 64dp rail and 48dp utility dock with equal 8dp side margins. Updated the adaptive layout reference.
+- Passed 30 selected JVM tests and 12 Waydroid tests. CalendarReminderDeliveryTest covers overlapping reminders, expiry, filtering and distinct Android notifications with synthetic data. Real calendar ingestion and delivery on a physical phone remain unverified.
+
 ### 2026-12-20 — Slim navigation rail, 1.6.41 (254)
 
 - Replaced expansion and its toggle with a fixed 80dp rail. Kept contextual add actions, tooltips, keyboard traversal, 48dp utility targets and the moving selection indicator. Updated the layout notes and offline preview.

@@ -47,7 +47,11 @@ import androidx.compose.ui.draw.shadow
 import com.example.vibefinance.ui.main.getAccountIcon
 import com.example.vibefinance.ui.main.getCategoryDisplayNameFromResources
 import com.example.vibefinance.ui.main.accountTypeLabel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -250,7 +254,6 @@ import com.example.vibefinance.ui.common.bouncyClickable
 import com.example.vibefinance.ui.home.CategoryIcon
 import com.example.vibefinance.ui.components.AnimatedCategoryIcon
 import com.example.vibefinance.ui.components.AnimatedAddCategoryIcon
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -592,62 +595,74 @@ fun RecurringScreen(
                 }
             }
             val timelineState = androidx.compose.foundation.lazy.rememberLazyListState()
-            val upcomingSubs = remember(filteredSubscriptions, today) {
-                val todayStart = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                filteredSubscriptions.filter { it.nextPaymentDate >= todayStart }
-            }
             val timelineContent: @Composable () -> Unit = {
                 LazyColumn(
                     state = timelineState,
                     modifier = Modifier.fillMaxSize().testTag("RecurringRenewalTimeline"),
                     contentPadding = PaddingValues(top = topContentPadding, bottom = 100.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    item(key = "category-chart") {
+                        PageContentEntrance("category-chart") {
+                            RecurringCategoryDonutChart(
+                                subscriptions = state.subscriptions,
+                                installments = activeInstallments
+                            )
+                        }
+                    }
+                    item(key = "income-estimate") {
+                        PageContentEntrance("income-estimate", delayMillis = 50) {
+                            com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state)
+                        }
+                    }
                     item(key = "calendar-export-status") {
-                        Card(modifier = Modifier.paneEntrance(0), shape = RoundedCornerShape(24.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.calendar_export), Modifier.weight(1f),
-                                        style = MaterialTheme.typography.titleMedium)
-                                    CalendarExportMenu(state)
+                        Card(
+                            modifier = Modifier.paneEntrance(2),
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarMonth,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
-                                Text(stringResource(R.string.calendar_export_note), style = MaterialTheme.typography.bodySmall)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        stringResource(R.string.calendar_export),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        stringResource(R.string.calendar_export_note),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                CalendarExportMenu(state)
                             }
                         }
                     }
-                    if (upcomingSubs.isNotEmpty() || filteredInstallments.isNotEmpty()) {
-                        subscriptionItemsSection(
-                            filteredSubscriptions = upcomingSubs,
-                            filteredInstallments = filteredInstallments,
-                            accounts = state.accounts,
-                            isTimelineView = true,
-                            today = today,
-                            activeSwipeId = activeSwipeId,
-                            activeSwipeOffset = activeSwipeOffset,
-                            onSwipeChange = { id, off -> activeSwipeId = id; activeSwipeOffset = off },
-                            activeSwipeGroupId = activeSwipeInstallmentId,
-                            activeSwipeGroupOffset = activeSwipeInstallmentOffset,
-                            onSwipeGroupChange = { id, off -> activeSwipeInstallmentId = id; activeSwipeInstallmentOffset = off },
-                            onEdit = { sub ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editorState.open(sub = sub)
-                            },
-                            onDelete = { sub ->
-                                pendingDeleteSub = sub
-                            },
-                            onDeleteInstallment = { groupId, accountId ->
-                                onIntent(FinanceIntent.DeleteInstallmentGroup(groupId, accountId))
-                            },
-                            onTogglePaid = toggleSubscriptionPaid,
-                            onAddNew = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                editorState.open()
-                            },
-                            showEmptyAddButton = false,
-                            selectedSubscriptionId = editorState.subscriptionId.takeIf { editorState.isOpen }
-                        )
-                    }
-                    insights()
                 }
             }
             AdaptiveRecurringScene(
@@ -856,14 +871,12 @@ fun FilterAndControlsRow(
                 .horizontalFadingEdge(filterScroll)
                 .horizontalScroll(filterScroll)
         ) {
-            ConnectedButtonGroup(
-                items = connectedFilters,
-                selectedIndex = selectedIndex,
-                onItemSelected = { index ->
-                    onFilterSelected(connectedFilters[index])
-                },
-                modifier = Modifier.widthIn(min = 540.dp),
-                labelProvider = { filter ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                connectedFilters.forEachIndexed { index, filter ->
+                    val isSelected = index == selectedIndex
                     val count = when (filter) {
                         RecurringFilter.ALL -> subscriptions.size + installments.count { !it.isCompleted }
                         RecurringFilter.UNPAID -> subscriptions.count { !it.isPaid } + installments.count { !it.isCompleted }
@@ -887,17 +900,46 @@ fun FilterAndControlsRow(
                         RecurringFilter.YEARLY -> subscriptions.count { it.frequency.equals("Yearly", true) || it.frequency.equals("Annual", true) }
                         RecurringFilter.WEEKLY -> subscriptions.count { it.frequency.equals("Weekly", true) }
                     }
-                    when (filter) {
-                        RecurringFilter.ALL -> "$strAll ($count)"
-                        RecurringFilter.UNPAID -> "$strUnpaid ($count)"
-                        RecurringFilter.PAID -> "$strPaid ($count)"
-                        RecurringFilter.DUE_SOON -> "$strDueSoon ($count)"
-                        RecurringFilter.MONTHLY -> "$strMonthly ($count)"
-                        RecurringFilter.INSTALLMENTS -> "$strInstallments ($count)"
-                        else -> "${recurringFilterLabel(filter)} ($count)"
+                    val chipText = when (filter) {
+                        RecurringFilter.ALL -> strAll
+                        RecurringFilter.UNPAID -> strUnpaid
+                        RecurringFilter.PAID -> strPaid
+                        RecurringFilter.DUE_SOON -> strDueSoon
+                        RecurringFilter.MONTHLY -> strMonthly
+                        RecurringFilter.INSTALLMENTS -> strInstallments
+                        else -> recurringFilterLabel(filter)
                     }
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onFilterSelected(filter)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            selectedBorderColor = MaterialTheme.colorScheme.primary
+                        ),
+                        label = {
+                            Text(
+                                text = if (count > 0 || filter == RecurringFilter.ALL) "$chipText $count" else chipText,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    )
                 }
-            )
+            }
         }
 
         Spacer(modifier = Modifier.width(8.dp))
@@ -1130,7 +1172,7 @@ fun LazyListScope.subscriptionItemsSection(
                 PageContentEntrance("heading:subscriptions") {
                     SubscriptionGroupHeader(
                         title = stringResource(R.string.section_all_subscriptions),
-                        badgeText = stringResource(R.string.active_count_format, filteredSubscriptions.size),
+                        badgeText = "",
                         isInActivePeriod = true
                     )
                 }
@@ -1235,11 +1277,58 @@ fun RecurringHeroSummaryCard(
                     )
                 }
 
+                val alertMotion = LocalExperience.current.motion
+                val alertPop = remember(earliestUpcoming.id) { Animatable(if (alertMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                val alertSheen = remember(earliestUpcoming.id) { Animatable(0f) }
+                LaunchedEffect(earliestUpcoming.id, alertMotion) {
+                    when (alertMotion) {
+                        MotionLevel.MINIMAL -> {
+                            alertPop.snapTo(1f)
+                            alertSheen.snapTo(0f)
+                        }
+                        MotionLevel.REDUCED -> {
+                            alertPop.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                        }
+                        MotionLevel.FULL -> {
+                            delay(80L)
+                            alertPop.animateTo(1f, VibeMotion.defaultSpatial())
+                            alertSheen.snapTo(0f)
+                            alertSheen.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = alertBg,
                     border = BorderStroke(1.dp, alertFg.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 14.dp)
+                        .graphicsLayer {
+                            val p = alertPop.value
+                            alpha = p.coerceIn(0f, 1f)
+                            if (alertMotion == MotionLevel.FULL) {
+                                val s = 0.94f + 0.06f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - p) * 6.dp.toPx()
+                            }
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            val t = alertSheen.value
+                            if (t > 0.001f && t < 0.999f) {
+                                val band = size.width * 0.28f
+                                val x = -band + (size.width + band * 2f) * t
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.28f), Color.Transparent),
+                                        startX = x - band * 0.5f,
+                                        endX = x + band * 0.5f
+                                    )
+                                )
+                            }
+                        }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1756,19 +1845,21 @@ fun SubscriptionGroupHeader(
             fontWeight = FontWeight.Bold
         )
 
-        Surface(
-            shape = CircleShape,
-            color = if (isInActivePeriod) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ) {
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isInActivePeriod) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-            )
+        if (badgeText.isNotEmpty()) {
+            Surface(
+                shape = CircleShape,
+                color = if (isInActivePeriod) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isInActivePeriod) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
         }
     }
 }
@@ -2015,13 +2106,13 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
         subscription.name.contains(it.name, ignoreCase = true)
     }?.emoji
 
-    // Dynamic countdown badge text & color
-    val (badgeBg, badgeFg, countdownText) = when {
-        daysRemaining < 0 -> Triple(Color(0xFFFFEBEE), Color(0xFFD32F2F), stringResource(R.string.badge_overdue))
-        daysRemaining == 0 -> Triple(Color(0xFFFFF3E0), Color(0xFFE65100), stringResource(R.string.badge_renews_today))
-        daysRemaining == 1 -> Triple(Color(0xFFFFF8E1), Color(0xFFF57F17), stringResource(R.string.badge_renews_tomorrow))
-        daysRemaining in 2..7 -> Triple(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), MaterialTheme.colorScheme.primary, stringResource(R.string.badge_renews_in_days, daysRemaining))
-        else -> Triple(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f), MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f), "🗓️ " + recurringDateLabel(paymentLocalDate))
+    // Dynamic countdown text (colors applied cleanly inline)
+    val countdownText = when {
+        daysRemaining < 0 -> stringResource(R.string.badge_overdue)
+        daysRemaining == 0 -> stringResource(R.string.badge_renews_today)
+        daysRemaining == 1 -> stringResource(R.string.badge_renews_tomorrow)
+        daysRemaining in 2..7 -> stringResource(R.string.badge_renews_in_days, daysRemaining)
+        else -> recurringDateLabel(paymentLocalDate)
     }
 
     val isSingle = sectionItems.size <= 1
@@ -2029,11 +2120,23 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
     val isLast = index == sectionItems.size - 1
     val rowInteractionSource = remember { MutableInteractionSource() }
     val isRowPressed by rowInteractionSource.collectIsPressedAsState()
-    val itemShape = com.example.vibefinance.ui.main.rememberConnectedListRowShape(
-        isFirst = isSingle || isFirst,
-        isLast = isSingle || isLast,
-        isSelected = isSelected,
-        isPressed = isRowPressed
+    val outerCorner = if (isRowPressed) 16.dp else if (isSelected) 20.dp else 24.dp
+    val innerCorner = if (isRowPressed) 12.dp else 10.dp
+    val topCorner by animateDpAsState(
+        targetValue = if (isSingle || isFirst) outerCorner else innerCorner,
+        animationSpec = VibeMotion.fastSpatial(),
+        label = "subRowTopCorner"
+    )
+    val bottomCorner by animateDpAsState(
+        targetValue = if (isSingle || isLast) outerCorner else innerCorner,
+        animationSpec = VibeMotion.fastSpatial(),
+        label = "subRowBottomCorner"
+    )
+    val itemShape = RoundedCornerShape(
+        topStart = topCorner,
+        topEnd = topCorner,
+        bottomStart = bottomCorner,
+        bottomEnd = bottomCorner
     )
 
     val transitionState = remember { MutableTransitionState(true) }
@@ -2082,34 +2185,45 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(highlight)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // 1. Leading Avatar Visual Container (M3 Expressive)
+                            // 1. Leading Avatar (clean M3 Expressive shape)
                             Surface(
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(42.dp),
                                 shape = rememberIconShape("subscription.${subscription.id}"),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                             ) {
                                 Box(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (brandEmoji != null) {
-                                        Text(text = brandEmoji, fontSize = 20.sp)
+                                        Text(text = brandEmoji, fontSize = 19.sp)
                                     } else {
                                         CategoryIcon(
                                             category = subscription.category,
                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(22.dp)
+                                            modifier = Modifier.size(21.dp)
                                         )
                                     }
                                 }
                             }
 
-                            // 2. Center Content: Headline (Title) & Supporting Metadata (Subtitles)
+                            // 2. Center: Crisp 2-line hierarchy (Title + single metadata line)
+                            val cleanCountdown = countdownText
+                                .removePrefix("⚡ ")
+                                .removePrefix("🗓️ ")
+                                .trim()
+                            val urgentTint = when {
+                                daysRemaining < 0 -> MaterialTheme.colorScheme.error
+                                daysRemaining in 0..7 -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val manualLabel = if (!subscription.isAutoPaid) {
+                                stringResource(R.string.subscription_badge_manual)
+                            } else null
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -2124,109 +2238,64 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                                 )
 
                                 Text(
-                                    text = "${getCategoryDisplayName(subscription.category)} • $cardName",
+                                    text = androidx.compose.ui.text.buildAnnotatedString {
+                                        pushStyle(
+                                            androidx.compose.ui.text.SpanStyle(
+                                                color = urgentTint,
+                                                fontWeight = if (daysRemaining <= 7) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        )
+                                        append(cleanCountdown)
+                                        pop()
+                                        append(" · ")
+                                        append(cardName)
+                                        if (manualLabel != null) {
+                                            append(" · ")
+                                            append(manualLabel)
+                                        }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-
-                                // Status Tag Pill & Payment Chip Row
-                                FlowRow(
-                                    modifier = Modifier.padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    itemVerticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    // Status Tag Pill
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(badgeBg)
-                                            .border(1.dp, badgeFg.copy(alpha = 0.3f), RoundedCornerShape(99.dp))
-                                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = countdownText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = badgeFg,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-
-                                    // Deposit Mode Badge (⚡ 自動 / ✍️ 手動)
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(
-                                                if (subscription.isAutoPaid) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                                else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                                            )
-                                            .border(
-                                                1.dp,
-                                                if (subscription.isAutoPaid) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                                else MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f),
-                                                RoundedCornerShape(99.dp)
-                                            )
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = if (subscription.isAutoPaid) stringResource(R.string.subscription_badge_auto)
-                                            else stringResource(R.string.subscription_badge_manual),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (subscription.isAutoPaid) MaterialTheme.colorScheme.onPrimaryContainer
-                                            else MaterialTheme.colorScheme.onSecondaryContainer,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-
-                                    // Interactive Payment Status Chip (Paid / Unpaid)
-                                    SubscriptionPaymentStatusChip(
-                                        isPaid = subscription.isPaid,
-                                        lastPaidDate = subscription.lastPaidDate,
-                                        onToggle = { onTogglePaid(!subscription.isPaid) },
-                                        renewalAction = !subscription.isAutoPaid
-                                    )
-                                }
                             }
 
-                            // 3. Trailing Content: Metric (Amount) & Secondary Metadata
+                            // 3. Trailing: Amount (/freq inline) + single actionable status chip
                             Column(
                                 horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = String.format(Locale.US, "HK$ %,.2f", subscription.amount),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
+                                    Text(
+                                        text = String.format(Locale.US, "HK$ %,.2f", subscription.amount),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                     Text(
                                         text = recurringFrequencySuffix(subscription.frequency, subscription.interval),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(bottom = 1.dp),
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
-                                    IconButton(
-                                        onClick = { transitionState.targetState = false },
-                                        modifier = Modifier.size(20.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = stringResource(R.string.btn_delete),
-                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.4f),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
                                 }
+
+                                SubscriptionPaymentStatusChip(
+                                    isPaid = subscription.isPaid,
+                                    lastPaidDate = subscription.lastPaidDate,
+                                    onToggle = { onTogglePaid(!subscription.isPaid) },
+                                    renewalAction = !subscription.isAutoPaid
+                                )
                             }
                         }
                     }
@@ -2501,9 +2570,31 @@ fun EmptyRecurringCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            val emptyMotion = LocalExperience.current.motion
+            val emptyIconPop = remember { Animatable(if (emptyMotion == MotionLevel.MINIMAL) 1f else 0f) }
+            LaunchedEffect(emptyMotion) {
+                when (emptyMotion) {
+                    MotionLevel.MINIMAL -> emptyIconPop.snapTo(1f)
+                    MotionLevel.REDUCED -> emptyIconPop.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                    MotionLevel.FULL -> {
+                        delay(100L)
+                        emptyIconPop.animateTo(1f, VibeMotion.defaultSpatial())
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .size(56.dp)
+                    .graphicsLayer {
+                        val p = emptyIconPop.value
+                        alpha = p.coerceIn(0f, 1f)
+                        if (emptyMotion == MotionLevel.FULL) {
+                            val s = 0.7f + 0.3f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 10.dp.toPx()
+                        }
+                    }
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center

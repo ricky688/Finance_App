@@ -291,7 +291,7 @@ fun HeroDailyBudgetCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 22.dp, vertical = 20.dp)
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
                 ) {
                     // Header Status Badge & Title Row
                     FlowRow(
@@ -324,18 +324,20 @@ fun HeroDailyBudgetCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = when {
-                                            isNoBudget -> Icons.Default.Bolt
-                                            isPeriodEnded -> Icons.Default.EventBusy
-                                            isBudgetEnd -> Icons.Default.Warning
-                                            isOverdraft -> Icons.Default.Info
-                                            else -> Icons.Default.Bolt
-                                        },
-                                        contentDescription = null,
-                                        tint = titleTextColor,
-                                        modifier = Modifier.size(14.dp)
-                                    )
+                                    if (isNormal || isNoBudget) {
+                                        BudgetWalletIcon(titleTextColor, MaterialTheme.colorScheme.surface)
+                                    } else {
+                                        Icon(
+                                            imageVector = when {
+                                                isPeriodEnded -> Icons.Default.EventBusy
+                                                isBudgetEnd -> Icons.Default.Warning
+                                                else -> Icons.Default.Info
+                                            },
+                                            contentDescription = null,
+                                            tint = titleTextColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     Text(
                                         text = when {
                                             isNoBudget -> stringResource(R.string.no_budget_set)
@@ -419,123 +421,73 @@ fun HeroDailyBudgetCard(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // Subtitle Metrics Breakdown (Responsive 3-column Bento Pills)
+                    // Unified Tonal Metric Strip (replaces 3 boxy sub-cards)
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val columnWidth = maxWidth / 3
                         val isCompactPill = columnWidth < 105.dp
-                        val pillPaddingHorizontal = if (isCompactPill) 2.dp else 4.dp
-                        val pillSpacing = if (isCompactPill) 6.dp else 8.dp
                         val labelFontSize = if (isCompactPill) 10.sp else 11.sp
-
                         fun autoMetricFontSize(text: String): androidx.compose.ui.unit.TextUnit = when {
                             text.length >= 13 -> 9.5.sp
                             text.length >= 10 -> 11.sp
                             isCompactPill -> 12.sp
                             else -> 13.sp
                         }
+                        val dailyTargetText = String.format(Locale.US, "HK$ %,.0f", dailyAllowance)
+                        val spentVal = if (todaySpent < 0.5) 0.0 else todaySpent
+                        val spentTodayText = String.format(Locale.US, "HK$ %,.0f", spentVal)
+                        val thirdVal = if (targetThirdMetric < 0.5f) 0.0 else targetThirdMetric.toDouble()
+                        val thirdMetricText = String.format(Locale.US, "HK$ %,.0f", thirdVal)
+                        val thirdLabel = if (isOverdraft) stringResource(R.string.new_daily_budget_short).trim()
+                            else stringResource(R.string.tomorrow_daily_format).trim()
 
-                        Row(
+                        Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(pillSpacing),
-                            verticalAlignment = Alignment.CenterVertically
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.16f else 0.52f)
                         ) {
-                            // Column 1: Daily Target / Allowance
-                            val dailyTargetText = String.format(Locale.US, "HK$ %,.0f", dailyAllowance)
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = pillPaddingHorizontal, vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.hero_daily_target).trim(),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = labelFontSize),
-                                        fontWeight = FontWeight.Medium,
-                                        color = subtitleTextColor.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    com.example.vibefinance.ui.components.RollingNumberText(
-                                        text = dailyTargetText,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = autoMetricFontSize(dailyTargetText)),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = subtitleTextColor
-                                    )
-                                }
-                            }
-
-                            // Column 2: Spent Today
-                            val spentVal = if (todaySpent < 0.5) 0.0 else todaySpent
-                            val spentTodayText = String.format(Locale.US, "HK$ %,.0f", spentVal)
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = pillPaddingHorizontal, vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.hero_spent_today).trim(),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = labelFontSize),
-                                        fontWeight = FontWeight.Medium,
-                                        color = subtitleTextColor.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    com.example.vibefinance.ui.components.RollingNumberText(
-                                        text = spentTodayText,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = autoMetricFontSize(spentTodayText)),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = subtitleTextColor
-                                    )
-                                }
-                            }
-
-                            // Column 3: Tomorrow's Allowance / New Daily Budget
-                            val thirdVal = if (targetThirdMetric < 0.5f) 0.0 else targetThirdMetric.toDouble()
-                            val thirdMetricText = String.format(Locale.US, "HK$ %,.0f", thirdVal)
-                            Surface(
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = pillPaddingHorizontal, vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Text(
-                                        text = if (isOverdraft) stringResource(R.string.new_daily_budget_short).trim() else stringResource(R.string.tomorrow_daily_format).trim(),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = labelFontSize),
-                                        fontWeight = FontWeight.Medium,
-                                        color = subtitleTextColor.copy(alpha = 0.85f),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    com.example.vibefinance.ui.components.RollingNumberText(
-                                        text = thirdMetricText,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontSize = autoMetricFontSize(thirdMetricText)),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = subtitleTextColor
-                                    )
+                                listOf(
+                                    stringResource(R.string.hero_daily_target).trim() to dailyTargetText,
+                                    stringResource(R.string.hero_spent_today).trim() to spentTodayText,
+                                    thirdLabel to thirdMetricText
+                                ).forEachIndexed { idx, (label, value) ->
+                                    if (idx > 0) {
+                                        Box(
+                                            Modifier.width(1.dp).height(24.dp)
+                                                .background(subtitleTextColor.copy(alpha = 0.14f))
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = labelFontSize),
+                                            fontWeight = FontWeight.Medium,
+                                            color = subtitleTextColor.copy(alpha = 0.8f),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(1.dp))
+                                        com.example.vibefinance.ui.components.RollingNumberText(
+                                            text = value,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = autoMetricFontSize(value)),
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = subtitleTextColor
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     // Action Buttons Row
                     Row(
@@ -546,17 +498,17 @@ fun HeroDailyBudgetCard(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .height(42.dp)
+                                .clip(CircleShape)
                                 .testTag("RecalculateBudgetAction")
-                                .bouncyClickable(enabled = !recalculateMotion.isRunning, shape = RoundedCornerShape(16.dp)) {
+                                .bouncyClickable(enabled = !recalculateMotion.isRunning, shape = CircleShape) {
                                     if (isNoBudget || isPeriodEnded || isBudgetEnd) {
                                         onOpenBudgetDialog()
                                     } else if (recalculateMotion.start()) {
                                         onOpenRecalcSheet()
                                     }
                                 },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = CircleShape,
                             color = actionButtonBg,
                             shadowElevation = 4.dp
                         ) {

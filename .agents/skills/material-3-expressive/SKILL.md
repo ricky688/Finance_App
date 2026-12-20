@@ -274,4 +274,5 @@ fun AdaptiveContainer(
 ## 6. On-Demand Reference Recipes (`references/`)
 
 - **Official M3E 1.5.0+ Components:** See [m3e-1.5-components.md](./references/m3e-1.5-components.md) for `MaterialExpressiveTheme`, `MotionScheme.expressive()`, `FloatingToolbar`, `SplitButtonLayout`, `ToggleFloatingActionButton`, `ButtonGroup`, and `LoadingIndicator`.
-- **Tactile & Interactive Recipes:** See [expressive-interactions.md](./references/expressive-interactions.md) for Elastic Neighbor-Push rows, Morphing Icon Buttons, Wavy Sliders, and Expressive Segmented Settings tiles.
+- **Tactile & Interactive Recipes:** See [expressive-interactions.md](./references/expressive-interactions.md) for Elastic Neighbor-Push rows, Morphing Icon Buttons, Wavy Sliders, Expressive Segmented Settings tiles, and Staggered Pill-Capsule Bar Chart Entrances.
+- **Semantic Icon Animations, Waves & Unexpected-Place Motion:** See [semantic-icons-and-waves.md](./references/semantic-icons-and-waves.md) for Material Symbols Outlined (`FILL 0` / `FILL 1`) multi-path vector layer animations, `evenOdd` cutout rules, single-clock diagonal heatmap ripples, two-phase curve-riding sparklines, and pure M3 chart color-role pairings.

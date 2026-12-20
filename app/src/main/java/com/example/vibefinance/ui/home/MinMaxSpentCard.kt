@@ -123,6 +123,7 @@ fun MinMaxSpentCard(
                     colorMax = MaterialTheme.colorScheme.error,
                     showBeforeMarked = 4,
                     showAfterMarked = 1,
+                    entranceDelayMs = if (isMin) 0L else 70L,
                 )
             }
         }

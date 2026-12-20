@@ -759,4 +759,17 @@
     <string name="recent_bank_privacy_note">Checked locally only when opening Transfer; never uploaded.</string>
     <string name="transfer_auto_selected_banner">Auto-selected from recent app: %1$s</string>
     <string name="transfer_swap_accounts">Swap</string>
+    <string name="trend_within_budget_count">On target %1$d/%2$d days</string>
+    <string name="trend_daily_avg_pill">Daily avg %1$s</string>
+    <string name="trend_total_7d_pill">7d total %1$s</string>
+    <string name="trend_daily_budget_goal">Goal %1$s</string>
+    <string name="daily_category_month_limit">%1$.1f%% of monthly limit</string>
+    <string name="category_period_7d">7d</string>
+    <string name="category_period_month">Month</string>
+    <string name="category_tx_count_avg">%1$d tx · avg %2$s</string>
+    <string name="category_view_details">View details</string>
+    <string name="category_budget_compact_cta">Set category limits for instant alerts</string>
+    <string name="spending_map_top_locations">Top mapped spots</string>
+    <string name="period_elapsed_format">Day %1$d / %2$d</string>
+    <string name="budget_used_ratio_format">This period: %1$d%%</string>
 </resources>

@@ -10,7 +10,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -922,6 +928,19 @@ internal fun PendingCalendarCashflowCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val bellMotion = LocalExperience.current.motion
+            val bellSwing = remember { Animatable(0f) }
+            LaunchedEffect(dueItems.size, bellMotion) {
+                if (bellMotion == MotionLevel.FULL) {
+                    delay(180L)
+                    bellSwing.animateTo(15f, tween(95, easing = FastOutSlowInEasing))
+                    bellSwing.animateTo(-11f, tween(115, easing = FastOutSlowInEasing))
+                    bellSwing.animateTo(6f, tween(95, easing = FastOutSlowInEasing))
+                    bellSwing.animateTo(0f, VibeMotion.fastSpatial())
+                } else {
+                    bellSwing.snapTo(0f)
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -930,7 +949,12 @@ internal fun PendingCalendarCashflowCard(
                     imageVector = Icons.Filled.NotificationsActive,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0.5f, 0.15f)
+                            rotationZ = bellSwing.value
+                        }
                 )
                 Text(
                     text = stringResource(R.string.cal_pending_card_title),

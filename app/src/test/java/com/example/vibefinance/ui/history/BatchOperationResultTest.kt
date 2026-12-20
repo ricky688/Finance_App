@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -64,7 +64,8 @@ class BatchOperationResultTest {
         withTimeout(5_000) { vm.batchResult.first { it?.requestId == id && !it.processing }!! }
     }
 
-    @Test fun undoAcknowledgesRequestAndDuplicateDeliveryDoesNotReapplyBalances() = runTest {
+    // Real time keeps runTest from advancing the perpetual midnight ticker indefinitely.
+    @Test fun undoAcknowledgesRequestAndDuplicateDeliveryDoesNotReapplyBalances() = runBlocking {
         val accountId = accounts.insertAccount(AccountEntity(name = "Bank", type = AccountType.BANK, balance = 100.0, icon = "bank"))
         TransactionRepository().insertTransaction(TransactionEntity(amount = 10.0, category = "Other", accountId = accountId, timestamp = System.currentTimeMillis() - 1000))
         val records = InMemoryDatabase.transactions.value.toList()

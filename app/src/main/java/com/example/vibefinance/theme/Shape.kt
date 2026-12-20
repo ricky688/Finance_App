@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Shapes
+import androidx.graphics.shapes.Morph
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,36 @@ val FloatingBarShape = MaterialCornerScale.extraLargeIncreased
 
 // Palette swatches also use the official shape rather than a hand-drawn rosette.
 val ScallopBadgeShape: Shape by lazy { MaterialIconShape(MaterialShapes.Cookie12Sided) }
+
+private val scallopToSunnyMorph: Morph by lazy {
+    Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Sunny)
+}
+
+/** Morphs smoothly between [MaterialShapes.Cookie12Sided] (resting) and [MaterialShapes.Sunny] (selected). */
+fun scallopToSunnyShape(progress: Float): Shape = MorphingSealShape(scallopToSunnyMorph, progress.coerceIn(0f, 1f))
+
+private class MorphingSealShape(private val morph: Morph, private val progress: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val cubics = morph.asCubics(progress)
+        val path = Path().apply {
+            if (cubics.isNotEmpty()) {
+                moveTo(cubics.first().anchor0X, cubics.first().anchor0Y)
+                cubics.forEach { cubic ->
+                    cubicTo(
+                        cubic.control0X, cubic.control0Y,
+                        cubic.control1X, cubic.control1Y,
+                        cubic.anchor1X, cubic.anchor1Y
+                    )
+                }
+                close()
+            }
+            transform(Matrix().apply { scale(size.width, size.height) })
+            val bounds = getBounds()
+            translate(Offset(size.width / 2f - bounds.center.x, size.height / 2f - bounds.center.y))
+        }
+        return Outline.Generic(path)
+    }
+}
 
 /**
  * Official Material Shape Library silhouettes, in the reference's order.

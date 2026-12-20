@@ -1328,6 +1328,18 @@ object InMemoryDatabase {
         persistToDisk()
     }
 
+    // An empty map here explicitly removes the last limit. General budget edits retain limits.
+    fun setPeriodCategoryBudgets(startDate: Long, endDate: Long, limits: Map<String, Double>) =
+        synchronized(diskIoLock) {
+            require(limits.values.all { it.isFinite() && it > 0.0 })
+            val current = budgets.value.single { it.id == "ACTIVE_PERIOD" }
+            require(current.startDate == startDate && current.endDate == endDate) { "Budget period has changed" }
+            val updated = current.copy(categoryBudgetsJson = BudgetEntity.encodeCategoryBudgets(limits))
+            val replacement = budgets.value.map { if (it.id == current.id) updated else it }
+            persistToDisk(budgetsSnapshot = replacement, throwOnFailure = true)
+            budgets.value = replacement
+        }
+
     fun setPeriodIncomeEstimate(startDate: Long, endDate: Long, amount: Double?) = synchronized(diskIoLock) {
         require(amount == null || (amount.isFinite() && amount >= 0.0))
         val current = budgets.value.single { it.id == "ACTIVE_PERIOD" }

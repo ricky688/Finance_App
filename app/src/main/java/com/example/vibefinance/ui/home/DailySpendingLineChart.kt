@@ -8,8 +8,10 @@ import com.example.vibefinance.ui.common.rememberExpressiveCardPress
 import com.example.vibefinance.ui.components.connectedSpatialMotion
 import com.example.vibefinance.ui.components.rememberCompletePressProgress
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -32,9 +34,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,12 +46,18 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.example.vibefinance.theme.ScallopBadgeShape
+import com.example.vibefinance.theme.scallopToSunnyShape
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.DisposableEffect
@@ -72,6 +82,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -88,6 +99,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.vibefinance.R
 import com.example.vibefinance.ui.FinanceUiState
 import com.example.vibefinance.ui.components.rememberConnectedButtonColorMotion
@@ -105,7 +117,8 @@ enum class DailyChartMode {
 @Composable
 fun DailySpendingLineChart(
     state: FinanceUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    extraBarHeight: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     // 1. Gather daily spending for the last 7 days including today
     val today = LocalDate.now()
@@ -131,11 +144,18 @@ fun DailySpendingLineChart(
 
     val activeDataset = if (chartMode == DailyChartMode.CUMULATIVE) cumulativeSpending else dailySpending
 
-    val maxSpending = remember(activeDataset, spendingDays, chartMode) {
+    val dailyBudgetGoal = state.budgetInfo?.dailyAllowance?.takeIf { it > 0.0 } ?: 0.0
+    val maxSpending = remember(activeDataset, spendingDays, chartMode, dailyBudgetGoal) {
         val maxVal = if (chartMode == DailyChartMode.DAILY)
-            spendingDays.maxOfOrNull { it.daily + it.nonDaily } ?: 0.0
-        else activeDataset.maxOfOrNull { it.second } ?: 0.0
-        if (maxVal < 10.0) 50.0 else maxVal
+            maxOf(
+                spendingDays.maxOfOrNull { it.daily + it.nonDaily } ?: 0.0,
+                dailyBudgetGoal
+            )
+        else maxOf(
+            activeDataset.maxOfOrNull { it.second } ?: 0.0,
+            dailyBudgetGoal * 7.0
+        )
+        if (maxVal < 10.0) 50.0 else maxVal * 1.12
     }
 
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
@@ -178,19 +198,57 @@ fun DailySpendingLineChart(
         label = "spendingTrendAverage",
     )
 
-    // 2. Interactive Touch/Scrub state
+    // 2. Interactive Touch/Scrub state + Staggered Entrance trigger (M3E cascade)
     var selectedIndex by remember { mutableStateOf<Int?>(null) }
+    var lastFocusedSlot by remember { mutableStateOf(6) }
     var isDragging by remember { mutableStateOf(false) }
+    val isFocused = selectedIndex != null
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex != null) {
+            lastFocusedSlot = selectedIndex!!
+        }
+    }
+    val barEntered = remember {
+        androidx.compose.runtime.mutableStateListOf(
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
+            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
+        )
+    }
+    LaunchedEffect(motion) {
+        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+            for (i in 0..6) barEntered[i] = true
+        } else {
+            for (i in 0..6) {
+                if (!barEntered[i]) {
+                    kotlinx.coroutines.delay(if (i == 0) 60L else 45L)
+                    barEntered[i] = true
+                }
+            }
+        }
+    }
+    val goalLineAlpha by animateFloatAsState(
+        targetValue = if (barEntered.any { it }) 1f else 0f,
+        animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+            snap() else com.example.vibefinance.theme.VibeMotion.slowEffects(),
+        label = "goalLineEntranceAlpha"
+    )
 
-    val activeIndex = selectedIndex ?: 6 // default to last item (today)
+    val activeIndex = selectedIndex ?: 6 // fallback to today for unfocused summary readout
     val activeItem = cumulativeSpending.getOrNull(activeIndex)
     val activeDailyItem = dailySpending.getOrNull(activeIndex)
 
     val haptic = rememberVibeHapticFeedback()
     var previousIdx by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(selectedIndex) {
-        if (selectedIndex != previousIdx && selectedIndex != null) {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        if (selectedIndex != previousIdx) {
+            if (selectedIndex != null) {
+                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            }
             previousIdx = selectedIndex
         }
     }
@@ -200,13 +258,17 @@ fun DailySpendingLineChart(
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         shape = cardShape,
         modifier = modifier
             .fillMaxWidth()
-            .expressiveCardClickable(pressState, hoverEnabled = false) {}
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), cardShape)
+            .expressiveCardClickable(pressState, hoverEnabled = false) {
+                if (selectedIndex != null) {
+                    selectedIndex = null
+                }
+            }
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), cardShape)
     ) {
         Column(
             modifier = Modifier
@@ -319,135 +381,146 @@ fun DailySpendingLineChart(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Tooltip Display Area with Rolling Numbers
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (activeItem != null && activeDailyItem != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            val formattedDate = activeItem.first.format(DateTimeFormatter.ofPattern("EEE, d MMM", androidx.compose.ui.platform.LocalConfiguration.current.locales[0]))
-                            Text(
-                                text = formattedDate,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                fontWeight = FontWeight.Bold
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val labelText = if (activeItem.first == today) stringResource(R.string.loc_today_prefix) else stringResource(R.string.loc_daily_prefix)
-                                Text(
-                                    text = labelText,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                com.example.vibefinance.ui.components.RollingNumberText(
-                                    text = String.format(Locale.US, "$%,.2f", activeDailyItem.second),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = if (chartMode == DailyChartMode.CUMULATIVE) stringResource(R.string.loc_cumulative_label) else stringResource(R.string.loc_day_spend_label),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                            )
-                            com.example.vibefinance.ui.components.RollingNumberText(
-                                modifier = Modifier.testTag("SpendingTrendSummaryValue"),
-                                text = String.format(Locale.US, "$%,.2f", if (chartMode == DailyChartMode.CUMULATIVE) activeItem.second else activeDailyItem.second),
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
+            // Google Health M3E Hero Value Row (Big Bold Tabular Numeral + Selected Day Context)
+            if (activeItem != null && activeDailyItem != null) {
+                val displayAmount = if (chartMode == DailyChartMode.CUMULATIVE) activeItem.second else activeDailyItem.second
+                val formattedDate = activeItem.first.format(
+                    DateTimeFormatter.ofPattern("EEE, d MMM", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+                )
+                val contextLabel = when {
+                    isFocused -> formattedDate
+                    chartMode == DailyChartMode.CUMULATIVE -> "${stringResource(R.string.chart_mode_cumulative)} · $formattedDate"
+                    else -> "${stringResource(R.string.date_today)} · $formattedDate"
+                }
+                val activeIsOver = dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY && activeDailyItem.second > dailyBudgetGoal
+                val contextColor by animateColorAsState(
+                    targetValue = when {
+                        isFocused && activeIsOver -> MaterialTheme.colorScheme.error
+                        isFocused -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                        snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                    label = "trendHeroContextColor"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    com.example.vibefinance.ui.components.RollingNumberText(
+                        modifier = Modifier.testTag("SpendingTrendSummaryValue"),
+                        text = String.format(Locale.US, "HK$ %,.2f", displayAmount),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    AnimatedContent(
+                        targetState = contextLabel,
+                        transitionSpec = {
+                            fadeIn(com.example.vibefinance.theme.VibeMotion.fastEffects()) togetherWith
+                                fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects())
+                        },
+                        label = "trendHeroContextLabel"
+                    ) { labelText ->
+                        Text(
+                            text = labelText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = contextColor,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(stringResource(R.string.chart_daily_budget_spend),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(stringResource(R.string.non_daily_expense_badge) + ": " +
-                    String.format(Locale.US, "$%,.2f", spendingDays.getOrNull(activeIndex)?.nonDaily ?: 0.0),
-                    modifier = Modifier.testTag("SpendingTrendNonDailyValue"),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Google Health M3E "Energy Burned" Pill-Capsule Bar Chart
+            val goalValue = when {
+                dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY -> dailyBudgetGoal
+                dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.CUMULATIVE -> dailyBudgetGoal * 7.0
+                chartMode == DailyChartMode.DAILY && avgDailySpending > 0.0 -> avgDailySpending
+                else -> 0.0
+            }
+            val targetGoalRatio = if (goalValue > 0.0) (goalValue / maxSpending).toFloat().coerceIn(0.08f, 0.94f) else 0f
+            val goalRatio by animateFloatAsState(
+                targetValue = targetGoalRatio,
+                animationSpec = chartMotionSpec,
+                label = "spendingTrendGoalRatio"
+            )
+            val onTargetCount = remember(dailySpending, dailyBudgetGoal, avgDailySpending) {
+                val threshold = if (dailyBudgetGoal > 0.0) dailyBudgetGoal else avgDailySpending
+                if (threshold <= 0.0) 0 else dailySpending.count { it.second <= threshold }
+            }
+            val total7d = remember(dailySpending) { dailySpending.sumOf { it.second } }
+
+            val targetBaseChartHeight = if (maxSpending <= 50.0 && dailyBudgetGoal <= 0.0) 96.dp else 136.dp
+            val baseChartHeight by animateDpAsState(
+                targetValue = targetBaseChartHeight,
+                animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                    snap() else com.example.vibefinance.theme.VibeMotion.defaultSpatial(),
+                label = "spendingTrendBaseHeight"
+            )
+            val barTopHeadroom = 8.dp
+            val chartHeight = baseChartHeight + extraBarHeight.coerceAtLeast(0.dp)
+            val maxBarHeight = (chartHeight - barTopHeadroom).coerceAtLeast(48.dp)
+            val chartColors = MaterialTheme.colorScheme
+            val spotlightIdx = selectedIndex ?: lastFocusedSlot
+            val activeIsOverGoal = dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY &&
+                (dailySpending.getOrNull(spotlightIdx)?.second ?: 0.0) > dailyBudgetGoal
+            val spotlightColor by animateColorAsState(
+                targetValue = if (activeIsOverGoal) chartColors.errorContainer.copy(alpha = 0.45f)
+                else chartColors.secondaryContainer.copy(alpha = 0.45f),
+                animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                    snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                label = "columnSpotlightColor"
+            )
+            val spotlightAlpha = animateFloatAsState(
+                targetValue = if (isFocused) 1f else 0f,
+                animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                    snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                label = "columnSpotlightAlpha"
+            )
+            val spotlightSlot = remember { androidx.compose.animation.core.Animatable(lastFocusedSlot.toFloat()) }
+            LaunchedEffect(selectedIndex) {
+                val idx = selectedIndex ?: return@LaunchedEffect
+                if (spotlightAlpha.value < 0.05f || motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL) {
+                    spotlightSlot.snapTo(idx.toFloat())
+                } else {
+                    spotlightSlot.animateTo(idx.toFloat(), com.example.vibefinance.theme.VibeMotion.fastSpatial())
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Bezier Chart Canvas & Interactive Scrubbing Layer
-            val strokeColor = MaterialTheme.colorScheme.primary
-            val gradientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-            val highlightColor = MaterialTheme.colorScheme.tertiary
-            val avgGuideColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f)
-            
-            val targetXRatio = activeIndex / 6f
-            val currentTargetVal = activeDataset.getOrNull(activeIndex)?.second ?: 0.0
-            val targetYRatio = ((currentTargetVal / maxSpending).coerceIn(0.0, 1.0)).toFloat()
-
-            val animatedRatioX by animateFloatAsState(
-                targetValue = targetXRatio,
-                animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial(),
-                label = "scrubRatioX"
-            )
-
-            val animatedRatioY by animateFloatAsState(
-                targetValue = targetYRatio,
-                animationSpec = chartMotionSpec,
-                label = "scrubRatioY"
-            )
-
-            val animatedGlowRadius by animateDpAsState(
-                targetValue = if (isDragging) 18.dp else 12.dp,
-                animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-                label = "glowRadius"
-            )
-
-            val animatedDotRadius by animateDpAsState(
-                targetValue = if (isDragging) 9.dp else 6.dp,
-                animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-                label = "dotRadius"
-            )
-
-            var chartWidthPx by remember { mutableFloatStateOf(0f) }
-            val density = LocalDensity.current
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .testTag("SpendingTrendCanvas")
-                    .onGloballyPositioned { coordinates ->
-                        chartWidthPx = coordinates.size.width.toFloat()
-                    }
+            // Unified interactive column container so the soft tonal spotlight wraps BOTH the bar AND weekday pill!
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val columnSlotWidth = maxWidth / 7
+                Box(
+                    modifier = Modifier
+                        .offset(x = columnSlotWidth * spotlightSlot.value)
+                        .width(columnSlotWidth)
+                        .height(chartHeight + 52.dp)
+                        .graphicsLayer { alpha = spotlightAlpha.value }
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(spotlightColor)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 8.dp)
+                ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(chartHeight)
+                        .testTag("SpendingTrendCanvas")
                     .pointerInput(activeDataset) {
                         detectTapGestures(
-                            onPress = { offset ->
-                                isDragging = true
-                                val dayWidth = size.width / 6f
-                                val idx = (offset.x / dayWidth).roundToInt().coerceIn(0, 6)
-                                selectedIndex = idx
-                                tryAwaitRelease()
-                                isDragging = false
+                            onTap = { offset ->
+                                val idx = ((offset.x / size.width.coerceAtLeast(1)) * 7f).toInt().coerceIn(0, 6)
+                                selectedIndex = if (selectedIndex == idx) null else idx
                             }
                         )
                     }
@@ -455,241 +528,368 @@ fun DailySpendingLineChart(
                         detectDragGestures(
                             onDragStart = { offset ->
                                 isDragging = true
-                                val dayWidth = size.width / 6f
-                                selectedIndex = (offset.x / dayWidth).roundToInt().coerceIn(0, 6)
+                                selectedIndex = ((offset.x / size.width.coerceAtLeast(1)) * 7f).toInt().coerceIn(0, 6)
                             },
-                            onDragEnd = {
-                                isDragging = false
-                            },
-                            onDragCancel = {
-                                isDragging = false
-                            },
+                            onDragEnd = { isDragging = false },
+                            onDragCancel = { isDragging = false },
                             onDrag = { change, _ ->
-                                val dayWidth = size.width / 6f
-                                selectedIndex = (change.position.x / dayWidth).roundToInt().coerceIn(0, 6)
+                                selectedIndex = ((change.position.x / size.width.coerceAtLeast(1)) * 7f).toInt().coerceIn(0, 6)
                             }
                         )
                     }
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val width = size.width
-                    val height = size.height
+                val colors = MaterialTheme.colorScheme
+                val goalLineColor = colors.outlineVariant
+                val barSlotWidth = maxWidth / 7
+                val capsuleWidth = (barSlotWidth - 8.dp).coerceIn(22.dp, 44.dp)
 
-                    val dayWidth = width / 6f
-                    val points = pointRatios.mapIndexed { idx, ratio ->
-                        val x = idx * dayWidth
-                        val y = height * (1f - ratio.value.coerceIn(0f, 1f))
-                        Offset(x, y)
-                    }
-
-                    // 1. Draw horizontal grid lines
-                    val gridLinesCount = 4
-                    for (i in 0 until gridLinesCount) {
-                        val gridY = (height / (gridLinesCount - 1)) * i
+                // Subtle horizontal goal/average line spanning across all 7 capsules (behind badges)
+                if (goalRatio > 0.001f) {
+                    val density = LocalDensity.current
+                    val maxBarHeightPx = with(density) { maxBarHeight.toPx() }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val lineY = (size.height - maxBarHeightPx * goalRatio).coerceIn(0f, size.height)
                         drawLine(
-                            color = strokeColor.copy(alpha = 0.08f),
-                            start = Offset(0f, gridY),
-                            end = Offset(width, gridY),
-                            strokeWidth = 1.dp.toPx()
+                            color = goalLineColor.copy(alpha = goalLineColor.alpha * goalLineAlpha),
+                            start = Offset(0f, lineY),
+                            end = Offset(size.width, lineY),
+                            strokeWidth = 1.5.dp.toPx()
                         )
                     }
-
-                    // 1.5 Draw daily average reference guide line in DAILY mode
-                    val detailAlpha = dailyDetailAlpha.value.coerceIn(0f, 1f)
-                    if (detailAlpha > 0f && avgDailySpending > 0) {
-                        val avgY = height * (1f - averageRatio.value.coerceIn(0f, 1f))
-                        if (avgY in 0f..height) {
-                            drawLine(
-                                color = avgGuideColor.copy(alpha = avgGuideColor.alpha * detailAlpha),
-                                start = Offset(0f, avgY),
-                                end = Offset(width, avgY),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
-                            )
-                        }
-                    }
-
-                    // 2. In Daily Mode: Draw subtle vertical bar pillars for each day
-                    if (detailAlpha > 0f) {
-                        points.forEachIndexed { idx, pt ->
-                            val isSel = idx == activeIndex
-                            val barWidth = 14.dp.toPx()
-                            val barTop = pt.y
-                            val grayHeight = height * nonDailyRatios[idx].value.coerceIn(0f, 1f)
-                            val stackTop = (barTop - grayHeight).coerceAtLeast(0f)
-                            val barAlpha = if (isSel) 0.35f else 0.12f
-                            val left = pt.x - barWidth / 2
-                            val outline = Path().apply {
-                                addRoundRect(RoundRect(left, stackTop, left + barWidth, height,
-                                    CornerRadius(6.dp.toPx(), 6.dp.toPx())))
-                            }
-                            clipPath(outline) {
-                                drawRect(
-                                    color = Color.Gray.copy(alpha = (if (isSel) 0.65f else 0.42f) * detailAlpha),
-                                    topLeft = Offset(left, stackTop), size = Size(barWidth, (barTop - stackTop).coerceAtLeast(0f)))
-                                drawRect(
-                                    color = strokeColor.copy(alpha = barAlpha * detailAlpha),
-                                    topLeft = Offset(left, barTop), size = Size(barWidth, (height - barTop).coerceAtLeast(0f)))
-                            }
-                        }
-                    }
-
-                    // 3. Draw smooth Bezier curve line
-                    val linePath = Path()
-                    val fillPath = Path()
-
-                    if (points.isNotEmpty()) {
-                        linePath.moveTo(points[0].x, points[0].y)
-                        fillPath.moveTo(points[0].x, height)
-                        fillPath.lineTo(points[0].x, points[0].y)
-
-                        for (i in 0 until points.size - 1) {
-                            val p1 = points[i]
-                            val p2 = points[i + 1]
-                            val conX1 = p1.x + (p2.x - p1.x) / 2f
-                            val conY1 = p1.y
-                            val conX2 = p1.x + (p2.x - p1.x) / 2f
-                            val conY2 = p2.y
-
-                            linePath.cubicTo(conX1, conY1, conX2, conY2, p2.x, p2.y)
-                            fillPath.cubicTo(conX1, conY1, conX2, conY2, p2.x, p2.y)
-                        }
-
-                        fillPath.lineTo(points.last().x, height)
-                        fillPath.close()
-
-                        // Draw background gradient fill under line
-                        drawPath(
-                            path = fillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(gradientColor, Color.Transparent)
-                            )
-                        )
-
-                        // Draw bezier line path
-                        drawPath(
-                            path = linePath,
-                            color = strokeColor,
-                            style = Stroke(
-                                width = 3.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
-                        )
-                    }
-
-                    // 4. Draw vertical scrubbing indicator line & smooth animated gliding dot
-                    val animPointX = animatedRatioX * width
-                    val animPointY = height * (1f - animatedRatioY.coerceIn(0f, 1f))
-                    val animPoint = Offset(animPointX, animPointY)
-
-                    drawLine(
-                        color = highlightColor.copy(alpha = 0.55f),
-                        start = Offset(animPointX, 0f),
-                        end = Offset(animPointX, height),
-                        strokeWidth = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-                    )
-
-                    // Draw outer glow circle with Spring scale transition
-                    drawCircle(
-                        color = highlightColor.copy(alpha = 0.28f),
-                        radius = animatedGlowRadius.toPx(),
-                        center = animPoint
-                    )
-
-                    // Draw inner highlight circle with Spring transition
-                    drawCircle(
-                        color = highlightColor,
-                        radius = animatedDotRadius.toPx(),
-                        center = animPoint
-                    )
                 }
 
-                // 5. Interactive Floating Scrub Tooltip Badge
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = isDragging,
-                    enter = fadeIn(tween(120)) + scaleIn(com.example.vibefinance.theme.VibeMotion.fastSpatial()),
-                    exit = fadeOut(tween(120)) + scaleOut(spring(stiffness = Spring.StiffnessMediumLow)),
-                    modifier = Modifier.align(Alignment.TopStart)
+                // 7 ultra-rounded vertical pill capsules with staggered entrance & expressive selection
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    if (chartWidthPx > 0f) {
-                        val badgeWidth = with(density) { 92.dp.toPx() }
-                        val currX = animatedRatioX * chartWidthPx
-                        val clampedX = (currX - badgeWidth / 2f).coerceIn(4f, (chartWidthPx - badgeWidth - 4f).coerceAtLeast(4f))
-                        val animY = 180.dp.value * (1f - animatedRatioY)
-                        val clampedY = with(density) { (animY - 50).dp.toPx().coerceIn(4f, 100f) }
+                    activeDataset.forEachIndexed { idx, (date, amount) ->
+                        val dailyAmount = dailySpending.getOrNull(idx)?.second ?: 0.0
+                        val nonDailyAmount = if (chartMode == DailyChartMode.DAILY) spendingDays.getOrNull(idx)?.nonDaily ?: 0.0 else 0.0
+                        val isToday = date == today
+                        val isSelected = selectedIndex == idx
+                        val ratio = pointRatios[idx].value.coerceIn(0f, 1f)
+                        val nonDailyRatio = nonDailyRatios[idx].value.coerceIn(0f, 1f)
+                        val threshold = if (dailyBudgetGoal > 0.0) dailyBudgetGoal else avgDailySpending
+                        val isOverGoal = dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY && dailyAmount > dailyBudgetGoal
+                        val showSeal = threshold > 0.0 && !isOverGoal && (
+                            (chartMode == DailyChartMode.DAILY && dailyAmount <= threshold) ||
+                                (chartMode == DailyChartMode.CUMULATIVE && amount <= threshold * 7.0)
+                            ) && !(isToday && dailyAmount == 0.0 && dailyBudgetGoal == 0.0)
+                        val shouldDisplaySeal = (showSeal && dailyBudgetGoal > 0.0) || (showSeal && idx < 6 && dailyAmount > 0.0)
 
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shadowElevation = 6.dp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        // Strict Material 3 semantic color roles (zero ad-hoc lerp/hex):
+                        // primary/error = highest emphasis (selected or unfocused today)
+                        // primaryContainer/errorContainer = resting data bars
+                        val targetBarColor = when {
+                            isOverGoal && isSelected -> colors.error
+                            isOverGoal -> colors.errorContainer
+                            isSelected -> colors.primary
+                            isToday && !isFocused -> colors.primary
+                            amount <= 0.0 && nonDailyAmount <= 0.0 -> colors.surfaceContainerHighest
+                            else -> colors.primaryContainer
+                        }
+                        val barIsEmphasized = (isSelected || (isToday && !isFocused)) && !isOverGoal
+                        val animatedBarColor by animateColorAsState(
+                            targetValue = targetBarColor,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                            label = "barColor_$idx"
+                        )
+                        val entered = barEntered.getOrElse(idx) { true }
+                        val entranceScaleY by animateFloatAsState(
+                            targetValue = if (entered) 1f else 0f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL)
+                                com.example.vibefinance.theme.VibeMotion.defaultSpatial()
+                            else if (motion == com.example.vibefinance.ui.preferences.MotionLevel.REDUCED)
+                                com.example.vibefinance.theme.VibeMotion.fastEffects()
+                            else snap(),
+                            label = "barEntranceY_$idx"
+                        )
+                        val selectionScaleX by animateFloatAsState(
+                            targetValue = if (isSelected) (if (isDragging) 1.12f else 1.07f) else 1f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            label = "barSelectX_$idx"
+                        )
+                        val selectionScaleY by animateFloatAsState(
+                            targetValue = if (isSelected) (if (isDragging) 1.05f else 1.03f) else 1f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            label = "barSelectY_$idx"
+                        )
+                        val barAlpha by animateFloatAsState(
+                            targetValue = if (!isFocused || isSelected) 1f else 0.38f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                            label = "barAlpha_$idx"
+                        )
+                        val sealVisibility by animateFloatAsState(
+                            targetValue = if (entered && shouldDisplaySeal) 1f else 0f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            label = "sealVis_$idx"
+                        )
+                        val sealScale by animateFloatAsState(
+                            targetValue = if (!entered) 0f else if (isSelected) 1.14f else 1f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            label = "sealScale_$idx"
+                        )
+                        val sealMorphProgress by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            label = "sealMorph_$idx"
+                        )
+                        val sealRotation by animateFloatAsState(
+                            targetValue = if (isSelected) 15f else 0f,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            label = "sealRot_$idx"
+                        )
+                        val sealBg by animateColorAsState(
+                            targetValue = if (barIsEmphasized) colors.onPrimary else colors.primary,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                            label = "sealBg_$idx"
+                        )
+                        val sealFg by animateColorAsState(
+                            targetValue = if (barIsEmphasized) colors.primary else colors.onPrimary,
+                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                                snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                            label = "sealFg_$idx"
+                        )
+
+                        val minBarHeight = if (shouldDisplaySeal) 38.dp else 26.dp
+                        val totalRatio = (ratio + nonDailyRatio).coerceIn(0f, 1f)
+                        val targetCapsuleHeight = maxOf(minBarHeight, maxBarHeight * totalRatio)
+                        val sealSize = (capsuleWidth - 6.dp).coerceIn(18.dp, 28.dp)
+
+                        Box(
                             modifier = Modifier
-                                .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
-                                .width(92.dp)
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .zIndex(if (isSelected) 1f else 0f),
+                            contentAlignment = Alignment.BottomCenter
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            // Full-height subtle pill track (Google Health M3E style) so zero/low-spend days stay structured
+                            Box(
+                                modifier = Modifier
+                                    .width(capsuleWidth)
+                                    .height(maxBarHeight)
+                                    .graphicsLayer { scaleX = selectionScaleX }
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(colors.surfaceContainerHighest)
+                            )
+                            // Active filled capsule rising from bottom with staggered spring entrance & selection pop
+                            Box(
+                                modifier = Modifier
+                                    .width(capsuleWidth)
+                                    .height(targetCapsuleHeight)
+                                    .graphicsLayer {
+                                        alpha = barAlpha * entranceScaleY.coerceIn(0f, 1f)
+                                        scaleX = selectionScaleX
+                                        scaleY = (entranceScaleY * selectionScaleY).coerceAtLeast(0.01f)
+                                        transformOrigin = TransformOrigin(0.5f, 1f)
+                                    }
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(animatedBarColor)
                             ) {
-                                val currentVal = if (chartMode == DailyChartMode.CUMULATIVE) activeItem?.second ?: 0.0 else activeDailyItem?.second ?: 0.0
-                                Text(
-                                    text = activeItem?.first?.format(DateTimeFormatter.ofPattern("EEE, d MMM", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])) ?: "",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = String.format(Locale.US, "$%,.0f", currentVal),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1
-                                )
+                                // Smooth non-daily top cap inside DAILY mode pill
+                                val nonDailyFrac = (nonDailyRatio / (ratio + nonDailyRatio).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+                                if (nonDailyFrac > 0.002f && dailyDetailAlpha.value > 0.01f) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .fillMaxHeight(nonDailyFrac)
+                                            .align(Alignment.TopCenter)
+                                            .graphicsLayer { alpha = dailyDetailAlpha.value }
+                                            .background(colors.tertiaryContainer)
+                                    )
+                                }
+                            }
+                            // Unclipped scalloped/sunny checkmark seal riding smoothly at the top of the capsule
+                            if (sealVisibility > 0.01f) {
+                                val sealShape = scallopToSunnyShape(sealMorphProgress)
+                                Box(
+                                    modifier = Modifier
+                                        .width(capsuleWidth)
+                                        .height(targetCapsuleHeight)
+                                        .graphicsLayer {
+                                            val topPadPx = 4.dp.toPx()
+                                            val sealPx = sealSize.toPx()
+                                            val rawOffset = (1f - entranceScaleY * selectionScaleY) * size.height
+                                            translationY = rawOffset.coerceAtMost(
+                                                (size.height - sealPx - topPadPx * 2f).coerceAtLeast(0f)
+                                            )
+                                        },
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    Surface(
+                                        shape = sealShape,
+                                        color = sealBg,
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .size(sealSize)
+                                            .graphicsLayer {
+                                                alpha = sealVisibility.coerceIn(0f, 1f) * entranceScaleY.coerceIn(0f, 1f)
+                                                scaleX = sealScale * sealVisibility
+                                                scaleY = sealScale * sealVisibility
+                                                rotationZ = sealRotation
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = sealFg,
+                                                modifier = Modifier
+                                                    .size(sealSize * 0.56f)
+                                                    .graphicsLayer { rotationZ = -sealRotation }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // X-Axis Labels (Day name abbreviations with Spring scale & color transition)
+            // X-Axis Labels (Circular highlighted badge on Today / Selected day, matching Google Health)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 last7Days.forEachIndexed { idx, date ->
-                    val dayAbbrev = date.format(DateTimeFormatter.ofPattern("E", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])).take(3)
-                    val isSelected = activeIndex == idx
+                    val dayAbbrev = date.format(
+                        DateTimeFormatter.ofPattern("E", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+                    ).take(2)
+                    val isSelected = selectedIndex == idx
+                    val isToday = date == today
 
+                    val pillBg by animateColorAsState(
+                        targetValue = when {
+                            isSelected -> MaterialTheme.colorScheme.inverseSurface
+                            isToday -> MaterialTheme.colorScheme.secondaryContainer
+                            else -> Color.Transparent
+                        },
+                        animationSpec = tween(180),
+                        label = "dayPillBg_$idx"
+                    )
                     val labelColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        animationSpec = androidx.compose.animation.core.tween(200),
+                        targetValue = when {
+                            isSelected -> MaterialTheme.colorScheme.inverseOnSurface
+                            isToday -> MaterialTheme.colorScheme.onSecondaryContainer
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(180),
                         label = "labelColor_$idx"
                     )
+
                     val labelScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.2f else 1.0f,
-                        animationSpec = com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-                        label = "labelScale_$idx"
+                        targetValue = if (isSelected) 1.08f else 1.0f,
+                        animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+                            snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                        label = "dayPillScale_$idx"
                     )
 
-                    Text(
-                        text = dayAbbrev,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
-                        color = labelColor,
+                    Box(
                         modifier = Modifier
-                            .graphicsLayer {
-                                scaleX = labelScale
-                                scaleY = labelScale
-                            }
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable {
-                                selectedIndex = idx
-                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                            }
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                selectedIndex = if (selectedIndex == idx) null else idx
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(26.dp)
+                                .widthIn(min = 28.dp)
+                                .graphicsLayer {
+                                    scaleX = labelScale
+                                    scaleY = labelScale
+                                }
+                                .clip(CircleShape)
+                                .background(pillBg)
+                                .padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dayAbbrev,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                color = labelColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Bottom M3E Status Pill Row (mirrors Google Health's "301 cal left" / "Goal met" pill)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val statusBg = if (dailyBudgetGoal > 0.0 && onTargetCount >= 5) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
+                val statusFg = if (dailyBudgetGoal > 0.0 && onTargetCount >= 5) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                val statusLabel = if (dailyBudgetGoal > 0.0) {
+                    stringResource(R.string.trend_within_budget_count, onTargetCount, 7)
+                } else {
+                    stringResource(R.string.trend_daily_avg_pill, String.format(Locale.US, "$%,.0f", avgDailySpending))
+                }
+                Surface(shape = CircleShape, color = statusBg) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusFg,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Text(
+                        text = stringResource(R.string.trend_total_7d_pill, String.format(Locale.US, "$%,.0f", total7d)),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+                val nonDailySelected = spendingDays.getOrNull(activeIndex)?.nonDaily ?: 0.0
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (nonDailySelected > 0.0) 1f else 0.7f)
+                ) {
+                    Text(
+                        text = stringResource(R.string.non_daily_expense_badge) + ": " +
+                            String.format(Locale.US, "$%,.2f", nonDailySelected),
+                        modifier = Modifier
+                            .testTag("SpendingTrendNonDailyValue")
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

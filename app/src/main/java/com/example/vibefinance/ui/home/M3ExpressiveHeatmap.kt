@@ -3,10 +3,16 @@ package com.example.vibefinance.ui.home
 import com.example.vibefinance.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,15 +36,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.vibefinance.data.entity.TransactionEntity
 import com.example.vibefinance.theme.JetBrainsMonoFontFamily
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -311,6 +326,57 @@ private fun HeroStreakCard(
     }
 
     val glowColor = Color(0xFFF59E0B) // Amber Glow for Streaks
+    val syncGreen = Color(0xFF10B981)
+    val motion = LocalExperience.current.motion
+    val flameTilt = remember { Animatable(0f) }
+    val flameScale = remember { Animatable(1f) }
+    val syncRipple = remember { Animatable(0f) }
+    val statsEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    val pillTwoEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+
+    LaunchedEffect(matrix.currentStreak, motion) {
+        when (motion) {
+            MotionLevel.MINIMAL -> {
+                statsEntrance.snapTo(1f)
+                pillTwoEntrance.snapTo(1f)
+                flameTilt.snapTo(0f)
+                flameScale.snapTo(1f)
+                syncRipple.snapTo(0f)
+            }
+            MotionLevel.REDUCED -> {
+                launch { statsEntrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+                delay(50L)
+                pillTwoEntrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+            }
+            MotionLevel.FULL -> {
+                launch {
+                    delay(60L)
+                    statsEntrance.animateTo(1f, VibeMotion.defaultSpatial())
+                }
+                launch {
+                    delay(140L)
+                    pillTwoEntrance.animateTo(1f, VibeMotion.defaultSpatial())
+                }
+                launch {
+                    delay(220L)
+                    syncRipple.snapTo(0f)
+                    syncRipple.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+                    syncRipple.snapTo(0f)
+                }
+                if (matrix.currentStreak > 0) {
+                    delay(180L)
+                    launch {
+                        flameScale.animateTo(1.22f, tween(130, easing = FastOutSlowInEasing))
+                        flameScale.animateTo(1f, VibeMotion.fastSpatial())
+                    }
+                    flameTilt.animateTo(-11f, tween(95, easing = FastOutSlowInEasing))
+                    flameTilt.animateTo(9f, tween(115, easing = FastOutSlowInEasing))
+                    flameTilt.animateTo(-4f, tween(95, easing = FastOutSlowInEasing))
+                    flameTilt.animateTo(0f, VibeMotion.fastSpatial())
+                }
+            }
+        }
+    }
 
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -347,7 +413,15 @@ private fun HeroStreakCard(
                             imageVector = Icons.Default.LocalFireDepartment,
                             contentDescription = null,
                             tint = glowColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(0.5f, 0.85f)
+                                    rotationZ = flameTilt.value
+                                    val s = flameScale.value
+                                    scaleX = 1f + (s - 1f) * 0.45f
+                                    scaleY = s
+                                }
                         )
                         Text(
                             text = stringResource(R.string.loc_budget_streak, matrix.currentStreak),
@@ -367,8 +441,18 @@ private fun HeroStreakCard(
                     Box(
                         modifier = Modifier
                             .size(8.dp)
+                            .drawBehind {
+                                val r = syncRipple.value
+                                if (r > 0.001f && r < 0.999f) {
+                                    val baseRadius = size.minDimension / 2f
+                                    drawCircle(
+                                        color = syncGreen.copy(alpha = (1f - r) * 0.5f),
+                                        radius = baseRadius + r * 9.dp.toPx()
+                                    )
+                                }
+                            }
                             .clip(CircleShape)
-                            .background(Color(0xFF10B981))
+                            .background(syncGreen)
                     )
                     Text(
                         text = stringResource(R.string.loc_live_sync),
@@ -402,7 +486,12 @@ private fun HeroStreakCard(
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.ExtraBold,
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.graphicsLayer {
+                            val p = statsEntrance.value
+                            alpha = p.coerceIn(0f, 1f)
+                            translationY = (1f - p) * 10.dp.toPx()
+                        }
                     )
                 }
 
@@ -413,7 +502,15 @@ private fun HeroStreakCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        modifier = Modifier.graphicsLayer {
+                            val p = statsEntrance.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val s = 0.9f + 0.1f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 8.dp.toPx()
+                        }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -438,7 +535,15 @@ private fun HeroStreakCard(
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        modifier = Modifier.graphicsLayer {
+                            val p = pillTwoEntrance.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val s = 0.9f + 0.1f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 8.dp.toPx()
+                        }
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -475,6 +580,22 @@ private fun HeatmapGridSection(
     onCellClick: (LocalDate) -> Unit
 ) {
     val scrollState = rememberScrollState()
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val weekCount = matrix.weeks.size
+    val maxDiag = ((weekCount - 1).coerceAtLeast(0) + 6).coerceAtLeast(1)
+    val waveClock = remember(weekCount) {
+        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
+    }
+    val waveEasing = remember { CubicBezierEasing(0.34f, 1.32f, 0.64f, 1f) }
+    LaunchedEffect(motion, weekCount) {
+        when (motion) {
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> waveClock.snapTo(1f)
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED ->
+                waveClock.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL ->
+                waveClock.animateTo(1f, tween(durationMillis = 760, easing = LinearEasing))
+        }
+    }
 
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val weekdayLabels = java.time.DayOfWeek.values().map {
@@ -515,7 +636,7 @@ private fun HeatmapGridSection(
             // Fixed Weekday Labels on Left
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(end = 8.dp)
+                modifier = Modifier.padding(end = 8.dp, top = 4.dp, bottom = 4.dp)
             ) {
                 weekdayLabels.forEach { label ->
                     Box(
@@ -541,19 +662,41 @@ private fun HeatmapGridSection(
                 Row(
                     modifier = sourceModifier.testTag("HabitHeatmapScroll")
                         .horizontalScroll(scrollState)
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    matrix.weeks.forEach { week ->
+                    matrix.weeks.forEachIndexed { weekIdx, week ->
+                        val weekHasSelection = week.any { it.date == selectedDate }
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.zIndex(if (weekHasSelection) 1f else 0f)
                         ) {
-                            week.forEach { dayData ->
+                            week.forEachIndexed { dayIdx, dayData ->
+                                val diagRatio = (weekIdx + dayIdx).toFloat() / maxDiag.toFloat()
+                                val tileWaveModifier = Modifier.graphicsLayer {
+                                    val span = 0.34f
+                                    val start = diagRatio * (1f - span)
+                                    val p = waveClock.value
+                                    val localT = ((p - start) / span).coerceIn(0f, 1f)
+                                    if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                                        val eased = waveEasing.transform(localT)
+                                        val s = 0.45f + 0.55f * eased
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = localT
+                                        val drift = (1f - eased) * (-3.dp.toPx())
+                                        translationX = drift
+                                        translationY = drift
+                                    } else {
+                                        alpha = p.coerceIn(0f, 1f)
+                                    }
+                                }
                                 HeatmapTile(
                                     dayData = dayData,
                                     isSelected = dayData.date == selectedDate,
                                     shapeMode = tileShapeMode,
                                     isDark = isDark,
+                                    modifier = tileWaveModifier,
                                     onClick = { onCellClick(dayData.date) }
                                 )
                             }
@@ -571,6 +714,7 @@ private fun HeatmapTile(
     isSelected: Boolean,
     shapeMode: HeatmapTileShape,
     isDark: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -616,8 +760,9 @@ private fun HeatmapTile(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(18.dp)
+            .zIndex(if (isSelected) 1f else 0f)
             .scale(scale)
             .clip(shape)
             .background(color = animatedColor, shape = shape)

@@ -475,10 +475,10 @@ class HomeScreenBentoTest {
             )
         }
 
-        // 3. Verify Left column cards
+        // 3. Verify Left column cards (daily-period / 起始預算 removed)
         val leftKeys = allOrder.filter { it in LEFT_COLUMN_CARD_KEYS }
         assertEquals(
-            listOf("daily-hero", "daily-period", "daily-transactions", "daily-spending-chart"),
+            listOf("daily-hero", "daily-transactions", "daily-spending-chart"),
             leftKeys
         )
 
@@ -499,12 +499,12 @@ class HomeScreenBentoTest {
         val leftKeys = defaultOrder.filter { it in LEFT_COLUMN_CARD_KEYS }.toMutableList()
         val rightKeys = defaultOrder.filter { it in RIGHT_COLUMN_CARD_KEYS }.toMutableList()
 
-        // Swap first two left cards: daily-hero and daily-period
+        // Swap first two left cards: daily-hero and daily-transactions
         java.util.Collections.swap(leftKeys, 0, 1)
         val combinedOrderAfterLeftSwap = leftKeys + rightKeys
 
         assertEquals(
-            listOf("daily-period", "daily-hero", "daily-transactions", "daily-spending-chart"),
+            listOf("daily-transactions", "daily-hero", "daily-spending-chart"),
             combinedOrderAfterLeftSwap.filter { it in LEFT_COLUMN_CARD_KEYS }
         )
         assertEquals(
@@ -517,7 +517,7 @@ class HomeScreenBentoTest {
         val combinedOrderAfterRightSwap = leftKeys + rightKeys
 
         assertEquals(
-            listOf("daily-period", "daily-hero", "daily-transactions", "daily-spending-chart"),
+            listOf("daily-transactions", "daily-hero", "daily-spending-chart"),
             combinedOrderAfterRightSwap.filter { it in LEFT_COLUMN_CARD_KEYS }
         )
         assertEquals(
@@ -550,7 +550,7 @@ class HomeScreenBentoTest {
         val allOrder = com.example.vibefinance.ui.DEFAULT_DAILY_CARD_ORDER
         val totalCardsInPartition = LEFT_COLUMN_CARD_KEYS.size + RIGHT_COLUMN_CARD_KEYS.size
         assertEquals(allOrder.size, totalCardsInPartition)
-        assertEquals(4, LEFT_COLUMN_CARD_KEYS.size)
+        assertEquals(3, LEFT_COLUMN_CARD_KEYS.size)
         assertEquals(4, RIGHT_COLUMN_CARD_KEYS.size)
     }
 

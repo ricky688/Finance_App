@@ -6,6 +6,8 @@ import com.example.vibefinance.ui.common.rememberExpressiveCardPress
 import com.example.vibefinance.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -27,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +39,11 @@ import com.example.vibefinance.ai.ForecastStatus
 import com.example.vibefinance.ai.VibeForecastEngine
 import com.example.vibefinance.data.entity.TransactionEntity
 import com.example.vibefinance.data.repository.DailyBudgetInfo
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -60,6 +69,42 @@ fun VibeForecastCard(
         animationSpec = tween(durationMillis = 500),
         label = "forecastAccent"
     )
+    val motion = LocalExperience.current.motion
+    val sparkleSpin = remember { Animatable(if (motion == MotionLevel.FULL) -90f else 0f) }
+    val sparkleScale = remember { Animatable(if (motion == MotionLevel.FULL) 0.65f else 1f) }
+    val trendGlide = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    val velocityPop = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    val isPositive = forecast.projectedEndBalance >= 0
+    LaunchedEffect(isPositive, motion) {
+        when (motion) {
+            MotionLevel.MINIMAL -> {
+                sparkleSpin.snapTo(0f)
+                sparkleScale.snapTo(1f)
+                trendGlide.snapTo(1f)
+                velocityPop.snapTo(1f)
+            }
+            MotionLevel.REDUCED -> {
+                launch { velocityPop.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                trendGlide.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+            }
+            MotionLevel.FULL -> {
+                launch {
+                    delay(80L)
+                    velocityPop.animateTo(1f, VibeMotion.defaultSpatial())
+                }
+                launch {
+                    delay(120L)
+                    sparkleSpin.snapTo(-90f)
+                    sparkleScale.snapTo(0.7f)
+                    launch { sparkleScale.animateTo(1f, VibeMotion.fastSpatial()) }
+                    sparkleSpin.animateTo(0f, VibeMotion.defaultSpatial())
+                }
+                delay(140L)
+                trendGlide.snapTo(0f)
+                trendGlide.animateTo(1f, VibeMotion.defaultSpatial())
+            }
+        }
+    }
 
     val cardBg = if (isDark) Color(0xFF1E222B) else Color(0xFFF4F6FB)
     val cardBorder = if (isDark) BorderStroke(1.dp, animatedAccent.copy(alpha = 0.3f)) else BorderStroke(1.dp, animatedAccent.copy(alpha = 0.25f))
@@ -115,7 +160,14 @@ fun VibeForecastCard(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
                                 tint = animatedAccent,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer {
+                                        rotationZ = sparkleSpin.value
+                                        val s = sparkleScale.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
@@ -132,7 +184,14 @@ fun VibeForecastCard(
                     // Velocity badge
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = animatedAccent.copy(alpha = 0.15f)
+                        color = animatedAccent.copy(alpha = 0.15f),
+                        modifier = Modifier.graphicsLayer {
+                            val p = velocityPop.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val s = 0.86f + 0.14f * p
+                            scaleX = s
+                            scaleY = s
+                        }
                     ) {
                         Text(
                             text = stringResource(R.string.loc_daily_velocity, forecast.actualDailyVelocity),
@@ -173,10 +232,20 @@ fun VibeForecastCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = if (forecast.projectedEndBalance >= 0) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
+                            imageVector = if (isPositive) Icons.Default.TrendingUp else Icons.Default.TrendingDown,
                             contentDescription = null,
                             tint = animatedAccent,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer {
+                                    val p = trendGlide.value
+                                    alpha = p.coerceIn(0f, 1f)
+                                    if (motion == MotionLevel.FULL) {
+                                        val d = (1f - p) * 10.dp.toPx()
+                                        translationX = -d
+                                        translationY = if (isPositive) d else -d
+                                    }
+                                }
                         )
                         Text(
                             text = if (forecast.status == ForecastStatus.EXCELLENT_SAVINGS) stringResource(R.string.loc_excellent_savings) else if (forecast.status == ForecastStatus.STEADY_PACE) stringResource(R.string.loc_steady_pace) else stringResource(R.string.loc_overspend_warning),

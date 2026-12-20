@@ -79,7 +79,7 @@ class AdaptiveMainFrameTest {
                 rule.onNodeWithTag("MainNavigationRail").assertDoesNotExist()
                 continue
             }
-            assertTrue(rule.onNodeWithTag("MainNavigationRail").fetchSemanticsNode().boundsInRoot.width == 16f)
+            assertTrue(rule.onNodeWithTag("MainNavigationRail").fetchSemanticsNode().boundsInRoot.width == 18f)
             rule.onNodeWithTag("RailNav_ACCOUNTS").assertIsSelected()
             rule.onNodeWithTag("RailActiveIndicatorPill").assertIsDisplayed()
             TabItem.entries.forEach { rule.onNodeWithTag("RailNav_${it.name}").assertIsDisplayed() }
@@ -142,7 +142,7 @@ class AdaptiveMainFrameTest {
             val bounds = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             assertTrue("48dp touch target for $tag", bounds.height >= 12f && bounds.width >= 12f)
         }
-        assertTrue("64dp rail at fixture density", railBounds.width == 16f)
+        assertTrue("72dp rail at fixture density", railBounds.width == 18f)
         val startGap = dock.left - railBounds.left
         val endGap = contentBounds.left - dock.right
         assertTrue("Dock gutters must match to pixel rounding", kotlin.math.abs(startGap - endGap) <= 1f)

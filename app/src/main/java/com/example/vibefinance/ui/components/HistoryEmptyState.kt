@@ -1,5 +1,8 @@
 package com.example.vibefinance.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,9 +14,15 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -29,8 +38,26 @@ fun HistoryEmptyState(
     onAddTransaction: (() -> Unit)? = null,
     onViewAllRecords: (() -> Unit)? = null
 ) {
-    Column(modifier.fillMaxWidth().testTag("HistoryEmptyState"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val motion = LocalExperience.current.motion
+    val entrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    LaunchedEffect(message, motion) {
+        when (motion) {
+            MotionLevel.MINIMAL -> entrance.snapTo(1f)
+            MotionLevel.REDUCED -> entrance.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            MotionLevel.FULL -> entrance.animateTo(1f, VibeMotion.defaultSpatial())
+        }
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = entrance.value
+                alpha = p.coerceIn(0f, 1f)
+                if (motion == MotionLevel.FULL) translationY = (1f - p) * 14.dp.toPx()
+            }
+            .testTag("HistoryEmptyState"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(message, Modifier.fillMaxWidth().testTag("HistoryEmptyMessage"),
                 style = MaterialTheme.typography.bodyMedium,

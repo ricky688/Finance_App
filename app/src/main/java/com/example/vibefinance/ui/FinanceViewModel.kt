@@ -85,7 +85,6 @@ data class FinanceUiState(
 
 val DEFAULT_DAILY_CARD_ORDER = listOf(
     "daily-hero",
-    "daily-period",
     "daily-bento",
     "daily-category-budgets",
     "daily-transactions",
@@ -97,6 +96,11 @@ val DEFAULT_DAILY_CARD_ORDER = listOf(
 // MVI Intents
 sealed interface FinanceIntent {
     data object SeedMockData : FinanceIntent
+    data class SetCategoryBudgets(
+        val startDate: Long,
+        val endDate: Long,
+        val limits: Map<String, Double>
+    ) : FinanceIntent
     data class SetCustomPeriodBudget(
         val amount: Double,
         val startDate: Long,
@@ -434,6 +438,18 @@ class FinanceViewModel @Inject constructor(
                         _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(R.string.feedback_database_reset)))
                     } catch (e: Exception) {
                         _uiState.update { it.copy(error = e.localizedMessage, isLoading = false) }
+                    }
+                }
+                is FinanceIntent.SetCategoryBudgets -> {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            budgetRepository.setCategoryBudgets(intent.startDate, intent.endDate, intent.limits)
+                        }
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        _uiEvents.emit(FinanceUiEvent.ShowToast(application.appString(
+                            R.string.feedback_error, e.localizedMessage ?: e.javaClass.simpleName
+                        )))
                     }
                 }
                 is FinanceIntent.SetCustomPeriodBudget -> {
@@ -1011,7 +1027,8 @@ class FinanceViewModel @Inject constructor(
                 amount = currentInfo.totalMonthlyBudget,
                 startDate = currentInfo.startDate,
                 endDate = currentInfo.endDate,
-                rolloverMode = mode
+                rolloverMode = mode,
+                categoryBudgets = currentInfo.categoryBudgets.associate { it.symbol.name to it.budgetAmount }
             )
         )
     }

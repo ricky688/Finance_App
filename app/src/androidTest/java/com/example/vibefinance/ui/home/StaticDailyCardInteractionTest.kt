@@ -33,8 +33,8 @@ class StaticDailyCardInteractionTest {
             DailySpendingLineChart(FinanceUiState(isLoading = false), Modifier.testTag("trend"))
         } }
         assertNoCardHover("trend")
-        rule.onNodeWithText("Daily").assertHasClickAction().performClick()
-        rule.onNodeWithText("Cumulative").assertHasClickAction().performClick()
+        rule.onNodeWithTag("SpendingTrendMode_DAILY").assertHasClickAction().performClick()
+        rule.onNodeWithTag("SpendingTrendMode_CUMULATIVE").assertHasClickAction().performClick()
     }
 
     @Test fun rhythmAndCalendarKeepTactilePressWithoutHoverAndSwitcherRemainsInteractive() {
@@ -44,9 +44,10 @@ class StaticDailyCardInteractionTest {
                     System.currentTimeMillis(), System.currentTimeMillis() + 86400000L)), Modifier.testTag("calendar"))
         } }
         assertNoCardHover("calendar")
-        rule.onNodeWithText("Month", substring = true).performClick()
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        rule.onNodeWithText(context.getString(com.example.vibefinance.R.string.loc_month)).performClick()
         assertNoCardHover("calendar")
-        rule.onNodeWithText("Habit", substring = true).performClick()
+        rule.onNodeWithText(context.getString(com.example.vibefinance.R.string.loc_habit)).performClick()
         assertNoCardHover("calendar")
     }
 
@@ -63,8 +64,8 @@ class StaticDailyCardInteractionTest {
         val opened = mutableListOf<String>()
         rule.setContent { MaterialTheme(if (dark) darkColorScheme() else lightColorScheme()) {
             CategoryDonutChart(FinanceUiState(isLoading = false, transactions = listOf(
-                TransactionEntity(id = 1, amount = 20.0, category = "Transport", accountId = 1, timestamp = 0),
-                TransactionEntity(id = 2, amount = 10.0, category = "Food", accountId = 1, timestamp = 0)
+                TransactionEntity(id = 1, amount = 20.0, category = "Transport", accountId = 1, timestamp = System.currentTimeMillis()),
+                TransactionEntity(id = 2, amount = 10.0, category = "Food", accountId = 1, timestamp = System.currentTimeMillis())
             )), onCategoryClick = { opened.add(it) })
         } }
         assertNoCardHover("DailyCategoryAnalyticsCard")
@@ -79,10 +80,19 @@ class StaticDailyCardInteractionTest {
         title.performMouseInput { click(); exit() }
         rule.runOnIdle { assertEquals(listOf("Transport"), opened) }
         rule.onNodeWithTag("DailyCategoryAnalyticsItem_Food").performMouseInput { enter(center); click(); exit() }
-        rule.runOnIdle { assertEquals(listOf("Transport", "Food"), opened) }
-        // The title retains its existing selected-category destination.
+        val food = rule.onNodeWithTag("DailyCategoryAnalyticsItem_Food")
+        food.assertIsSelected()
+        rule.runOnIdle { assertEquals(listOf("Transport"), opened) }
+        // Selection previews the amount. Only the heading opens the filtered history.
         title.performMouseInput { enter(center); click(); exit() }
-        rule.runOnIdle { assertEquals(listOf("Transport", "Food", "Food"), opened) }
+        rule.runOnIdle { assertEquals(listOf("Transport", "Food"), opened) }
+        food.performClick().assertIsNotSelected()
+        val ring = rule.onNodeWithTag("DailyCategoryDonutRing", useUnmergedTree = true)
+        ring.performTouchInput { click(Offset(width * .12f, height * .5f)) }
+        food.assertIsSelected()
+        rule.onNodeWithTag("DailyCategoryScope_1").performClick()
+        food.assertIsNotSelected()
+        rule.onNodeWithTag("DailyCategoryScope_1").assertIsSelected()
     }
 
     @Test fun emptyCategoryAnalyticsKeepsTactilePressWithoutNavigation() {

@@ -1,6 +1,7 @@
 package com.example.vibefinance.ui.home
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.BorderStroke
@@ -15,14 +16,18 @@ import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -42,10 +47,27 @@ import java.util.Locale
 fun CategoryBudgetsCard(
     budgetInfo: DailyBudgetInfo,
     onOpenBudgetDialog: () -> Unit,
-    onSaveCategoryBudgets: (Map<String, Double>) -> Unit = {},
+    onSaveCategoryBudgets: (Map<String, Double>) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showEditSheet by rememberSaveable { mutableStateOf(false) }
+    var showEditSheet by rememberSaveable(budgetInfo.startDate, budgetInfo.endDate) { mutableStateOf(false) }
+
+    if (showEditSheet) {
+        var pending by remember { mutableStateOf<Map<String, Double>?>(null) }
+        val saved = budgetInfo.categoryBudgets.associate { it.symbol.name to it.budgetAmount }
+        LaunchedEffect(pending, saved) {
+            if (pending == saved) showEditSheet = false
+        }
+        EditCategoryBudgetsSheet(
+            budgetInfo = budgetInfo,
+            onDismiss = { showEditSheet = false },
+            onSave = { inputs ->
+                val limits = inputs.filterValues { it > 0.0 }
+                pending = limits
+                if (limits != saved) onSaveCategoryBudgets(limits)
+            }
+        )
+    }
 
     val handleOpenSheet = {
         if (budgetInfo.totalMonthlyBudget > 0.0) {
@@ -64,6 +86,75 @@ fun CategoryBudgetsCard(
     val totalPeriodBudget = budgetInfo.totalMonthlyBudget
     val totalAllocated = categoryBudgets.sumOf { it.budgetAmount }
     val unallocated = (totalPeriodBudget - totalAllocated).coerceAtLeast(0.0)
+
+    if (categoryBudgets.isEmpty()) {
+        val compactPress = rememberExpressiveCardPress(restingCorner = 24.dp, pressedCorner = 16.dp)
+        Surface(
+            shape = compactPress.shape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("CategoryBudgetsCard")
+                .expressiveCardClickable(
+                    pressState = compactPress,
+                    rippleColor = MaterialTheme.colorScheme.primary,
+                    onClick = handleOpenSheet
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.PieChart,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.loc_category_budgets_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = stringResource(R.string.category_budget_compact_cta),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                com.example.vibefinance.ui.components.CompletePressButton(
+                    onClick = handleOpenSheet,
+                    shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.loc_category_budgets_setup),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        return
+    }
 
     Surface(
         shape = pressState.shape,
@@ -189,38 +280,57 @@ fun CategoryBudgetsCard(
                     }
                 }
             } else {
+                val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+                val rowEntered = remember(categoryBudgets.size) {
+                    MutableList(categoryBudgets.size) {
+                        motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
+                    }.toMutableStateList()
+                }
+                LaunchedEffect(motion, categoryBudgets.size) {
+                    if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                        for (i in rowEntered.indices) rowEntered[i] = true
+                    } else {
+                        for (i in rowEntered.indices) {
+                            if (!rowEntered[i]) {
+                                kotlinx.coroutines.delay(if (i == 0) 40L else 45L)
+                                rowEntered[i] = true
+                            }
+                        }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    categoryBudgets.forEach { progress ->
-                        CategoryBudgetRow(progress = progress)
+                    categoryBudgets.forEachIndexed { index, progress ->
+                        CategoryBudgetRow(
+                            progress = progress,
+                            entered = rowEntered.getOrElse(index) { true }
+                        )
                     }
                 }
             }
         }
-    }
-
-    if (showEditSheet) {
-        EditCategoryBudgetsSheet(
-            budgetInfo = budgetInfo,
-            onDismiss = { showEditSheet = false },
-            onSave = { newMap ->
-                onSaveCategoryBudgets(newMap)
-                showEditSheet = false
-            }
-        )
     }
 }
 
 @Composable
 private fun CategoryBudgetRow(
     progress: CategoryBudgetProgress,
+    entered: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val progressSpec = when (motion) {
+        com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial<Float>()
+        com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects<Float>()
+        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap<Float>()
+    }
+    val rowEntrance by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = progressSpec,
+        label = "categoryBudgetRowEntrance_${progress.symbol.name}"
+    )
     val animatedProgress by animateFloatAsState(
-        targetValue = progress.progressRatio.coerceIn(0f, 1f),
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        targetValue = if (entered) progress.progressRatio.coerceIn(0f, 1f) else 0f,
+        animationSpec = progressSpec,
         label = "categoryBudgetProgress_${progress.symbol.name}"
     )
 
@@ -246,7 +356,12 @@ private fun CategoryBudgetRow(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.5f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = rowEntrance.coerceIn(0f, 1f)
+                translationY = (1f - rowEntrance) * 10.dp.toPx()
+            }
     ) {
         Row(
             modifier = Modifier

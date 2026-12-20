@@ -1,7 +1,9 @@
 package com.example.vibefinance.ui.history
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -10,8 +12,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.vibefinance.R
@@ -31,6 +35,8 @@ internal fun HistoryOverview(
     accountId: Long?,
     onAdd: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    periodCard: (@Composable () -> Unit)? = null,
+    analyticsCard: (@Composable () -> Unit)? = null,
 ) {
     val (income, expense) = remember(records, accountId) {
         var income = 0.0
@@ -42,31 +48,72 @@ internal fun HistoryOverview(
         }
         income to expense
     }
-    StaggeredPane(modifier.widthIn(max = 520.dp).testTag("HistoryOverview")) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            val scroll = rememberScrollState()
-            ScrollBlurContainer(scroll, vertical = true) { edges ->
-                Column(
-                    edges.verticalScroll(scroll).padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+    StaggeredPane(modifier.fillMaxSize().testTag("HistoryOverview")) {
+        val scroll = rememberScrollState()
+        ScrollBlurContainer(scroll, vertical = true) { edges ->
+            Column(
+                edges.fillMaxSize().verticalScroll(scroll).padding(bottom = 100.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().paneEntrance(0),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 ) {
-                    Text(stringResource(R.string.history_results_count, records.size),
-                        Modifier.paneEntrance(0), style = MaterialTheme.typography.titleLarge)
-                    OverviewAmount(R.string.total_income_label, income, Modifier.paneEntrance(1))
-                    OverviewAmount(R.string.total_expense_label, expense, Modifier.paneEntrance(2))
-                    Text(stringResource(R.string.adaptive_choose_record),
-                        Modifier.paneEntrance(3), style = MaterialTheme.typography.bodyMedium)
-                    if (onAdd != null) {
-                        CompletePressFilledTonalButton(
-                            onClick = onAdd, modifier = Modifier.paneEntrance(4),
-                            shapes = AppButtonDefaults.shapes()
+                    Column(
+                        Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.analytics_add_transaction))
+                            Text(
+                                stringResource(R.string.history_results_count, records.size),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (onAdd != null) {
+                                CompletePressFilledTonalButton(
+                                    onClick = onAdd,
+                                    shapes = AppButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.Add, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        stringResource(R.string.analytics_add_transaction),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OverviewAmount(
+                                label = R.string.total_income_label,
+                                amount = income,
+                                amountColor = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OverviewAmount(
+                                label = R.string.total_expense_label,
+                                amount = expense,
+                                amountColor = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
+                }
+                if (periodCard != null) {
+                    Box(Modifier.fillMaxWidth().paneEntrance(1)) { periodCard() }
+                }
+                if (analyticsCard != null) {
+                    Box(Modifier.fillMaxWidth().paneEntrance(2)) { analyticsCard() }
                 }
             }
         }
@@ -74,13 +121,31 @@ internal fun HistoryOverview(
 }
 
 @Composable
-private fun OverviewAmount(label: Int, amount: Double, modifier: Modifier) {
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
-            Text(if (LocalExperience.current.hideAmounts) "••••" else CurrencyEngine.formatHkd(amount), style = MaterialTheme.typography.headlineMedium,
-                maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 28.sp))
+private fun OverviewAmount(
+    label: Int,
+    amount: Double,
+    amountColor: Color,
+    modifier: Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                stringResource(label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                if (LocalExperience.current.hideAmounts) "••••" else CurrencyEngine.formatHkd(amount),
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = amountColor,
+                maxLines = 1,
+                autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 22.sp)
+            )
         }
     }
 }

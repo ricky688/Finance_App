@@ -7,7 +7,6 @@ import com.example.vibefinance.ui.components.AppButtonDefaults
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.res.stringResource
 import com.example.vibefinance.R
-import com.example.vibefinance.theme.MotionTokens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,37 +16,26 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import com.example.vibefinance.ui.main.measuredContentPlan
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.vibefinance.ui.common.bouncyClickable
 import com.example.vibefinance.ui.common.rememberExpressiveCardPress
 import com.example.vibefinance.ui.common.expressiveCardClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,7 +48,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +66,7 @@ import com.example.vibefinance.theme.BentoCardShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,7 +79,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -109,6 +96,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
@@ -122,6 +110,7 @@ import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -134,11 +123,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -336,7 +325,6 @@ internal fun categoryAnalyticsKey(category: String): Any =
 
 val LEFT_COLUMN_CARD_KEYS = setOf(
     "daily-hero",
-    "daily-period",
     "daily-transactions",
     "daily-spending-chart"
 )
@@ -702,23 +690,30 @@ fun HomeScreen(
                                 item(key = "daily-dual-column-body") {
                                     val density = LocalDensity.current
                                     var leftColumnHeightPx by remember { mutableIntStateOf(0) }
+                                    var rightColumnHeightPx by remember { mutableIntStateOf(0) }
                                     var rightHeaderHeightPx by remember { mutableIntStateOf(0) }
                                     val otherRightCardHeights = remember { mutableStateMapOf<String, Int>() }
+                                    var trendCardMeasuredHeightPx by remember { mutableIntStateOf(0) }
+                                    var appliedTrendExtraPx by remember { mutableIntStateOf(0) }
+                                    val maxExtraTrendPx = with(density) { 160.dp.roundToPx() }
+                                    val trendExtraHeightDp = if (!isEditMode && rightColumnHeightPx > 0 && leftColumnHeightPx > 0 && "daily-spending-chart" in leftKeys) {
+                                        val deltaPx = rightColumnHeightPx - (leftColumnHeightPx - appliedTrendExtraPx)
+                                        val clampedPx = deltaPx.coerceIn(0, maxExtraTrendPx)
+                                        if (clampedPx != appliedTrendExtraPx) {
+                                            androidx.compose.runtime.SideEffect { appliedTrendExtraPx = clampedPx }
+                                        }
+                                        with(density) { clampedPx.toDp() }
+                                    } else {
+                                        0.dp
+                                    }
                                     val columnSpacingPx = with(density) { 16.dp.roundToPx() }
                                     val rightHeaderTotalPx = if (useRail && rightHeaderHeightPx > 0) rightHeaderHeightPx + columnSpacingPx else 0
                                     val otherRightCardsTotalPx = rightColumnCards
                                         .filter { it != "daily-category-chart" }
                                         .sumOf { otherRightCardHeights[it] ?: 0 }
                                     val rightGapsTotalPx = (rightColumnCards.size - 1).coerceAtLeast(0) * columnSpacingPx
-                                    val categoryChartMinHeight = if (!isEditMode && leftColumnHeightPx > 0 && "daily-category-chart" in rightColumnCards) {
-                                        with(density) {
-                                            (leftColumnHeightPx - rightHeaderTotalPx - otherRightCardsTotalPx - rightGapsTotalPx)
-                                                .coerceAtLeast(0)
-                                                .toDp()
-                                        }
-                                    } else {
-                                        0.dp
-                                    }
+                                    // Natural content height (Option C v3): never force-stretch sparse category analytics into dead whitespace.
+                                    val categoryChartMinHeight = 0.dp
 
                                     Row(
                                         modifier = Modifier
@@ -757,7 +752,13 @@ fun HomeScreen(
                                                     index = index,
                                                     totalCount = leftKeys.size,
                                                     isEditMode = isEditMode,
-                                                    modifier = Modifier.testTag("DailyCard_$cardKey"),
+                                                    modifier = Modifier
+                                                        .then(
+                                                            if (cardKey == "daily-spending-chart") {
+                                                                Modifier.onSizeChanged { trendCardMeasuredHeightPx = it.height }
+                                                            } else Modifier
+                                                        )
+                                                        .testTag("DailyCard_$cardKey"),
                                                     onLongPress = { isEditMode = true },
                                                     onMoveUp = {
                                                         if (index > 0) {
@@ -789,7 +790,8 @@ fun HomeScreen(
                                                         onViewAllClick = onViewAllClick,
                                                         onCategoryClick = onCategoryClick,
                                                         onPayCard = onPayCard,
-                                                        onIntent = onIntent
+                                                        onIntent = onIntent,
+                                                        trendExtraBarHeight = if (cardKey == "daily-spending-chart") trendExtraHeightDp else 0.dp
                                                     )
                                                 }
                                             }
@@ -799,6 +801,7 @@ fun HomeScreen(
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .onSizeChanged { rightColumnHeightPx = it.height }
                                                 .dailyVisibility(rightColumnAlpha)
                                                 .testTag("DailyRightColumn"),
                                             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -991,38 +994,48 @@ private fun DailyCardContent(
     onViewAllClick: () -> Unit,
     onCategoryClick: (String) -> Unit,
     onPayCard: (Long) -> Unit,
-    onIntent: (FinanceIntent) -> Unit = {},
+    onIntent: (FinanceIntent) -> Unit,
     modifier: Modifier = Modifier,
-    categoryChartMinHeight: Dp = 0.dp
+    categoryChartMinHeight: Dp = 0.dp,
+    trendExtraBarHeight: Dp = 0.dp
 ) {
     when (cardKey) {
         "daily-hero" -> {
+            // Keep the wallet timeline alive when the entrance layer is removed.
+            val hero = remember {
+                androidx.compose.runtime.movableContentOf { info: DailyBudgetInfo, recalc: () -> Unit, open: () -> Unit ->
+                    HeroDailyBudgetCard(info, recalc, open)
+                }
+            }
             com.example.vibefinance.ui.common.PageContentEntrance("hero", modifier = modifier) {
-                HeroDailyBudgetCard(
-                    budgetInfo = budgetInfo,
-                    onOpenRecalcSheet = onOpenRecalcSheet,
-                    onOpenBudgetDialog = onOpenBudgetDialog
-                )
+                hero(budgetInfo, onOpenRecalcSheet, onOpenBudgetDialog)
             }
         }
         "daily-period" -> {
+            // Keep the wallet alive when the shorter page entrance removes its paint layer.
+            val period = remember {
+                androidx.compose.runtime.movableContentOf { info: DailyBudgetInfo, open: () -> Unit ->
+                    WholeBudgetCard(
+                        budget = info.totalMonthlyBudget,
+                        startDate = info.startDate,
+                        endDate = info.endDate,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        onClick = open
+                    )
+                }
+            }
             com.example.vibefinance.ui.common.PageContentEntrance("period", delayMillis = 40, modifier = modifier) {
-                WholeBudgetCard(
-                    budget = budgetInfo.totalMonthlyBudget,
-                    startDate = budgetInfo.startDate,
-                    endDate = budgetInfo.endDate,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    onClick = onOpenBudgetDialog
-                )
+                period(budgetInfo, onOpenBudgetDialog)
             }
         }
         "daily-category-budgets" -> {
             com.example.vibefinance.ui.common.PageContentEntrance("category-budgets", delayMillis = 60, modifier = modifier) {
                 CategoryBudgetsCard(
                     budgetInfo = budgetInfo,
-                    onOpenBudgetDialog = onOpenBudgetDialog
+                    onOpenBudgetDialog = onOpenBudgetDialog,
+                    onSaveCategoryBudgets = { limits ->
+                        onIntent(FinanceIntent.SetCategoryBudgets(budgetInfo.startDate, budgetInfo.endDate, limits))
+                    }
                 )
             }
         }
@@ -1231,22 +1244,30 @@ private fun DailyCardContent(
             }
         }
         "daily-transactions" -> {
+            // Keep the icon's drop and curl alive when the shorter page entrance finishes.
+            val expenses = remember {
+                androidx.compose.runtime.movableContentOf { data: FinanceUiState, open: () -> Unit ->
+                    TotalExpensesRow(state = data, onViewAllClick = open)
+                }
+            }
             com.example.vibefinance.ui.common.PageContentEntrance("transactions", modifier = modifier) {
-                TotalExpensesRow(state = state, onViewAllClick = onViewAllClick)
+                expenses(state, onViewAllClick)
             }
         }
         "daily-spending-chart" -> {
             com.example.vibefinance.ui.common.PageContentEntrance("spending-chart", modifier = modifier) {
-                DailySpendingLineChart(state = state)
+                DailySpendingLineChart(state = state, extraBarHeight = trendExtraBarHeight)
             }
         }
         "daily-category-chart" -> {
+            // Keep the same chart instance when the viewport entrance removes its paint layer.
+            val chart = remember {
+                androidx.compose.runtime.movableContentOf { data: FinanceUiState, open: (String) -> Unit, height: Dp ->
+                    CategoryDonutChart(state = data, onCategoryClick = open, minHeight = height)
+                }
+            }
             com.example.vibefinance.ui.common.PageContentEntrance("category-chart", modifier = modifier) {
-                CategoryDonutChart(
-                    state = state,
-                    onCategoryClick = onCategoryClick,
-                    minHeight = categoryChartMinHeight
-                )
+                chart(state, onCategoryClick, categoryChartMinHeight)
             }
         }
         "daily-calendar" -> {
@@ -1257,6 +1278,11 @@ private fun DailyCardContent(
     }
 }
 
+// The amount opens all history. Only the progress bar compares against the active period.
+internal fun DailyBudgetInfo.periodUsageRatio(): Double =
+    if (totalMonthlyBudget > 0.0) totalSpentThisMonth.coerceAtLeast(0.0) / totalMonthlyBudget else 0.0
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TotalExpensesRow(
     state: FinanceUiState,
@@ -1267,63 +1293,171 @@ fun TotalExpensesRow(
     val totalExpenses = state.transactions.filter {
         it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0
     }.sumOf { it.amount }
-    
+    val totalBudget = state.budgetInfo?.totalMonthlyBudget?.takeIf { it > 0.0 } ?: 0.0
+    val periodUsage = state.budgetInfo?.periodUsageRatio() ?: 0.0
+    val budgetUsedRatio = periodUsage.toFloat()
+    val budgetUsedPct = (periodUsage * 100).toInt()
+    val isOverBudget = periodUsage > 1.0
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    var barEntered by remember { mutableStateOf(motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) }
+    LaunchedEffect(motion) {
+        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+            barEntered = true
+        } else if (!barEntered) {
+            kotlinx.coroutines.delay(50L)
+            barEntered = true
+        }
+    }
+    val animatedBudgetRatio by animateFloatAsState(
+        targetValue = if (barEntered) budgetUsedRatio.coerceIn(0f, 1f) else 0f,
+        animationSpec = when (motion) {
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial()
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects()
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
+        },
+        label = "totalExpensesBarEntrance"
+    )
+    val badgeEntrance by animateFloatAsState(
+        targetValue = if (barEntered) 1f else 0f,
+        animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
+            snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+        label = "totalExpensesBadgeEntrance"
+    )
+
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val isCompact = screenWidthDp < 400
+    val colorScheme = MaterialTheme.colorScheme
+    val barColor = if (isOverBudget) colorScheme.error else colorScheme.primary
 
     val pressState = com.example.vibefinance.ui.common.rememberExpressiveCardPress(
-        restingCorner = 28.dp,
+        restingCorner = 24.dp,
         pressedCorner = 16.dp
     )
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant
-        ),
+    Surface(
+        color = colorScheme.surfaceContainerLow,
         shape = pressState.shape,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f)),
         modifier = modifier
             .fillMaxWidth()
             .expressiveCardClickable(
                 pressState = pressState,
-                rippleColor = MaterialTheme.colorScheme.onSurfaceVariant
+                rippleColor = colorScheme.primary
             ) { onViewAllClick() }
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = if (isCompact) 14.dp else 20.dp, vertical = if (isCompact) 14.dp else 18.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = if (isCompact) 16.dp else 20.dp, vertical = if (isCompact) 14.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column {
-                Text(
-                    text = stringResource(R.string.total_expenses),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.transactions_logged_count, totalCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
-            }
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = String.format(Locale.US, "$%.2f", totalExpenses),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = stringResource(R.string.view_details),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
+                    Surface(
+                        shape = com.example.vibefinance.theme.ScallopBadgeShape,
+                        color = colorScheme.secondaryContainer,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                                contentDescription = null,
+                                tint = colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp).testTag("DailyExpenseReceipt").receiptPaperEntrance(colorScheme.onSecondaryContainer)
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.total_expenses),
+                            style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.transactions_logged_count, totalCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "$%,.2f", totalExpenses),
+                        style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (isOverBudget) colorScheme.error else colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.view_details),
+                        tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+                }
+            }
+
+            if (totalBudget > 0.0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LinearProgressIndicator(
+                        progress = { animatedBudgetRatio.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(8.dp),
+                        color = barColor,
+                        trackColor = colorScheme.surfaceContainerHighest,
+                        strokeCap = StrokeCap.Round,
+                        gapSize = 4.dp
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isOverBudget) colorScheme.errorContainer else colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = badgeEntrance.coerceIn(0f, 1f)
+                            val s = 0.85f + 0.15f * badgeEntrance
+                            scaleX = s
+                            scaleY = s
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.budget_used_ratio_format, budgetUsedPct),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = if (isOverBudget) colorScheme.onErrorContainer else colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
         }
     }
@@ -1357,388 +1491,6 @@ fun buildDailyCategoryColorMap(
     primaryColor: Color
 ): Map<String, Color> =
     com.example.vibefinance.theme.ChartColors.buildCategoryColorMap(categories, isDark, primaryColor)
-
-@Composable
-fun CategoryDonutChart(
-    state: FinanceUiState,
-    modifier: Modifier = Modifier,
-    onCategoryClick: (String) -> Unit = {},
-    minHeight: Dp = 0.dp
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f || isSystemInDarkTheme()
-    val primaryColor = MaterialTheme.colorScheme.primary
-    
-    val categorySpending = remember(state.transactions) {
-        state.transactions.filter {
-            it.toAccountId == null && !it.isBalanceAdjustment && !it.isExcludedFromDailyBudget && it.amount > 0
-        }.groupBy { categoryAnalyticsKey(it.category) }.values
-            .map { entries -> entries.first().category to entries.sumOf { it.amount } }
-            .sortedByDescending { it.second }
-    }
-
-    val totalSpending = remember(categorySpending) {
-        categorySpending.sumOf { it.second }
-    }
-    
-    val categoryColors = remember(categorySpending, isDark, primaryColor) {
-        buildDailyCategoryColorMap(
-            categories = categorySpending.map { it.first },
-            isDark = isDark,
-            primaryColor = primaryColor
-        )
-    }
-
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
-    val minimalMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
-        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
-
-    val pressState = com.example.vibefinance.ui.common.rememberExpressiveCardPress()
-    val cardShape = pressState.shape
-
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ),
-        shape = cardShape,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = minHeight)
-            .testTag("DailyCategoryAnalyticsCard")
-            .expressiveCardClickable(pressState, hoverEnabled = false) {}
-            .animateContentSize(animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial())
-            .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), cardShape)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = minHeight)
-        ) {
-            val fontScale = LocalDensity.current.fontScale
-            val stackLegendItems = shouldStackCategoryLegendItem(maxWidth, fontScale)
-            val horizontalPadding = if (stackLegendItems) 16.dp else 20.dp
-            val donutSize = com.example.vibefinance.ui.components.computeAdaptiveDonutSize(maxWidth, stackLegendItems)
-            val contentSpacing = if (stackLegendItems) 12.dp else 16.dp
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = minHeight)
-                    .padding(horizontal = horizontalPadding, vertical = 20.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .testTag("DailyCategoryAnalyticsTitle")
-                            .clickable(enabled = categorySpending.isNotEmpty()) {
-                                val target = selectedCategory ?: categorySpending.firstOrNull()?.first
-                                if (target != null) {
-                                    onCategoryClick(target)
-                                }
-                            }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.category_analytics_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.loc_category_details),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = selectedCategory != null,
-                        enter = fadeIn(animationSpec = MotionTokens.standardEnter()) + expandVertically(animationSpec = MotionTokens.emphasizedEnter()),
-                        exit = fadeOut(animationSpec = MotionTokens.standardExit()) + shrinkVertically(animationSpec = MotionTokens.emphasizedExit())
-                    ) {
-                        Text(
-                            text = stringResource(R.string.reset_filter),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { selectedCategory = null }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(contentSpacing)
-                ) {
-                    // Interactive M3 Expressive Animated Donut Chart Ring
-                    com.example.vibefinance.ui.components.ExpressiveDonutRing(
-                        segments = categorySpending,
-                        total = totalSpending,
-                        categoryColors = categoryColors,
-                        selectedCategory = selectedCategory,
-                        donutSize = donutSize,
-                        accessibilityDescription = stringResource(R.string.category_analytics_title),
-                        onCategoryTap = { category ->
-                            selectedCategory = category
-                            onCategoryClick(category)
-                        },
-                        onCenterTap = { selectedCategory = null },
-                        modifier = Modifier.testTag("DailyCategoryDonutRing")
-                    ) {
-                        AnimatedContent(
-                            targetState = selectedCategory,
-                            transitionSpec = {
-                                if (minimalMotion) {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                } else {
-                                    (fadeIn(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
-                                        scaleIn(com.example.vibefinance.theme.VibeMotion.fastSpatial(), initialScale = 0.88f))
-                                        .togetherWith(
-                                            fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
-                                                scaleOut(com.example.vibefinance.theme.VibeMotion.fastSpatial(), targetScale = 0.88f)
-                                        )
-                                }
-                            },
-                            label = "centerDonutText"
-                        ) { currentCategory ->
-                            val selectedItem = categorySpending.find { it.first == currentCategory }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                if (selectedItem != null) {
-                                    val percent = if (totalSpending > 0) (selectedItem.second / totalSpending * 100).toInt() else 0
-                                    val itemColor = categoryColors[selectedItem.first] ?: MaterialTheme.colorScheme.primary
-                                    val amountText = String.format(Locale.US, "$%,.0f", selectedItem.second)
-                                    val amountFontSize = com.example.vibefinance.ui.components.computeDonutCenterAmountFontSize(amountText, donutSize)
-                                    Text(
-                                        text = getCategoryDisplayName(selectedItem.first),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = itemColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    com.example.vibefinance.ui.components.RollingNumberText(
-                                        text = amountText,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = amountFontSize),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = itemColor.copy(alpha = 0.16f),
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "$percent%",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = itemColor,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                        )
-                                    }
-                                } else {
-                                    val amountText = String.format(Locale.US, "$%,.0f", totalSpending)
-                                    val amountFontSize = com.example.vibefinance.ui.components.computeDonutCenterAmountFontSize(amountText, donutSize)
-                                    Text(
-                                        text = stringResource(R.string.total_spent),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    com.example.vibefinance.ui.components.RollingNumberText(
-                                        text = amountText,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = amountFontSize),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Legend with Animated Selection State
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (categorySpending.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.loc_no_category_data),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        } else {
-                            categorySpending.take(5).forEach { (category, amount) ->
-                                val color = categoryColors[category] ?: MaterialTheme.colorScheme.outlineVariant
-                                val isFocused = selectedCategory == category
-
-                                val rowBgColor by animateColorAsState(
-                                    targetValue = if (isFocused) color.copy(alpha = 0.18f) else Color.Transparent,
-                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
-                                    label = "rowBg_$category"
-                                )
-                                val dotSize by animateDpAsState(
-                                    targetValue = if (isFocused) 14.dp else 10.dp,
-                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-                                    label = "dotSize_$category"
-                                )
-
-                                val limit = state.categoryLimits[category]
-                                val limitBadge: Pair<Color, String>? = if (limit != null && limit > 0) {
-                                    val percent = (amount / limit * 100).toInt()
-                                    when {
-                                        percent >= 100 -> MaterialTheme.colorScheme.error to stringResource(R.string.loc_over_limit_percent, percent)
-                                        percent >= 80 -> MaterialTheme.colorScheme.tertiary to stringResource(R.string.loc_warning_percent, percent)
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f) to stringResource(R.string.loc_percent_of_limit, percent)
-                                    }
-                                } else {
-                                    null
-                                }
-                                val displayName = getCategoryDisplayName(category)
-                                val formattedAmount = String.format(Locale.US, "$%.2f", amount)
-
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .testTag("DailyCategoryAnalyticsItem_$category")
-                                        .clickable {
-                                            selectedCategory = category
-                                            onCategoryClick(category)
-                                        },
-                                    color = rowBgColor,
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    if (stackLegendItems) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(dotSize)
-                                                        .clip(CircleShape)
-                                                        .background(color)
-                                                )
-                                                Text(
-                                                    text = displayName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = dotSize + 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = formattedAmount,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                                if (limitBadge != null) {
-                                                    Text(
-                                                        text = limitBadge.second,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = limitBadge.first,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(dotSize)
-                                                        .clip(CircleShape)
-                                                        .background(color)
-                                                )
-                                                Text(
-                                                    text = displayName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text(
-                                                    text = formattedAmount,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                                if (limitBadge != null) {
-                                                    Text(
-                                                        text = limitBadge.second,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = limitBadge.first,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Bottom anchor so SpaceBetween vertically centers Donut + Legend when minHeight exceeds natural height.
-                Spacer(modifier = Modifier.height(0.dp))
-            }
-        }
-    }
-}
 
 data class VibeInsight(
     val title: String,

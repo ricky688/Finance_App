@@ -21,7 +21,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -921,6 +923,35 @@ private fun CalendarMonthGrid(
     calendarCashflowByDate: Map<LocalDate, List<com.example.vibefinance.data.calendar.PendingCalendarCashflowItem>> = emptyMap(),
     onSelectDate: (LocalDate) -> Unit
 ) {
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val maxWeekRows = 6
+    val rowEntered = remember(month) {
+        MutableList(maxWeekRows) { motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL }.toMutableStateList()
+    }
+    LaunchedEffect(month, motion) {
+        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+            for (i in rowEntered.indices) rowEntered[i] = true
+        } else {
+            for (i in rowEntered.indices) {
+                if (!rowEntered[i]) {
+                    kotlinx.coroutines.delay(if (i == 0) 40L else 28L)
+                    rowEntered[i] = true
+                }
+            }
+        }
+    }
+    val rowProgress = List(maxWeekRows) { rowIdx ->
+        animateFloatAsState(
+            targetValue = if (rowEntered.getOrElse(rowIdx) { true }) 1f else 0f,
+            animationSpec = when (motion) {
+                com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial()
+                com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects()
+                com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
+            },
+            label = "calendarRowEntrance_${month}_$rowIdx"
+        )
+    }
+
     Layout(
         modifier = Modifier.fillMaxWidth(),
         measurePolicy = verticalGridMeasurePolicy(7),
@@ -983,6 +1014,7 @@ private fun CalendarMonthGrid(
                 val isSelected = selectedDate == cellDay
                 val isToday = cellDay == today
                 val isInPeriod = !cellDay.isBefore(startLocal) && !cellDay.isAfter(endLocal)
+                val rowIdx = ((blanksCount + dayNum - 1) / 7).coerceIn(0, maxWeekRows - 1)
 
                 Box(
                     modifier = Modifier
@@ -990,6 +1022,14 @@ private fun CalendarMonthGrid(
                         .fillMaxWidth()
                         .testTag("CalendarDay_$cellDay")
                         .zIndex(zIndexVal)
+                        .graphicsLayer {
+                            val p = rowProgress[rowIdx].value
+                            alpha = p.coerceIn(0f, 1f)
+                            val s = 0.88f + 0.12f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 10.dp.toPx()
+                        }
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelectDate(cellDay) },
                     contentAlignment = Alignment.Center

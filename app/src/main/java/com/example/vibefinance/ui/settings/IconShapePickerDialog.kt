@@ -1,5 +1,8 @@
 package com.example.vibefinance.ui.settings
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,10 +32,18 @@ import androidx.compose.material3.Surface
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
 import com.example.vibefinance.util.VibeHaptics
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -54,6 +65,33 @@ fun IconShapePickerDialog(
 ) {
     val view = LocalView.current
     val isZh = LocalConfiguration.current.locales[0].language.startsWith("zh")
+    val motion = LocalExperience.current.motion
+    val titleBadgeScale = remember { Animatable(1f) }
+    val titleBadgeSpin = remember { Animatable(0f) }
+    val miniShapesAnim = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    LaunchedEffect(motion) {
+        when (motion) {
+            MotionLevel.MINIMAL -> miniShapesAnim.snapTo(1f)
+            MotionLevel.REDUCED -> miniShapesAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            MotionLevel.FULL -> {
+                delay(80L)
+                miniShapesAnim.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+    LaunchedEffect(currentShape, motion) {
+        if (motion == MotionLevel.FULL) {
+            launch {
+                titleBadgeScale.snapTo(0.8f)
+                titleBadgeScale.animateTo(1f, VibeMotion.fastSpatial())
+            }
+            titleBadgeSpin.snapTo(-18f)
+            titleBadgeSpin.animateTo(0f, VibeMotion.defaultSpatial())
+        } else {
+            titleBadgeScale.snapTo(1f)
+            titleBadgeSpin.snapTo(0f)
+        }
+    }
     val select: (IconShapeMode) -> Unit = { mode ->
         VibeHaptics.selection(view)
         onSelectShape(mode)
@@ -64,10 +102,18 @@ fun IconShapePickerDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier.size(40.dp).background(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        rememberIconShape("shape-picker.title")
-                    ),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            val s = titleBadgeScale.value
+                            scaleX = s
+                            scaleY = s
+                            rotationZ = titleBadgeSpin.value
+                        }
+                        .background(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            rememberIconShape("shape-picker.title")
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Filled.AutoAwesome, null,
@@ -107,9 +153,27 @@ fun IconShapePickerDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(top = 8.dp)) {
                                 listOf(IconShapeMode.COOKIE_4, IconShapeMode.CIRCLE, IconShapeMode.ARCH,
-                                    IconShapeMode.SUNNY).forEach { mode ->
-                                    Box(Modifier.size(20.dp).background(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), mode.shape))
+                                    IconShapeMode.SUNNY).forEachIndexed { idx, mode ->
+                                    Box(
+                                        Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                val span = 0.45f
+                                                val start = (idx / 3f) * (1f - span)
+                                                val local = ((miniShapesAnim.value - start) / span).coerceIn(0f, 1f)
+                                                val s = 0.55f + 0.45f * local
+                                                scaleX = s
+                                                scaleY = s
+                                                alpha = local
+                                                if (motion == MotionLevel.FULL) {
+                                                    rotationZ = (1f - local) * -28f
+                                                }
+                                            }
+                                            .background(
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                                mode.shape
+                                            )
+                                    )
                                 }
                             }
                         }

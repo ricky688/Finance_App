@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -22,13 +24,20 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.vibefinance.data.entity.TransactionEntity
 import com.example.vibefinance.ui.FinanceUiState
+import com.example.vibefinance.ui.common.ContentEntranceState
+import com.example.vibefinance.ui.common.LocalTabContentEntranceState
+import com.example.vibefinance.ui.preferences.ExperiencePreferences
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
 import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
 import kotlin.math.abs
@@ -59,17 +68,18 @@ class DailyCardEntranceTest {
         rule.mainClock.advanceTimeByFrame()
         awaitStagger()
 
-        val period = rule.onNodeWithTag("DailyArrival:period")
-        val periodSlot = period.fetchSemanticsNode().boundsInRoot
-        val initial = brightness(capture("period-start", period))
+        val hero = rule.onNodeWithTag("DailyArrival:hero")
+        val heroSlot = hero.fetchSemanticsNode().boundsInRoot
+        val initial = brightness(capture("hero-start", hero))
         rule.mainClock.advanceTimeBy(112)
-        val arriving = brightness(capture("period-mid", period))
+        val arriving = brightness(capture("hero-mid", hero))
         rule.mainClock.advanceTimeBy(1_000)
-        val settled = brightness(capture("period-complete", period))
+        val settled = brightness(capture("hero-complete", hero))
         assertTrue("Initially visible cards must fade in over multiple frames", arriving > initial + 5f)
         assertTrue("The entrance must finish at full opacity", settled > arriving + 5f)
-        assertEquals("Arrival must not change the measured slot", periodSlot, period.fetchSemanticsNode().boundsInRoot)
-        period.performClick()
+        assertEquals("Arrival must not change the measured slot", heroSlot, hero.fetchSemanticsNode().boundsInRoot)
+        rule.onNodeWithTag("DailyBudgetWallet", useUnmergedTree = true).assertExists()
+        hero.performTouchInput { click() }
         rule.waitUntil(5_000) { budgetClicks.get() == 1 }
 
         // The second row shares a composed bento item with the first: it must still wait
@@ -123,7 +133,7 @@ class DailyCardEntranceTest {
     }
 
     @Test
-    fun budgetRow_daysStaySquareAndRemainingMatchesHeight_acrossAvailableWidths() {
+    fun budgetRow_stacksOnNarrowWidths_andSharesHeightWhenSideBySide() {
         rule.mainClock.autoAdvance = false
         val state = FinanceUiState(isLoading = false)
         var availableWidth by mutableStateOf(280.dp)
@@ -144,9 +154,191 @@ class DailyCardEntranceTest {
             val days = rule.onNodeWithTag("DailyArrival:days").fetchSemanticsNode().size
             val remaining = rule.onNodeWithTag("DailyArrival:remaining").fetchSemanticsNode().size
             assertTrue("Days Left must have positive dimensions at $width", days.width > 0)
-            assertEquals("Days Left must be square at $width", days.width, days.height)
-            assertEquals("Both cards must share a height at $width", days.height, remaining.height)
+            if (width == 280.dp) {
+                val mosaic = rule.onNodeWithTag("DailyBentoTripleRow").fetchSemanticsNode().size
+                val lowest = rule.onNodeWithTag("DailyArrival:lowest").fetchSemanticsNode().size
+                val highest = rule.onNodeWithTag("DailyArrival:highest").fetchSemanticsNode().size
+                assertEquals(remaining.width, mosaic.width)
+                assertEquals(mosaic.height, days.height)
+                assertTrue(days.height > lowest.height + highest.height)
+                assertTrue(days.width < remaining.width)
+            } else {
+                assertEquals("Days Left must be square at $width", days.width, days.height)
+                assertEquals("Both cards must share a height at $width", days.height, remaining.height)
+            }
         }
+    }
+
+    @Test
+    fun categoryRingSweepsInWithoutMovingTheCard() {
+        rule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        val rows = listOf("Food" to 805.0, "Shopping" to 448.0, "Transport" to 108.0,
+            "Entertainment" to 88.0, "Groceries" to 76.0).mapIndexed { index, (name, value) ->
+            TransactionEntity(id = index + 1L, amount = value, category = name, accountId = 1, timestamp = now)
+        }
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.width(360.dp)) {
+                    CategoryDonutChart(FinanceUiState(isLoading = false, transactions = rows))
+                }
+            }
+        }
+        val card = rule.onNodeWithTag("DailyCategoryAnalyticsCard")
+        val ring = rule.onNodeWithTag("DailyCategoryDonutRing", useUnmergedTree = true)
+        fun colouredPixels(): Int {
+            val pixels = ring.captureToImage().toPixelMap()
+            var count = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val c = pixels[x, y]
+                if (maxOf(c.red, c.blue, c.green) - minOf(c.red, c.blue, c.green) > .22f) count++
+            }
+            return count
+        }
+        rule.mainClock.advanceTimeBy(48)
+        val bounds = card.fetchSemanticsNode().boundsInRoot
+        val start = colouredPixels()
+        rule.mainClock.advanceTimeBy(160)
+        val middle = colouredPixels()
+        capture("category-mid", card)
+        rule.mainClock.advanceTimeBy(600)
+        val end = colouredPixels()
+        capture("category-complete", card)
+        assertTrue("Sweep pixel counts $start, $middle, $end", start < middle && middle < end)
+        assertEquals(bounds, card.fetchSemanticsNode().boundsInRoot)
+        // The last, smallest slice must expand without obscuring its neighbours.
+        rule.onNodeWithTag("DailyCategoryAnalyticsItem_Groceries").performClick()
+        rule.mainClock.advanceTimeBy(600)
+        capture("category-small-selected", card)
+    }
+
+    @Test
+    fun receiptDropsAndCurlsOnlyInsideIconWithoutReplaying() {
+        rule.mainClock.autoAdvance = false
+        val tab = ContentEntranceState()
+        var shown by mutableStateOf(true)
+        var total by mutableStateOf(3275.0)
+        var motion by mutableStateOf(MotionLevel.FULL)
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalTabContentEntranceState provides tab,
+                    LocalExperience provides ExperiencePreferences(motion = motion)
+                ) {
+                    if (shown) {
+                        val item = TransactionEntity(accountId = 1, category = "Food", amount = total, timestamp = 0)
+                        TotalExpensesRow(
+                            FinanceUiState(isLoading = false, transactions = listOf(item)),
+                            onViewAllClick = {}, modifier = Modifier.width(360.dp).testTag("expense-card")
+                        )
+                    }
+                }
+            }
+        }
+        val card = rule.onNodeWithTag("expense-card")
+        val icon = rule.onNodeWithTag("DailyExpenseReceipt", useUnmergedTree = true)
+        rule.mainClock.advanceTimeByFrame()
+        val initial = card.captureToImage().asAndroidBitmap()
+        val bounds = card.fetchSemanticsNode().boundsInRoot
+        val area = icon.fetchSemanticsNode().boundsInRoot.translate(-bounds.topLeft)
+        fun paperBottom(): Int {
+            val frame = card.captureToImage().asAndroidBitmap()
+            assertEquals(bounds, card.fetchSemanticsNode().boundsInRoot)
+            var bottom = -1
+            for (y in 0 until initial.height) for (x in 0 until initial.width) {
+                if (frame.getPixel(x, y) == initial.getPixel(x, y)) continue
+                assertTrue("Movement outside icon at $x, $y", x >= area.left && x < area.right &&
+                    y >= area.top && y < area.bottom)
+                bottom = y
+            }
+            return bottom
+        }
+        rule.mainClock.advanceTimeBy(240)
+        val falling = paperBottom()
+        rule.mainClock.advanceTimeBy(240)
+        val landed = paperBottom()
+        rule.mainClock.advanceTimeBy(240)
+        val curled = paperBottom()
+        rule.mainClock.advanceTimeBy(640)
+        val settled = paperBottom()
+        assertTrue("Paper falls, rolls up and settles: $falling $landed $curled $settled",
+            falling >= 0 && falling < landed && curled < landed && settled > curled)
+        val complete = icon.captureToImage().asAndroidBitmap()
+        rule.runOnIdle { total += 25.0 }
+        rule.mainClock.advanceTimeBy(176)
+        assertTrue(complete.sameAs(icon.captureToImage().asAndroidBitmap()))
+        rule.runOnIdle { shown = false }
+        rule.mainClock.advanceTimeBy(64)
+        rule.runOnIdle { shown = true }
+        rule.mainClock.advanceTimeBy(176)
+        assertTrue(complete.sameAs(icon.captureToImage().asAndroidBitmap()))
+        rule.runOnIdle { shown = false; tab.revealed.clear(); motion = MotionLevel.REDUCED }
+        rule.mainClock.advanceTimeBy(64)
+        rule.runOnIdle { shown = true }
+        rule.mainClock.advanceTimeBy(64)
+        assertTrue(complete.sameAs(icon.captureToImage().asAndroidBitmap()))
+    }
+
+    @Test
+    fun walletDepositsOnlyInsideTheIcon() {
+        rule.mainClock.autoAdvance = false
+        val tab = ContentEntranceState()
+        var shown by mutableStateOf(true)
+        var motion by mutableStateOf(MotionLevel.FULL)
+        var amount by mutableStateOf(9000.0)
+        val today = java.time.LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val start = today.minusDays(19).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(11).atStartOfDay(zone).toInstant().toEpochMilli()
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalTabContentEntranceState provides tab,
+                    LocalExperience provides ExperiencePreferences(motion = motion)
+                ) {
+                    if (shown) WholeBudgetCard(
+                        budget = amount, startDate = start, endDate = end,
+                        modifier = Modifier.width(360.dp).testTag("budget-card")
+                    )
+                }
+            }
+        }
+        val card = rule.onNodeWithTag("budget-card")
+        val icon = rule.onNodeWithTag("DailyBudgetWallet", useUnmergedTree = true)
+        rule.mainClock.advanceTimeByFrame()
+        val bounds = card.fetchSemanticsNode().boundsInRoot
+        val area = icon.fetchSemanticsNode().boundsInRoot.translate(-bounds.topLeft)
+        val initial = card.captureToImage().asAndroidBitmap()
+        fun sample(delta: Long): Bitmap {
+            rule.mainClock.advanceTimeBy(delta)
+            val frame = card.captureToImage().asAndroidBitmap()
+            assertEquals(bounds, card.fetchSemanticsNode().boundsInRoot)
+            for (y in 0 until initial.height) for (x in 0 until initial.width) {
+                if (frame.getPixel(x, y) == initial.getPixel(x, y)) continue
+                assertTrue("Movement outside wallet at $x, $y", x >= area.left && x < area.right &&
+                    y >= area.top && y < area.bottom)
+            }
+            return icon.captureToImage().asAndroidBitmap()
+        }
+        val open = sample(176)
+        val first = sample(192)
+        val second = sample(192)
+        val closing = sample(304)
+        val settled = sample(512)
+        assertTrue(!open.sameAs(first) && !first.sameAs(second) && !closing.sameAs(settled))
+        rule.runOnIdle { amount += 100 }
+        rule.mainClock.advanceTimeBy(192)
+        assertTrue(settled.sameAs(icon.captureToImage().asAndroidBitmap()))
+        rule.runOnIdle { shown = false }
+        rule.mainClock.advanceTimeBy(64)
+        rule.runOnIdle { shown = true }
+        rule.mainClock.advanceTimeBy(192)
+        assertTrue(settled.sameAs(icon.captureToImage().asAndroidBitmap()))
+        rule.runOnIdle { shown = false; tab.revealed.clear(); motion = MotionLevel.MINIMAL }
+        rule.mainClock.advanceTimeBy(64)
+        rule.runOnIdle { shown = true }
+        rule.mainClock.advanceTimeBy(192)
+        assertTrue(settled.sameAs(icon.captureToImage().asAndroidBitmap()))
     }
 
     private fun awaitStagger() {

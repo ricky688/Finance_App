@@ -99,6 +99,8 @@ internal fun computeDonutArcSpecs(
     segments: List<Pair<String, Double>>,
     total: Double,
     sweepProgress: Float = 1f,
+    minimumSweep: Float = 1.2f,
+    maxGapDegrees: Float = 360f,
 ): List<DonutArcSpec> {
     if (segments.isEmpty() || total <= 0.0) return emptyList()
     val progress = sweepProgress.coerceIn(0f, 1f)
@@ -118,8 +120,8 @@ internal fun computeDonutArcSpecs(
             val remainingBudget = (totalSweepBudget - cursor).coerceAtLeast(0f)
             if (remainingBudget <= 0f) break
             val visibleRaw = rawSweep.coerceAtMost(remainingBudget)
-            val effectiveGap = if (segments.size > 1) gapAngle.coerceAtMost(rawSweep * 0.45f) else 0f
-            val drawnSweep = (visibleRaw - effectiveGap).coerceAtLeast(if (visibleRaw > 0.5f) 1.2f else 0f)
+            val effectiveGap = if (segments.size > 1) minOf(gapAngle, maxGapDegrees, rawSweep * 0.45f) else 0f
+            val drawnSweep = (visibleRaw - effectiveGap).coerceAtLeast(if (visibleRaw > 0.5f) minimumSweep else 0f)
             if (drawnSweep > 0f) {
                 add(
                     DonutArcSpec(

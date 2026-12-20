@@ -69,7 +69,8 @@ internal fun AdaptiveRecordScene(
                     } else {
                         Box(
                             Modifier.fillMaxSize().testTag("InspectionPlaceholder"),
-                            contentAlignment = androidx.compose.ui.Alignment.Center
+                            contentAlignment = if (placeholderContent != null) androidx.compose.ui.Alignment.TopCenter
+                            else androidx.compose.ui.Alignment.Center
                         ) {
                             if (placeholderContent != null) placeholderContent()
                             else Text(stringResource(R.string.adaptive_choose_record))

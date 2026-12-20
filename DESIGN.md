@@ -120,7 +120,7 @@ Primary Bento surfaces retain 24dp+, grouped editor sections retain their establ
 | Title-to-supporting text | 2–4dp | Entire row keeps 12–16dp vertical padding where content permits; do not let supporting text touch a divider. |
 | Standard action touch target | At least 48×48dp | A 36/40dp visible pill still needs a verified 48dp hit region. |
 | New primary dialog/form action | 48–52dp minimum height | Retain current native/component sizing; grow for large text rather than clipping. |
-| Standard action glyph | 24dp; compact glyph 20dp | Visible size and touch target are separate. Preserve original navigation icons. |
+| Standard action glyph | 24dp; compact glyph 20dp | Visible size and touch target are separate. Navigation uses Stitch-aligned Material Symbols Outlined (FILL 0/1) with semantic multi-path animations. |
 | Dashboard feed cap | 1200dp, centered | Reading-width constraint, not a forced single-column layout. |
 | Asset editor cap | 840dp | Existing 720dp preview-pane breakpoint and editor behavior remain intact. |
 
@@ -446,7 +446,8 @@ Never invoke `view.performHapticFeedback(...)` directly in UI code. All haptics 
 ```
 
 ### Adaptive Navigation and Stable Editors
-- Navigation follows Google's official suite rule (`NavigationSuiteScaffoldDefaults.navigationSuiteType`): compact width, compact height (phone landscape) and tabletop use the bottom `NavigationBar` (`ShortNavigationBar` in material3 1.5.0-alpha01 renders only its first item); every other window uses the fixed 80dp rail with `WideNavigationRailItem`. Desktop-class windows (>=1600dp) widen the Daily dual-column canvas to 1440dp.
+- Navigation follows Google's official suite rule (`NavigationSuiteScaffoldDefaults.navigationSuiteType`): compact width, compact height (phone landscape) and tabletop use the bottom `NavigationBar` (`ShortNavigationBar` in material3 1.5.0-alpha01 renders only its first item); every other window uses the refined `72dp` rail with `WideNavigationRailItem` (`56×34dp` indicator pill, circular logo, borderless utility dock with `VibeMotion` micro-animations) beside a full-bleed `surface` main content canvas separated by a subtle hairline divider. Desktop-class windows (>=1600dp) widen the Daily dual-column canvas to 1440dp.
+- Navigation icons use Stitch-aligned **Material Symbols Outlined** (`FILL 0` / `FILL 1` verbatim VectorDrawables in `res/drawable/ms_*.xml`: `today`, `account_balance_wallet`, `event_repeat`, `receipt_long`, plus FAB/utility icons). Animate each icon via its own semantic `<path>` layers (keep filled cutouts together with `android:fillType="evenOdd"`) — see `.agents/skills/material-3-expressive/references/semantic-icons-and-waves.md`.
 - Preserve rail action placement, scrolling support and existing expand/menu behavior. Do not sacrifice financial card width merely to copy Morphe's layout.
 - The physical right-edge Settings drawer stays docked: exposed left corners28dp, right bezel corners0dp; keep the established safe scrim margin and LTR content inside scoped RTL anchoring.
 - Asset/card and transaction editors remain full-screen. Preserve drafts, validation, IME behavior and keyboard continuity across expense/income/transfer. Do not replace them with bottom sheets to match an old blueprint.

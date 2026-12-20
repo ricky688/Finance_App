@@ -9,6 +9,7 @@ import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -16,6 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
+import kotlin.math.abs
 
 @Composable
 fun WheelNumberPicker(
@@ -79,6 +83,7 @@ fun WheelNumberPicker(
     }
 
     val view = LocalView.current
+    val motion = LocalExperience.current.motion
 
     Box(
         modifier = modifier
@@ -107,7 +112,27 @@ fun WheelNumberPicker(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(itemHeight),
+                        .height(itemHeight)
+                        .graphicsLayer {
+                            if (motion != MotionLevel.MINIMAL && itemHeightPx > 0f) {
+                                // Continuous signed distance from viewport center in item units.
+                                val itemCenter = (index - lazyListState.firstVisibleItemIndex) * itemHeightPx -
+                                    lazyListState.firstVisibleItemScrollOffset + itemHeightPx * 0.5f
+                                val viewportCenter = itemHeightPx * 1.5f
+                                val signed = ((itemCenter - viewportCenter) / itemHeightPx).coerceIn(-2f, 2f)
+                                val dist = abs(signed)
+                                val focus = (1f - dist).coerceIn(0f, 1f)
+                                val s = 0.72f + 0.28f * focus
+                                scaleX = s
+                                scaleY = s
+                                alpha = (0.22f + 0.78f * focus * focus).coerceIn(0f, 1f)
+                                if (motion == MotionLevel.FULL) {
+                                    rotationX = (-signed * 32f).coerceIn(-48f, 48f)
+                                    cameraDistance = 12f * this.density
+                                    translationY = signed * itemHeightPx * 0.08f
+                                }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(

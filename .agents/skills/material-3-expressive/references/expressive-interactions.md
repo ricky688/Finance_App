@@ -136,3 +136,76 @@ When implementing a wavy active track on sliders or progress indicators:
 - Keep a clean gap around the thumb so the wave never collides with the thumb indicator.
 - Only run continuous phase shifting while the slider is visible/active (zero idle CPU when off-screen or `reducedMotion` is enabled).
 - Emit `VibeHaptics.lightTick(view)` on stepped notch transitions.
+
+---
+
+## 5. Staggered Pill-Capsule Bar Chart Entrance (`DailySpendingLineChart` Pattern)
+
+Use this recipe for bar or pill-capsule charts so bars cascade upward smoothly on entry, stay anchored to the baseline on `graphicsLayer`, honor `LocalExperience.current.motion`, and keep top badges unclipped without vertical stretching.
+
+### Key Invariants
+- **Initial state:** Initialize `barEntered` to `motion != MotionLevel.FULL` so reduced/minimal motion renders settled on frame 1.
+- **Stagger timing:** Delay `60L` before bar `0`, then `45L` between consecutive bars inside `LaunchedEffect(motion)`.
+- **Motion tokens:** `FULL` → `VibeMotion.defaultSpatial()`, `REDUCED` → `VibeMotion.fastEffects()`, `MINIMAL` → `snap()`.
+- **Goal/reference line:** Fade in with `VibeMotion.slowEffects()` once `barEntered.any { it }`.
+- **Headroom:** Reserve `barTopHeadroom = 8.dp` (`maxBarHeight = chartHeight - barTopHeadroom`) so spatial overshoot and selection pop never clip at the top.
+- **Unclipped top badge:** Render nested badges/seals in a sibling `Box` **outside** `.clip(RoundedCornerShape(percent = 50))` and translate `Y` instead of scaling the badge vertically.
+
+### Minimal Skeleton
+```kotlin
+val motion = LocalExperience.current.motion
+val barEntered = remember(barCount) {
+	MutableList(barCount) { motion != MotionLevel.FULL }.toMutableStateList()
+}
+LaunchedEffect(motion, barCount) {
+	if (motion != MotionLevel.FULL) {
+		for (i in barEntered.indices) barEntered[i] = true
+	} else {
+		for (i in barEntered.indices) {
+			if (!barEntered[i]) {
+				delay(if (i == 0) 60L else 45L)
+				barEntered[i] = true
+			}
+		}
+	}
+}
+val goalLineAlpha by animateFloatAsState(
+	targetValue = if (barEntered.any { it }) 1f else 0f,
+	animationSpec = if (motion == MotionLevel.MINIMAL) snap() else VibeMotion.slowEffects(),
+	label = "goalLineEntranceAlpha"
+)
+// Per bar i:
+val entranceScaleY by animateFloatAsState(
+	targetValue = if (barEntered[i]) 1f else 0f,
+	animationSpec = when (motion) {
+		MotionLevel.FULL -> VibeMotion.defaultSpatial()
+		MotionLevel.REDUCED -> VibeMotion.fastEffects()
+		MotionLevel.MINIMAL -> snap()
+	},
+	label = "barEntranceY_$i"
+)
+// Clipped capsule fill (bottom-anchored GPU transform):
+Box(
+	Modifier.width(capsuleWidth).height(targetCapsuleHeight)
+		.graphicsLayer {
+			alpha = barAlpha * entranceScaleY.coerceIn(0f, 1f)
+			scaleX = selectionScaleX
+			scaleY = (entranceScaleY * selectionScaleY).coerceAtLeast(0.01f)
+			transformOrigin = TransformOrigin(0.5f, 1f)
+		}
+		.clip(RoundedCornerShape(percent = 50)).background(animatedBarColor)
+)
+// Sibling unclipped top badge tracking the rising capsule top:
+Box(
+	Modifier.width(capsuleWidth).height(targetCapsuleHeight)
+		.graphicsLayer {
+			val rawOffset = (1f - entranceScaleY * selectionScaleY) * size.height
+			translationY = rawOffset.coerceAtMost(
+				(size.height - sealSize.toPx() - 8.dp.toPx()).coerceAtLeast(0f)
+			)
+		},
+	contentAlignment = Alignment.TopCenter
+) { /* badge content scaled by sealScale * sealVisibility */ }
+```
+
+Reference implementation: `app/src/main/java/com/example/vibefinance/ui/home/DailySpendingLineChart.kt`.

@@ -1,27 +1,46 @@
 package com.example.vibefinance.ui.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.example.vibefinance.R
 import com.example.vibefinance.theme.BentoCardShape
+import com.example.vibefinance.theme.VibeMotion
 import com.example.vibefinance.ui.common.rememberExpressiveCardPress
 import com.example.vibefinance.ui.common.expressiveCardClickable
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +51,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WholeBudgetCard(
     modifier: Modifier = Modifier,
@@ -42,7 +62,7 @@ fun WholeBudgetCard(
     onClick: () -> Unit = {},
 ) {
     val pressState = com.example.vibefinance.ui.common.rememberExpressiveCardPress(
-        restingCorner = 28.dp,
+        restingCorner = 24.dp,
         pressedCorner = 16.dp
     )
     val dateLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
@@ -60,66 +80,231 @@ fun WholeBudgetCard(
             0L
         }
     }
+    val today = remember { LocalDate.now() }
+    val elapsedDays = remember(startLocalDate, endLocalDate, daysCount, today) {
+        if (startLocalDate == null || daysCount <= 0L) 0L
+        else (ChronoUnit.DAYS.between(startLocalDate, today) + 1L).coerceIn(0L, daysCount)
+    }
+    val elapsedFraction = if (daysCount > 0L) (elapsedDays.toFloat() / daysCount.toFloat()).coerceIn(0f, 1f) else 0f
+    val motion = LocalExperience.current.motion
+    val progressAnim = remember { Animatable(if (motion == MotionLevel.MINIMAL) elapsedFraction else 0f) }
+    val pillEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    val dotHalo = remember { Animatable(0f) }
+    LaunchedEffect(elapsedFraction, motion) {
+        when (motion) {
+            MotionLevel.MINIMAL -> {
+                progressAnim.snapTo(elapsedFraction)
+                pillEntrance.snapTo(1f)
+                dotHalo.snapTo(0f)
+            }
+            MotionLevel.REDUCED -> {
+                launch { pillEntrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
+                progressAnim.animateTo(elapsedFraction, tween(320, easing = FastOutSlowInEasing))
+            }
+            MotionLevel.FULL -> {
+                launch {
+                    delay(80L)
+                    pillEntrance.animateTo(1f, VibeMotion.defaultSpatial())
+                }
+                delay(110L)
+                progressAnim.animateTo(elapsedFraction, VibeMotion.defaultSpatial())
+                if (elapsedFraction > 0f) {
+                    dotHalo.snapTo(1f)
+                    dotHalo.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+                }
+            }
+        }
+    }
 
     val startDateText = remember(startLocalDate, formatter) { startLocalDate?.format(formatter) ?: "—" }
     val endDateText = remember(endLocalDate, formatter) { endLocalDate?.format(formatter) ?: "—" }
+    val amountText = remember(budget) { String.format(Locale.US, "HK$ %,.2f", budget) }
+    val colorScheme = MaterialTheme.colorScheme
 
-    val amountText = remember(budget) { String.format(Locale.US, "$%,.2f", budget) }
-
-    StatCard(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
             .expressiveCardClickable(
                 pressState = pressState,
-                rippleColor = MaterialTheme.colorScheme.primary,
+                rippleColor = colorScheme.primary,
                 onClick = onClick
             ),
         shape = pressState.shape,
-        label = androidx.compose.ui.res.stringResource(com.example.vibefinance.R.string.start_budget),
-        value = amountText,
-        valueFontStyle = MaterialTheme.typography.displayMedium,
-        valueFontSize = MaterialTheme.typography.headlineLarge.fontSize,
-        colors = colors,
-        content = {
-            Spacer(modifier = Modifier.height(12.dp))
-            Layout(
-                modifier = Modifier.height(IntrinsicSize.Min),
-                measurePolicy = growByMiddleChildRowMeasurePolicy(LocalDensity.current),
-                content = {
-                    Column {
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Top Header: Emphasized label + duration pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BudgetWalletBadge()
+                Text(
+                    modifier = Modifier.weight(1f).padding(start = 12.dp, end = 8.dp),
+                    text = stringResource(R.string.start_budget),
+                    style = MaterialTheme.typography.titleSmallEmphasized.copy(
+                        fontFamily = FontFamily.SansSerif,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = colorScheme.onSurfaceVariant
+                )
+                if (daysCount > 0L) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.primaryContainer,
+                        modifier = Modifier.graphicsLayer {
+                            val p = pillEntrance.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val s = 0.86f + 0.14f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 6.dp.toPx()
+                        }
+                    ) {
                         Text(
-                            text = startDateText,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = stringResource(R.string.days_count_format, daysCount.toInt()),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
+                }
+            }
 
-                    Box {
-                        Arrow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp)
-                                .fillMaxHeight()
-                        )
-                        CountDaysChip(
-                            Modifier.align(Alignment.Center),
-                            daysCount = daysCount.toInt()
-                        )
-                    }
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = endDateText,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                },
+            // Hero M3E Emphasized Amount (SansSerif ExtraBold + Tabular Numerals, no robotic monospace)
+            Text(
+                text = amountText,
+                style = MaterialTheme.typography.headlineLargeEmphasized.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
+
+            // Google Health M3E Timeline Progress Pill (Canvas draw-only for zero recomposition)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+            ) {
+                val trackHeightPx = 10.dp.toPx()
+                val trackTop = (size.height - trackHeightPx) / 2f
+                val trackRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
+                drawRoundRect(
+                    color = colorScheme.surfaceContainerHighest,
+                    topLeft = Offset(0f, trackTop),
+                    size = Size(size.width, trackHeightPx),
+                    cornerRadius = trackRadius
+                )
+                val p = progressAnim.value.coerceIn(0f, 1f)
+                if (p > 0f) {
+                    val fillW = (size.width * p).coerceAtLeast(trackHeightPx).coerceAtMost(size.width)
+                    drawRoundRect(
+                        color = colorScheme.primary,
+                        topLeft = Offset(0f, trackTop),
+                        size = Size(fillW, trackHeightPx),
+                        cornerRadius = trackRadius
+                    )
+                }
+                if (daysCount > 0L) {
+                    val dotRadius = 7.dp.toPx()
+                    val strokePad = 2.dp.toPx()
+                    val maxX = (size.width - dotRadius * 2f).coerceAtLeast(0f)
+                    val cx = dotRadius + maxX * p
+                    val cy = size.height / 2f
+                    val halo = dotHalo.value.coerceIn(0f, 1f)
+                    if (halo > 0.001f) {
+                        val expand = (1f - halo) * 10.dp.toPx()
+                        drawCircle(
+                            color = colorScheme.primary.copy(alpha = halo * 0.35f),
+                            radius = dotRadius + strokePad + expand,
+                            center = Offset(cx, cy)
+                        )
+                    }
+                    drawCircle(
+                        color = colorScheme.surfaceContainerLow,
+                        radius = dotRadius + strokePad,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = colorScheme.primary,
+                        radius = dotRadius * (0.85f + 0.15f * p.coerceIn(0f, 1f)),
+                        center = Offset(cx, cy)
+                    )
+                }
+            }
+
+            // Date Endpoints + Elapsed Status Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = startDateText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (daysCount > 0L) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.graphicsLayer {
+                            val p = pillEntrance.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val s = 0.86f + 0.14f * p
+                            scaleX = s
+                            scaleY = s
+                            translationY = (1f - p) * 6.dp.toPx()
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.period_elapsed_format, elapsedDays.toInt(), daysCount.toInt()),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Text(
+                    text = endDateText,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
-    )
+    }
 }
 
 @Composable

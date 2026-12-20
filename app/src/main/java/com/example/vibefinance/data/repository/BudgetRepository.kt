@@ -54,6 +54,9 @@ class BudgetRepository @Inject constructor() {
         InMemoryDatabase.insertBudget(budget)
     }
 
+    fun setCategoryBudgets(startDate: Long, endDate: Long, limits: Map<String, Double>) =
+        InMemoryDatabase.setPeriodCategoryBudgets(startDate, endDate, limits)
+
     fun getDailyAllowanceFlow(): Flow<DailyBudgetInfo> {
         val budgetFlow = getActiveBudgetFlow()
         val transactionsFlow = InMemoryDatabase.transactions

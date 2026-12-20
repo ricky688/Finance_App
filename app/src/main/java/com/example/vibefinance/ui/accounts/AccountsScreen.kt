@@ -170,7 +170,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.graphics.TransformOrigin
+import com.example.vibefinance.theme.VibeMotion
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.example.vibefinance.ui.preferences.LocalExperience
@@ -790,7 +793,24 @@ internal fun AssetGroupSelector(
                                     .size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(text = count.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            val countMotion = LocalExperience.current.motion
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = count,
+                                transitionSpec = {
+                                    if (countMotion == MotionLevel.MINIMAL) {
+                                        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                                    } else {
+                                        val dir = if (targetState > initialState) 1 else -1
+                                        (androidx.compose.animation.slideInVertically(VibeMotion.fastSpatial()) { dir * it } +
+                                            androidx.compose.animation.fadeIn(VibeMotion.fastEffects())) togetherWith
+                                            (androidx.compose.animation.slideOutVertically(VibeMotion.fastSpatial()) { -dir * it } +
+                                                androidx.compose.animation.fadeOut(VibeMotion.fastEffects()))
+                                    }
+                                },
+                                label = "assetFilterCountRoll"
+                            ) { c ->
+                                Text(text = c.toString(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -1080,10 +1100,19 @@ fun AccountsScreen(
                             },
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
+                            val swapMotion = LocalExperience.current.motion
+                            val swapAngle by animateFloatAsState(
+                                targetValue = if (isAccountReorderMode && swapMotion != MotionLevel.MINIMAL) 180f else 0f,
+                                animationSpec = if (swapMotion == MotionLevel.FULL) VibeMotion.defaultSpatial() else tween(180),
+                                label = "reorderSwapFlip"
+                            )
                             Icon(
                                 imageVector = Icons.Default.SwapVert,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp).then(LocalPostPressIconBounce.current)
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .graphicsLayer { rotationZ = swapAngle }
+                                    .then(LocalPostPressIconBounce.current)
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -1402,11 +1431,56 @@ fun AccountsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
+                                        val iconMotion = LocalExperience.current.motion
+                                        val groupIconProgress = remember(type) { Animatable(if (iconMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                                        LaunchedEffect(type, iconMotion) {
+                                            when (iconMotion) {
+                                                MotionLevel.MINIMAL -> groupIconProgress.snapTo(1f)
+                                                MotionLevel.REDUCED -> groupIconProgress.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                                                MotionLevel.FULL -> {
+                                                    delay(70L)
+                                                    groupIconProgress.animateTo(1f, VibeMotion.defaultSpatial())
+                                                }
+                                            }
+                                        }
                                         Icon(
                                             imageVector = groupIcon,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .graphicsLayer {
+                                                    val p = groupIconProgress.value
+                                                    alpha = p.coerceIn(0f, 1f)
+                                                    if (iconMotion == MotionLevel.FULL) {
+                                                        when (type) {
+                                                            AccountType.CASH -> {
+                                                                // Piggy-bank coin-drop squash & rebound
+                                                                val inv = 1f - p
+                                                                translationY = -inv * 7.dp.toPx()
+                                                                scaleY = 1f + inv * 0.18f
+                                                                scaleX = 1f - inv * 0.08f
+                                                            }
+                                                            AccountType.BANK -> {
+                                                                // Classical bank columns rising from base
+                                                                transformOrigin = TransformOrigin(0.5f, 1f)
+                                                                scaleY = (0.35f + 0.65f * p).coerceAtLeast(0.01f)
+                                                            }
+                                                            AccountType.DEBIT, AccountType.CC -> {
+                                                                // Crisp card-swipe glide & settle
+                                                                val inv = 1f - p
+                                                                translationX = -inv * 8.dp.toPx()
+                                                                rotationZ = -inv * 12f
+                                                            }
+                                                            AccountType.INVESTMENT -> {
+                                                                // Diagonal upward climb
+                                                                val inv = 1f - p
+                                                                translationX = -inv * 7.dp.toPx()
+                                                                translationY = inv * 7.dp.toPx()
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                         )
                                         Text(
                                             text = stringResource(
@@ -1783,6 +1857,18 @@ private const val ASSET_EDITOR_PANE_ID = -1L
 @Composable
 fun CardProtocolLogo(protocol: String?, modifier: Modifier = Modifier) {
     if (protocol == null || protocol.lowercase(Locale.US) == "none") return
+    val motion = LocalExperience.current.motion
+    val logoAnim = remember(protocol) { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    LaunchedEffect(protocol, motion) {
+        when (motion) {
+            MotionLevel.MINIMAL -> logoAnim.snapTo(1f)
+            MotionLevel.REDUCED -> logoAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            MotionLevel.FULL -> {
+                delay(120L)
+                logoAnim.animateTo(1f, VibeMotion.defaultSpatial())
+            }
+        }
+    }
 
     Box(modifier = modifier.height(24.dp).width(38.dp), contentAlignment = Alignment.Center) {
         when (protocol.lowercase(Locale.US)) {
@@ -1793,22 +1879,29 @@ fun CardProtocolLogo(protocol: String?, modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.ExtraBold,
                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     fontSize = 13.sp,
-                    letterSpacing = 0.5.sp
+                    letterSpacing = 0.5.sp,
+                    modifier = Modifier.graphicsLayer {
+                        val p = logoAnim.value
+                        alpha = p.coerceIn(0f, 1f)
+                        if (motion == MotionLevel.FULL) translationX = (1f - p) * -6.dp.toPx()
+                    }
                 )
             }
             "mastercard" -> {
                 androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
                     val radius = size.height * 0.45f
                     val centerY = size.height / 2f
+                    val p = logoAnim.value
+                    val spread = if (motion == MotionLevel.FULL) (1f - p) * 0.14f else 0f
                     drawCircle(
-                        color = Color(0xFFEB001B),
+                        color = Color(0xFFEB001B).copy(alpha = p.coerceIn(0f, 1f)),
                         radius = radius,
-                        center = Offset(size.width * 0.35f, centerY)
+                        center = Offset(size.width * (0.35f - spread), centerY)
                     )
                     drawCircle(
-                        color = Color(0xFFF79E1B).copy(alpha = 0.8f),
+                        color = Color(0xFFF79E1B).copy(alpha = 0.8f * p.coerceIn(0f, 1f)),
                         radius = radius,
-                        center = Offset(size.width * 0.65f, centerY)
+                        center = Offset(size.width * (0.65f + spread), centerY)
                     )
                 }
             }
@@ -1818,8 +1911,21 @@ fun CardProtocolLogo(protocol: String?, modifier: Modifier = Modifier) {
                     contentAlignment = Alignment.Center
                 ) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        listOf(Color(0xFFE21836), Color(0xFF00447C), Color(0xFF007B84)).forEach { color ->
-                            Box(Modifier.weight(1f).fillMaxHeight().background(color))
+                        listOf(Color(0xFFE21836), Color(0xFF00447C), Color(0xFF007B84)).forEachIndexed { idx, color ->
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .graphicsLayer {
+                                        val span = 0.55f
+                                        val start = (idx / 2f) * (1f - span)
+                                        val local = ((logoAnim.value - start) / span).coerceIn(0f, 1f)
+                                        transformOrigin = TransformOrigin(0f, 0.5f)
+                                        scaleX = local
+                                        alpha = local
+                                    }
+                                    .background(color)
+                            )
                         }
                     }
                     Text(
@@ -1830,7 +1936,8 @@ fun CardProtocolLogo(protocol: String?, modifier: Modifier = Modifier) {
                         fontSize = 8.sp,
                         letterSpacing = 0.sp,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        modifier = Modifier.graphicsLayer { alpha = logoAnim.value.coerceIn(0f, 1f) }
                     )
                 }
             }
@@ -1839,10 +1946,20 @@ fun CardProtocolLogo(protocol: String?, modifier: Modifier = Modifier) {
                     modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
-                    listOf("J" to Color(0xFF0062AE), "C" to Color(0xFFD71920), "B" to Color(0xFF009639)).forEach { (letter, color) ->
+                    listOf("J" to Color(0xFF0062AE), "C" to Color(0xFFD71920), "B" to Color(0xFF009639)).forEachIndexed { idx, (letter, color) ->
                         Box(
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .clip(RoundedCornerShape(3.dp)).background(color),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .graphicsLayer {
+                                    val span = 0.55f
+                                    val start = (idx / 2f) * (1f - span)
+                                    val local = ((logoAnim.value - start) / span).coerceIn(0f, 1f)
+                                    scaleY = 0.5f + 0.5f * local
+                                    alpha = local
+                                }
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(color),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -3231,6 +3348,18 @@ fun ExpressiveAccountListItem(
                         .clip(RoundedCornerShape(20.dp)),
                     contentAlignment = Alignment.CenterEnd
                 ) {
+                    val wmMotion = LocalExperience.current.motion
+                    val wmSlide = remember(account.id) { Animatable(if (wmMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                    LaunchedEffect(account.id, wmMotion) {
+                        when (wmMotion) {
+                            MotionLevel.MINIMAL -> wmSlide.snapTo(1f)
+                            MotionLevel.REDUCED -> wmSlide.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                            MotionLevel.FULL -> {
+                                delay(90L)
+                                wmSlide.animateTo(1f, VibeMotion.defaultSpatial())
+                            }
+                        }
+                    }
                     Text(
                         text = account.localizedWatermarkText(),
                         style = MaterialTheme.typography.displayLarge.copy(
@@ -3250,7 +3379,10 @@ fun ExpressiveAccountListItem(
                         softWrap = false,
                         overflow = TextOverflow.Clip,
                         modifier = Modifier.graphicsLayer {
-                            translationX = 18.dp.toPx()
+                            val p = wmSlide.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val extra = if (wmMotion == MotionLevel.FULL) (1f - p) * 14.dp.toPx() else 0f
+                            translationX = 18.dp.toPx() + extra
                             translationY = 6.dp.toPx()
                         }
                     )
@@ -3404,8 +3536,17 @@ fun ExpressiveAccountListItem(
                         )
                     }
 
+                    val cardActionMotion = LocalExperience.current.motion
+                    val infoInteraction = remember { MutableInteractionSource() }
+                    val infoPressed by infoInteraction.collectIsPressedAsState()
+                    val infoTilt by animateFloatAsState(
+                        targetValue = if (infoPressed && cardActionMotion == MotionLevel.FULL) 14f else 0f,
+                        animationSpec = if (cardActionMotion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
+                        label = "accountInfoTilt"
+                    )
                     IconButton(
                         onClick = { onEditButtonWithBounds?.invoke(itemBounds) ?: onEditClick() },
+                        interactionSource = infoInteraction,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(32.dp)
@@ -3419,7 +3560,9 @@ fun ExpressiveAccountListItem(
                             imageVector = Icons.Default.Info,
                             contentDescription = stringResource(R.string.asset_overview_title),
                             tint = if (hasCustomTheme) Color.White.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier
+                                .size(15.dp)
+                                .graphicsLayer { rotationZ = infoTilt }
                         )
                     }
                 }
@@ -3432,27 +3575,50 @@ fun ExpressiveAccountListItem(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val cardActionMotion = LocalExperience.current.motion
+                val editInteraction = remember { MutableInteractionSource() }
+                val editPressed by editInteraction.collectIsPressedAsState()
+                val editTilt by animateFloatAsState(
+                    targetValue = if (editPressed && cardActionMotion == MotionLevel.FULL) -14f else 0f,
+                    animationSpec = if (cardActionMotion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
+                    label = "accountEditTilt"
+                )
+                val historyInteraction = remember { MutableInteractionSource() }
+                val historyPressed by historyInteraction.collectIsPressedAsState()
+                val historyRewind by animateFloatAsState(
+                    targetValue = if (historyPressed && cardActionMotion == MotionLevel.FULL) -45f else 0f,
+                    animationSpec = if (cardActionMotion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
+                    label = "accountHistoryRewind"
+                )
                 CompletePressFilledTonalButton(
                     onClick = onBalanceClick,
+                    interactionSource = editInteraction,
                     shapes = AppButtonDefaults.shapes(),
                 ) {
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp).then(LocalPostPressIconBounce.current)
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { rotationZ = editTilt }
+                            .then(LocalPostPressIconBounce.current)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(stringResource(com.example.vibefinance.R.string.assets_edit_balance))
                 }
                 CompletePressTextButton(
                     onClick = onHistoryClick,
+                    interactionSource = historyInteraction,
                     colors = if (hasCustomTheme) ButtonDefaults.textButtonColors(contentColor = Color.White) else ButtonDefaults.textButtonColors(),
                     shapes = AppButtonDefaults.shapes(),
                 ) {
                     Icon(
                         Icons.Default.History,
                         contentDescription = null,
-                        modifier = Modifier.size(17.dp).then(LocalPostPressIconBounce.current)
+                        modifier = Modifier
+                            .size(17.dp)
+                            .graphicsLayer { rotationZ = historyRewind }
+                            .then(LocalPostPressIconBounce.current)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(stringResource(com.example.vibefinance.R.string.assets_view_history))
@@ -3795,6 +3961,38 @@ private fun PortfolioSummary(state: FinanceUiState) {
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                val summaryMotion = LocalExperience.current.motion
+                val assetTileAnim = remember { Animatable(if (summaryMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                val debtTileAnim = remember { Animatable(if (summaryMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                val debtGlow = remember { Animatable(0f) }
+                LaunchedEffect(summaryMotion, totalDebt > 0) {
+                    when (summaryMotion) {
+                        MotionLevel.MINIMAL -> {
+                            assetTileAnim.snapTo(1f)
+                            debtTileAnim.snapTo(1f)
+                            debtGlow.snapTo(0f)
+                        }
+                        MotionLevel.REDUCED -> {
+                            launch { assetTileAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+                            delay(40L)
+                            debtTileAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                        }
+                        MotionLevel.FULL -> {
+                            launch {
+                                delay(90L)
+                                assetTileAnim.animateTo(1f, VibeMotion.defaultSpatial())
+                            }
+                            launch {
+                                delay(145L)
+                                debtTileAnim.animateTo(1f, VibeMotion.defaultSpatial())
+                                if (totalDebt > 0) {
+                                    debtGlow.snapTo(1f)
+                                    debtGlow.animateTo(0f, tween(680, easing = FastOutSlowInEasing))
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -3803,7 +4001,13 @@ private fun PortfolioSummary(state: FinanceUiState) {
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                val p = assetTileAnim.value
+                                alpha = p.coerceIn(0f, 1f)
+                                if (summaryMotion == MotionLevel.FULL) translationY = (1f - p) * 10.dp.toPx()
+                            }
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                             Text(
@@ -3822,11 +4026,22 @@ private fun PortfolioSummary(state: FinanceUiState) {
                         }
                     }
 
+                    val debtBorderColor = if (totalDebt > 0 && debtGlow.value > 0.01f) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.3f + 0.5f * debtGlow.value)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                    }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                        modifier = Modifier.weight(1f)
+                        border = BorderStroke(1.dp, debtBorderColor),
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                val p = debtTileAnim.value
+                                alpha = p.coerceIn(0f, 1f)
+                                if (summaryMotion == MotionLevel.FULL) translationY = (1f - p) * 10.dp.toPx()
+                            }
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

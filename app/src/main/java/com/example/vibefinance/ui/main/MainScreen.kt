@@ -27,6 +27,7 @@ import androidx.compose.foundation.Image
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import android.content.res.Resources
@@ -1637,10 +1638,26 @@ fun MainScreen(
                         tonalElevation = 0.dp
                     ) {
                         val tabs = listOf(
-                            TabItem.HOME to Triple(stringResource(R.string.nav_daily), Icons.Filled.Home, Icons.Outlined.Home),
-                            TabItem.ACCOUNTS to Triple(stringResource(R.string.nav_assets), Icons.Filled.AccountBalance, Icons.Outlined.AccountBalance),
-                            TabItem.RECURRING to Triple(stringResource(R.string.nav_recurring), Icons.Filled.AutoMode, Icons.Outlined.AutoMode),
-                            TabItem.HISTORY to Triple(stringResource(R.string.nav_history), Icons.AutoMirrored.Filled.List, Icons.AutoMirrored.Outlined.List)
+                            TabItem.HOME to Triple(
+                                stringResource(R.string.nav_daily),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_today_filled),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_today_outlined)
+                            ),
+                            TabItem.ACCOUNTS to Triple(
+                                stringResource(R.string.nav_assets),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_wallet_filled),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_wallet_outlined)
+                            ),
+                            TabItem.RECURRING to Triple(
+                                stringResource(R.string.nav_recurring),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_event_repeat_filled),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_event_repeat_outlined)
+                            ),
+                            TabItem.HISTORY to Triple(
+                                stringResource(R.string.nav_history),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_receipt_long_filled),
+                                androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ms_receipt_long_outlined)
+                            )
                         )
                         val tabClickCounts = remember { mutableStateMapOf<TabItem, Int>() }
 
