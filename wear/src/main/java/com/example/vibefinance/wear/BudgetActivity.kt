@@ -216,70 +216,76 @@ private fun LiveBudgetScreen(
         }
     }
 
-    when (val current = route) {
-        WearRoute.Home -> BudgetScreen(
-            budget = effectiveBudget,
-            refreshing = refreshing,
-            failed = failed,
-            refresh = refresh,
-            companion = companion,
-            queuedCount = queuedCount,
-            onOpenPending = { route = WearRoute.Pending },
-            onOpenQuickAdd = { route = WearRoute.QuickAdd },
-            onOpenRecent = { tx -> route = WearRoute.RecentDetail(tx) },
-            onQuickUndoRecent = { tx ->
-                val paymentId = tx.groupId.removePrefix("notification:")
-                if (paymentId.isNotBlank()) {
-                    scope.launch {
-                        val res = sendCommand(
-                            WearCommand(
-                                requestId = UUID.randomUUID().toString(),
-                                issuedAt = System.currentTimeMillis(),
-                                action = WearCommandAction.UNDO_NOTIFICATION_PAYMENT,
-                                paymentId = paymentId
+    androidx.compose.animation.Crossfade(
+        targetState = route,
+        animationSpec = if (fullMotion) MaterialTheme.motionScheme.defaultEffectsSpec() else androidx.compose.animation.core.snap(),
+        label = "budget route"
+    ) { current ->
+        when (current) {
+            WearRoute.Home -> BudgetScreen(
+                budget = effectiveBudget,
+                refreshing = refreshing,
+                failed = failed,
+                refresh = refresh,
+                companion = companion,
+                queuedCount = queuedCount,
+                onOpenPending = { route = WearRoute.Pending },
+                onOpenQuickAdd = { route = WearRoute.QuickAdd },
+                onOpenRecent = { tx -> route = WearRoute.RecentDetail(tx) },
+                onQuickUndoRecent = { tx ->
+                    val paymentId = tx.groupId.removePrefix("notification:")
+                    if (paymentId.isNotBlank()) {
+                        scope.launch {
+                            val res = sendCommand(
+                                WearCommand(
+                                    requestId = UUID.randomUUID().toString(),
+                                    issuedAt = System.currentTimeMillis(),
+                                    action = WearCommandAction.UNDO_NOTIFICATION_PAYMENT,
+                                    paymentId = paymentId
+                                )
                             )
-                        )
-                        homeDialog = if (res?.status == WearCommandStatus.SUCCESS) {
-                            HomeDialogState.Success(doneText)
-                        } else {
-                            HomeDialogState.Failure(res?.message?.ifBlank { failedText } ?: failedText)
+                            homeDialog = if (res?.status == WearCommandStatus.SUCCESS) {
+                                HomeDialogState.Success(doneText)
+                            } else {
+                                HomeDialogState.Failure(res?.message?.ifBlank { failedText } ?: failedText)
+                            }
                         }
                     }
-                }
-            },
-            onQuickCategoryRecent = { tx -> route = WearRoute.RecentDetail(tx, startInCategoryPicker = true) },
-            onFlushQueued = { refresh() }
-        )
+                },
+                onQuickCategoryRecent = { tx -> route = WearRoute.RecentDetail(tx, startInCategoryPicker = true) },
+                onFlushQueued = { refresh() }
+            )
 
-        WearRoute.Pending -> WearPendingScreen(
-            items = companion.snapshot?.pendingItems.orEmpty(),
-            fullMotion = fullMotion,
-            onSendCommand = sendCommand,
-            onOpenOnPhone = { target -> transport.openOnPhone(target) },
-            onClose = { route = WearRoute.Home }
-        )
+            WearRoute.Pending -> WearPendingScreen(
+                items = companion.snapshot?.pendingItems.orEmpty(),
+                fullMotion = fullMotion,
+                onSendCommand = sendCommand,
+                onOpenOnPhone = { target -> transport.openOnPhone(target) },
+                onClose = { route = WearRoute.Home }
+            )
 
-        WearRoute.QuickAdd -> WearQuickAddScreen(
-            categories = companion.snapshot?.quickEntryCategories.orEmpty(),
-            accounts = companion.snapshot?.quickEntryAccounts.orEmpty(),
-            fullMotion = fullMotion,
-            onSendCommand = sendCommand,
-            onEnqueueOffline = { cmd ->
-                companionCache.enqueueOfflineCommand(cmd)
-                reloadCaches()
-            },
-            onClose = { route = WearRoute.Home }
-        )
+            WearRoute.QuickAdd -> WearQuickAddScreen(
+                categories = companion.snapshot?.quickEntryCategories.orEmpty(),
+                accounts = companion.snapshot?.quickEntryAccounts.orEmpty(),
+                fullMotion = fullMotion,
+                onSendCommand = sendCommand,
+                onEnqueueOffline = { cmd ->
+                    companionCache.enqueueOfflineCommand(cmd)
+                    reloadCaches()
+                },
+                onClose = { route = WearRoute.Home }
+            )
 
-        is WearRoute.RecentDetail -> RecentTransactionDetailScreen(
-            tx = current.tx,
-            startInCategoryPicker = current.startInCategoryPicker,
-            categories = companion.snapshot?.quickEntryCategories.orEmpty(),
-            fullMotion = fullMotion,
-            onSendCommand = sendCommand,
-            onOpenOnPhone = { target -> transport.openOnPhone(target) },
-            onClose = { route = WearRoute.Home }
-        )
+            is WearRoute.RecentDetail -> RecentTransactionDetailScreen(
+                tx = current.tx,
+                startInCategoryPicker = current.startInCategoryPicker,
+                categories = companion.snapshot?.quickEntryCategories.orEmpty(),
+                fullMotion = fullMotion,
+                onSendCommand = sendCommand,
+                onOpenOnPhone = { target -> transport.openOnPhone(target) },
+                onClose = { route = WearRoute.Home }
+            )
+        }
     }
 
     val curvedStyle = ConfirmationDialogDefaults.curvedTextStyle

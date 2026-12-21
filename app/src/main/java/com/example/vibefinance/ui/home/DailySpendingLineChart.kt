@@ -204,9 +204,7 @@ fun DailySpendingLineChart(
     var isDragging by remember { mutableStateOf(false) }
     val isFocused = selectedIndex != null
     LaunchedEffect(selectedIndex) {
-        if (selectedIndex != null) {
-            lastFocusedSlot = selectedIndex!!
-        }
+        selectedIndex?.let { lastFocusedSlot = it }
     }
     val barEntered = remember {
         androidx.compose.runtime.mutableStateListOf(

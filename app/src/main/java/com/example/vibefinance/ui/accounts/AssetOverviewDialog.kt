@@ -63,6 +63,7 @@ internal fun AssetOverviewDialog(
     onClose: () -> Unit,
     onEdit: () -> Unit,
     onHistory: (() -> Unit)?,
+    onShowStatement: (() -> Unit)? = null,
 ) {
     val minimal = LocalExperience.current.motion == MotionLevel.MINIMAL
     BasicAlertDialog(
@@ -104,6 +105,7 @@ internal fun AssetOverviewDialog(
                                 AssetOverviewSummary(
                                     account, transactions, hideAmounts,
                                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                                    onShowStatement = onShowStatement,
                                 )
                                 FlowRow(
                                     Modifier.fillMaxWidth(),
@@ -141,6 +143,7 @@ internal fun AssetOverviewSummary(
     transactions: List<TransactionEntity>,
     hideAmounts: Boolean,
     modifier: Modifier = Modifier,
+    onShowStatement: (() -> Unit)? = null,
 ) {
     val amountsHidden = hideAmounts || LocalExperience.current.hideAmounts
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +161,7 @@ internal fun AssetOverviewSummary(
                 val amount = if (amountsHidden) "••••" else String.format(Locale.US, "$%,.2f", limit)
                 Text("${stringResource(R.string.ah_credit_limit_amount)} $amount", style = MaterialTheme.typography.bodyMedium)
             }
-            CreditCardCycleBadges(account, transactions, showAmounts = !amountsHidden)
+            CreditCardCycleBadges(account, transactions, onShowStatement = onShowStatement, showAmounts = !amountsHidden)
         }
     }
 }

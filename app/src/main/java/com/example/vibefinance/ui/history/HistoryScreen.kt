@@ -2,6 +2,7 @@
 
 package com.example.vibefinance.ui.history
 
+import com.example.vibefinance.ui.common.motionItem
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
@@ -502,8 +503,9 @@ fun HistoryScreen(
         if (updated != baseTx) {
             optimisticTransactions[tx.id] = baseTx to updated
         }
-        if (editingTransaction?.id == tx.id) {
-            editingTransaction = editingTransaction!!.withRepositionedLocation(lat, lng, label)
+        val currentEditing = editingTransaction
+        if (currentEditing?.id == tx.id) {
+            editingTransaction = currentEditing.withRepositionedLocation(lat, lng, label)
         }
         onIntent(FinanceIntent.EditTransaction(baseTx, updated))
     }
@@ -569,12 +571,13 @@ fun HistoryScreen(
         try { flow.collect { }; if (!batchBusy) { multiSelect = false; selectionArray = longArrayOf() } }
         catch (_: kotlinx.coroutines.CancellationException) { }
     }
-    if (batchPicker != null) HistoryBatchPicker(batchPicker!!, batchSnapshot, state, batchBusy, batchError,
+    val activeBatchPicker = batchPicker
+    if (activeBatchPicker != null) HistoryBatchPicker(activeBatchPicker, batchSnapshot, state, batchBusy, batchError,
         onDismiss = { if (!batchBusy) { batchPicker = null; batchRequestId = null } },
         onConfirm = { operation ->
             // Read the live request state so two taps in one frame cannot submit twice.
-            if (batchRequestId == null || (batchResult?.requestId == batchRequestId &&
-                    batchResult?.processing == false && batchResult?.success != true)) {
+            if (batchRequestId == null || (batchResult != null && batchResult.requestId == batchRequestId &&
+                    !batchResult.processing && !batchResult.success)) {
                 val request = java.util.UUID.randomUUID().toString()
                 batchRequestId = request
                 onIntent(FinanceIntent.BatchTransactions(request, batchSnapshot, operation))
@@ -824,8 +827,8 @@ fun HistoryScreen(
 
 
             if (transactionsList.isEmpty() && (analyticsHasExpenses || state.transactions.isNotEmpty())) {
-                item {
-                    PageContentEntrance("empty") {
+                item(key = "filtered-empty") {
+                    PageContentEntrance("empty", modifier = motionItem()) {
                         Surface(
                             modifier = Modifier.fillMaxWidth().testTag("HistoryListEmptyCard"),
                             shape = RoundedCornerShape(24.dp),

@@ -69,7 +69,9 @@ object GnssLocationManager {
             while (breadcrumbs.size > 50) {
                 breadcrumbs.pollFirst()
             }
-        } catch (_: Throwable) {}
+        } catch (e: Exception) {
+            android.util.Log.w("GnssLocationManager", "Failed updating breadcrumb buffer", e)
+        }
     }
 
     fun getRecentBreadcrumbs(): List<com.example.vibefinance.transit.TimestampedBreadcrumb> {
@@ -165,18 +167,24 @@ object GnssLocationManager {
                     if (lm.isProviderEnabled(LocationManager.FUSED_PROVIDER)) {
                         candidateProviders.add(LocationManager.FUSED_PROVIDER)
                     }
-                } catch (_: Throwable) {}
+                } catch (e: Exception) {
+                    android.util.Log.d("GnssLocationManager", "Fused provider unavailable", e)
+                }
             }
             try {
                 if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                     candidateProviders.add(LocationManager.NETWORK_PROVIDER)
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Exception) {
+                android.util.Log.d("GnssLocationManager", "Network provider unavailable", e)
+            }
             try {
                 if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                     candidateProviders.add(LocationManager.GPS_PROVIDER)
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Exception) {
+                android.util.Log.d("GnssLocationManager", "GPS provider unavailable", e)
+            }
 
             for (p in candidateProviders) {
                 val lastLoc = try { lm.getLastKnownLocation(p) } catch (_: Throwable) { null }
@@ -192,7 +200,9 @@ object GnssLocationManager {
                 }
                 try {
                     lm.requestLocationUpdates(p, 5000L, 5f, listener)
-                } catch (_: Throwable) {}
+                } catch (e: Exception) {
+                    android.util.Log.w("GnssLocationManager", "requestLocationUpdates failed for $p", e)
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -241,7 +251,9 @@ object GnssLocationManager {
                 add(LocationManager.PASSIVE_PROVIDER)
                 try {
                     addAll(lm.getProviders(true))
-                } catch (_: Throwable) {}
+                } catch (e: Exception) {
+                    android.util.Log.w("GnssLocationManager", "getProviders failed", e)
+                }
             }
             var bestLoc: Location? = null
             val now = System.currentTimeMillis()

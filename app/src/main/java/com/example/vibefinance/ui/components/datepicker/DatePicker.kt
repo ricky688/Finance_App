@@ -80,7 +80,7 @@ data class CalendarUiState(
         if (selectedStartDate == null && selectedEndDate == null) return false
         if (selectedStartDate == start || selectedStartDate == end) return true
         if (selectedEndDate == null) {
-            return !selectedStartDate!!.isBefore(start) && !selectedStartDate.isAfter(end)
+            return selectedStartDate?.let { !it.isBefore(start) && !it.isAfter(end) } == true
         }
         return !end.isBefore(selectedStartDate) && !start.isAfter(selectedEndDate)
     }

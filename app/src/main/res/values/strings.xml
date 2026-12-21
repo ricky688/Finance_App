@@ -647,8 +647,6 @@
     <string name="loc_category_budgets_allocation_summary">Allocated %1$s of %2$s (Unallocated: %3$s)</string>
     <string name="loc_category_budgets_exceed_warning">⚠️ Allocations exceed total period budget</string>
     <string name="loc_category_budgets_add_btn">Add Category</string>
-    <string name="loc_category_budgets_empty_title">No category budgets set</string>
-    <string name="loc_category_budgets_empty_hint">Allocate budget caps for categories like Dining and Shopping to keep spending in check.</string>
     <string name="loc_category_budgets_empty_hint_short">No category budgets yet. Tap above to add.</string>
     <string name="loc_category_budgets_setup">Setup</string>
     <string name="loc_category_budgets_overspent">Overspent %s</string>

@@ -43,8 +43,9 @@ object InvestmentHoldingsStore {
             if (storeFile != null) return
             val ctx = context.applicationContext
             appContext = ctx
-            storeFile = File(ctx.noBackupFilesDir, HOLDINGS_FILE)
-            _holdings.value = readHoldings(storeFile!!)
+            val file = File(ctx.noBackupFilesDir, HOLDINGS_FILE)
+            storeFile = file
+            _holdings.value = readHoldings(file)
             _settings.value = readSettings(ctx)
         }
     }
@@ -174,7 +175,7 @@ object InvestmentHoldingsStore {
     private fun readSettings(context: Context): InvestmentSettingsState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val provider = runCatching {
-            QuoteProviderId.valueOf(prefs.getString(KEY_EQUITY_PROVIDER, QuoteProviderId.STOOQ_EOD.name)!!)
+            QuoteProviderId.valueOf(prefs.getString(KEY_EQUITY_PROVIDER, null) ?: QuoteProviderId.STOOQ_EOD.name)
         }.getOrDefault(QuoteProviderId.STOOQ_EOD)
         return InvestmentSettingsState(
             quoteSyncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, false),

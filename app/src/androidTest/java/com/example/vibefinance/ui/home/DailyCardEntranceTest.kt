@@ -69,6 +69,8 @@ class DailyCardEntranceTest {
         awaitStagger()
 
         val hero = rule.onNodeWithTag("DailyArrival:hero")
+        val wallet = rule.onNodeWithTag("DailyBudgetWallet", useUnmergedTree = true)
+        val walletId = wallet.fetchSemanticsNode().id
         val heroSlot = hero.fetchSemanticsNode().boundsInRoot
         val initial = brightness(capture("hero-start", hero))
         rule.mainClock.advanceTimeBy(112)
@@ -78,7 +80,7 @@ class DailyCardEntranceTest {
         assertTrue("Initially visible cards must fade in over multiple frames", arriving > initial + 5f)
         assertTrue("The entrance must finish at full opacity", settled > arriving + 5f)
         assertEquals("Arrival must not change the measured slot", heroSlot, hero.fetchSemanticsNode().boundsInRoot)
-        rule.onNodeWithTag("DailyBudgetWallet", useUnmergedTree = true).assertExists()
+        assertEquals("The wallet must stay mounted through arrival", walletId, wallet.fetchSemanticsNode().id)
         hero.performTouchInput { click() }
         rule.waitUntil(5_000) { budgetClicks.get() == 1 }
 
@@ -167,6 +169,35 @@ class DailyCardEntranceTest {
                 assertEquals("Both cards must share a height at $width", days.height, remaining.height)
             }
         }
+    }
+
+    @Test
+    fun categoryRanksMoveBeforeSettlingAndEmptyStateCanRecover() {
+        rule.mainClock.autoAdvance = false
+        val initial = (1L..3L).map {
+            TransactionEntity(id = it, amount = 40.0 - it * 10, category = "Group$it",
+                accountId = 1, timestamp = System.currentTimeMillis())
+        }
+        var rows by mutableStateOf(initial)
+        rule.setContent {
+            MaterialTheme { CategoryDonutChart(FinanceUiState(isLoading = false, transactions = rows)) }
+        }
+        val first = rule.onNodeWithTag("DailyCategoryAnalyticsItem_Group1")
+        fun top() = first.fetchSemanticsNode().boundsInRoot.top
+        rule.mainClock.advanceTimeBy(1000)
+        val start = top()
+        rule.runOnIdle { rows = initial.drop(1) + initial.first().copy(amount = 1.0) }
+        rule.mainClock.advanceTimeBy(80)
+        val mid = top()
+        rule.mainClock.advanceTimeBy(800)
+        val end = top()
+        assertTrue("Rank should travel between slots: $start, $mid, $end", start < mid && mid < end)
+        rule.runOnIdle { rows = emptyList() }
+        rule.mainClock.advanceTimeBy(800)
+        first.assertDoesNotExist()
+        rule.runOnIdle { rows = initial }
+        rule.mainClock.advanceTimeBy(1000)
+        assertEquals(start, top(), 1f)
     }
 
     @Test
@@ -286,10 +317,6 @@ class DailyCardEntranceTest {
         var shown by mutableStateOf(true)
         var motion by mutableStateOf(MotionLevel.FULL)
         var amount by mutableStateOf(9000.0)
-        val today = java.time.LocalDate.now()
-        val zone = java.time.ZoneId.systemDefault()
-        val start = today.minusDays(19).atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = today.plusDays(11).atStartOfDay(zone).toInstant().toEpochMilli()
         rule.setContent {
             MaterialTheme {
                 CompositionLocalProvider(
@@ -297,7 +324,8 @@ class DailyCardEntranceTest {
                     LocalExperience provides ExperiencePreferences(motion = motion)
                 ) {
                     if (shown) WholeBudgetCard(
-                        budget = amount, startDate = start, endDate = end,
+                        // Omit the independent period badge and progress animations for this pixel test.
+                        budget = amount, startDate = 0L, endDate = 0L,
                         modifier = Modifier.width(360.dp).testTag("budget-card")
                     )
                 }

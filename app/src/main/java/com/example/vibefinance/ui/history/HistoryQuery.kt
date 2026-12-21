@@ -13,18 +13,26 @@ data class HistoryQuery(
     val kind: HistoryKind = HistoryKind.ALL, val from: String = "", val through: String = "",
     val minimum: String = "", val maximum: String = ""
 ) {
-    fun valid(): Boolean = date(from) != null && date(through) != null &&
-        number(minimum) != null && number(maximum) != null &&
-        (from.isBlank() || through.isBlank() || date(from)!! <= date(through)!!) &&
-        (minimum.isBlank() || maximum.isBlank() || number(minimum)!! <= number(maximum)!!)
+    fun valid(): Boolean {
+        val fromDate = date(from) ?: return false
+        val throughDate = date(through) ?: return false
+        val minVal = number(minimum) ?: return false
+        val maxVal = number(maximum) ?: return false
+        return (from.isBlank() || through.isBlank() || fromDate <= throughDate) &&
+            (minimum.isBlank() || maximum.isBlank() || minVal <= maxVal)
+    }
     private fun date(value: String): LocalDate? = if (value.isBlank()) LocalDate.MIN else runCatching { LocalDate.parse(value) }.getOrNull()?.takeIf { it.year in 1..9999 }
     private fun number(value: String): Double? = if (value.isBlank()) 0.0 else value.replace(",", "").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
     fun apply(transactions: List<TransactionEntity>, accounts: List<AccountEntity>, zone: ZoneId = ZoneId.systemDefault()): List<TransactionEntity> {
-        if (!valid()) return emptyList()
-        val start = if (from.isBlank()) Long.MIN_VALUE else date(from)!!.atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = if (through.isBlank()) Long.MAX_VALUE else date(through)!!.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val lower = number(minimum)!!
-        val upper = if (maximum.isBlank()) Double.POSITIVE_INFINITY else number(maximum)!!
+        val fromDate = date(from) ?: return emptyList()
+        val throughDate = date(through) ?: return emptyList()
+        val lower = number(minimum) ?: return emptyList()
+        val upperRaw = number(maximum) ?: return emptyList()
+        if (from.isNotBlank() && through.isNotBlank() && fromDate > throughDate) return emptyList()
+        if (minimum.isNotBlank() && maximum.isNotBlank() && lower > upperRaw) return emptyList()
+        val start = if (from.isBlank()) Long.MIN_VALUE else fromDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = if (through.isBlank()) Long.MAX_VALUE else throughDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val upper = if (maximum.isBlank()) Double.POSITIVE_INFINITY else upperRaw
         val byId = accounts.associateBy { it.id }
         val words = text.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
         return transactions.filter { tx ->

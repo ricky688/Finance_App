@@ -232,8 +232,8 @@ fun CategoryMergeDialog(
                     }
                 }, confirmButton = { com.example.vibefinance.ui.components.CompletePressTextButton(shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(), onClick = { VibeHaptics.lightTick(view); choosingTarget = false }) { Text(stringResource(R.string.btn_cancel)) } })
         }
-        if (confirming && canMerge && target != null) {
-            val destination = target!!
+        val destination = target
+        if (confirming && canMerge && destination != null) {
             AlertDialog(onDismissRequest = { confirming = false },
                 title = { Text(stringResource(R.string.category_merge_review)) },
                 text = {

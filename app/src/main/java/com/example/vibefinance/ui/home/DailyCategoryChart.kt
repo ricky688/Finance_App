@@ -1,5 +1,8 @@
 package com.example.vibefinance.ui.home
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -90,6 +95,7 @@ private fun Modifier.arrive(clock: Animatable<Float, AnimationVector1D>, delayMs
     translationY = 16.dp.toPx() * (1f - MotionTokens.FancyTransitionEasing.transform(fraction))
 }
 
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun CategoryDonutChart(
     state: FinanceUiState,
@@ -111,7 +117,6 @@ fun CategoryDonutChart(
     var focus by rememberSaveable { mutableStateOf<String?>(null) }
     val slices = if (monthly) month else week
     val chosen = slices.find { it.name == focus }
-    val total = slices.sumOf { it.amount }
     val colors = MaterialTheme.colorScheme
     val palette = remember(week, month, colors) {
         buildDailyCategoryColorMap((week + month).map { it.name }.distinct(),
@@ -168,48 +173,79 @@ fun CategoryDonutChart(
                         inactiveContainerColor = colors.surfaceContainerHighest
                     ) { stringResource(it) }
                 }
-                if (slices.isEmpty()) {
-                    Text(stringResource(R.string.category_analytics_no_expenses_period),
-                        Modifier.padding(vertical = 16.dp), color = colors.onSurfaceVariant)
-                    return@Column
-                }
-                val count = chosen?.count ?: slices.sumOf { it.count }
-                val value = chosen?.amount ?: total
-                val limit = chosen?.let { item ->
-                    state.categoryLimits[item.name] ?: state.categoryLimits.entries.firstOrNull {
-                        categoryAnalyticsKey(it.key) == categoryAnalyticsKey(item.name)
-                    }?.value
-                }?.takeIf { it > 0 }
-                val caption = if (limit != null) {
-                    val spent = month.find { it.name == chosen.name }
-                    stringResource(R.string.daily_category_month_limit, (spent?.amount ?: 0.0) * 100 / limit)
-                } else stringResource(R.string.category_tx_count_avg, count, money(value / count))
-                Row(
-                    Modifier.fillMaxWidth().onGloballyPositioned {
-                        if (!visible && it.boundsInWindow().height >= it.size.height * .15f) visible = true
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    DailyRing(week, month, monthly, chosen?.name, palette, ringSize, clock, select, { focus = null })
-                    Column(Modifier.weight(1f).arrive(clock, 45)) {
-                        SummaryLine(chosen?.let { getCategoryDisplayName(it.name) }
-                            ?: stringResource(R.string.analytics_total_spending), motion)
-                        ChartAmount(money(value), large = true)
-                        SummaryLine(caption, motion)
-                    }
-                }
-                Crossfade(monthly, animationSpec = if (motion) VibeMotion.slowEffects() else snap(),
-                    label = "category ranks") { showMonth ->
-                    val data = if (showMonth) month else week
-                    val rows = data.take(5)
-                    val sum = data.sumOf { it.amount }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        rows.forEachIndexed { index, slice ->
-                            key(slice.name) {
-                                CategoryRow(slice, sum, palette.getValue(slice.name), slice == chosen,
-                                    index == 0, index == rows.lastIndex, narrow, motion,
-                                    Modifier.arrive(clock, 120 + 45 * index)) { select(slice.name) }
+                MotionSwap(slices to palette, { it.first.isEmpty() }) { (displayed, activePalette) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) body@{
+                        if (displayed.isEmpty()) {
+                            Text(stringResource(R.string.category_analytics_no_expenses_period),
+                                Modifier.padding(vertical = 16.dp), color = colors.onSurfaceVariant)
+                            return@body
+                        }
+                        val count = chosen?.count ?: displayed.sumOf { it.count }
+                        val value = chosen?.amount ?: displayed.sumOf { it.amount }
+                        val limit = chosen?.let { item ->
+                            state.categoryLimits[item.name] ?: state.categoryLimits.entries.firstOrNull {
+                                categoryAnalyticsKey(it.key) == categoryAnalyticsKey(item.name)
+                            }?.value
+                        }?.takeIf { it > 0 }
+                        val caption = if (limit != null) {
+                            val spent = month.find { it.name == chosen.name }
+                            stringResource(R.string.daily_category_month_limit, (spent?.amount ?: 0.0) * 100 / limit)
+                        } else stringResource(R.string.category_tx_count_avg, count, money(value / count))
+                        Row(
+                            Modifier.fillMaxWidth().onGloballyPositioned {
+                                if (!visible && it.boundsInWindow().height >= it.size.height * .15f) visible = true
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                DailyRing(
+                                    if (monthly) week else displayed, if (monthly) displayed else month,
+                                    monthly, chosen?.name, activePalette, ringSize, clock, select
+                                ) { focus = null }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = chosen != null,
+                                    enter = fadeIn(if (motion) VibeMotion.fastEffects() else snap()),
+                                    exit = fadeOut(if (motion) VibeMotion.fastEffects() else snap())
+                                ) {
+                                    Icon(
+                                        Icons.Default.Close, stringResource(R.string.reset_filter),
+                                        Modifier.size(48.dp).testTag("DailyCategoryReset")
+                                            .bouncyClickable(shape = CircleShape) { focus = null }
+                                            .padding(14.dp),
+                                        tint = colors.onSurface
+                                    )
+                                }
+                            }
+                            Column(Modifier.weight(1f).arrive(clock, 45)) {
+                                SummaryLine(chosen?.let { getCategoryDisplayName(it.name) }
+                                    ?: stringResource(R.string.analytics_total_spending), motion)
+                                ChartAmount(money(value), large = true)
+                                SummaryLine(caption, motion)
+                            }
+                        }
+                        Crossfade(monthly, animationSpec = if (motion) VibeMotion.slowEffects() else snap(),
+                            label = "category ranks") { showMonth ->
+                            val data = if (slices.isEmpty()) displayed else if (showMonth) month else week
+                            val top = data.take(5)
+                            val rows = if (chosen != null && chosen in data && chosen !in top) top.take(4) + chosen else top
+                            val sum = data.sumOf { it.amount }
+                            androidx.compose.ui.layout.LookaheadScope {
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    rows.forEachIndexed { index, slice ->
+                                        val last = index == rows.lastIndex
+                                        key(if (index == 4) null else slice.name) {
+                                            val placement = if (motion) Modifier.animateBounds(this@LookaheadScope,
+                                                boundsTransform = { _, _ -> VibeMotion.defaultSpatial() }) else Modifier
+                                            Box(placement.arrive(clock, 120 + 45 * index)) {
+                                                MotionSwap(slice to activePalette.getValue(slice.name), { it.first.name }) { (item, tint) ->
+                                                    CategoryRow(item, sum, tint, item.name == chosen?.name,
+                                                        index == 0, last, narrow, motion, Modifier) { select(item.name) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -235,12 +271,11 @@ private fun ChartAmount(amount: String, large: Boolean = false) {
     BoxWithConstraints {
         val width = measurer.measure(amount, style, softWrap = false).size.width
         val factor = (constraints.maxWidth / (width + amount.length).toFloat()).coerceAtMost(1f)
-        if (factor < .65f) {
-            Text(amount, style = style.copy(fontSize = 12.sp, lineHeight = 16.sp))
-        } else {
-            RollingNumberText(amount, style.copy(fontSize = style.fontSize * factor),
-                color = MaterialTheme.colorScheme.onSurface)
-        }
+        val full = LocalExperience.current.motion == MotionLevel.FULL
+        val animated by animateFloatAsState(factor, if (full) VibeMotion.fastEffects() else snap(),
+            label = "chart amount fit")
+        RollingNumberText(amount, style.copy(fontSize = style.fontSize * minOf(animated, factor)),
+            color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -250,11 +285,15 @@ private fun CategoryRow(
     last: Boolean, narrow: Boolean, motion: Boolean, modifier: Modifier, onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val top = if (first) 18.dp else 6.dp
-    val bottom = if (last) 18.dp else 6.dp
+    val rounding by animateFloatAsState(
+        if (focused) 1f else 0f,
+        if (motion) VibeMotion.fastSpatial() else snap(), label = "category rounding"
+    )
+    val top = lerp(if (first) 18.dp else 6.dp, 24.dp, rounding)
+    val bottom = lerp(if (last) 18.dp else 6.dp, 24.dp, rounding)
     val shape = RoundedCornerShape(top, top, bottom, bottom)
     val fill by animateColorAsState(
-        if (focused) colors.primaryContainer else colors.surface,
+        if (focused) color.copy(alpha = .22f).compositeOver(colors.surface) else colors.surface,
         if (motion) VibeMotion.fastEffects() else snap(), label = "category selection"
     )
     Row(
@@ -267,7 +306,7 @@ private fun CategoryRow(
         val amount = money(slice.amount)
         Column(Modifier.weight(1f)) {
             Text(getCategoryDisplayName(slice.name), style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium)
+                fontWeight = FontWeight.SemiBold)
             if (narrow) ChartAmount(amount)
         }
         if (!narrow) Box(Modifier.weight(.9f), contentAlignment = Alignment.CenterEnd) { ChartAmount(amount) }

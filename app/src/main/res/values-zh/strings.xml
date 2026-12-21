@@ -647,8 +647,6 @@
     <string name="loc_category_budgets_allocation_summary">已分配 %1$s / %2$s（未分配：%3$s）</string>
     <string name="loc_category_budgets_exceed_warning">⚠️ 配额总额超出本期总预算</string>
     <string name="loc_category_budgets_add_btn">新增配额</string>
-    <string name="loc_category_budgets_empty_title">尚未设定类别配额</string>
-    <string name="loc_category_budgets_empty_hint">为餐饮、购物等重点类别规划专属配额，更精准掌握支出节奏。</string>
     <string name="loc_category_budgets_empty_hint_short">尚未设定个别类别配额，点击上方按钮立即新增。</string>
     <string name="loc_category_budgets_setup">立即设定</string>
     <string name="loc_category_budgets_overspent">已超支 %s</string>

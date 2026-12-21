@@ -1,5 +1,6 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.motionItem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -242,11 +243,11 @@ fun EditCategoryBudgetsSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (amountInputs.isEmpty()) {
-                    item {
+                    item(key = "no-limits") {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                            modifier = motionItem().fillMaxWidth().padding(vertical = 12.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.loc_category_budgets_empty_hint_short),
@@ -264,7 +265,7 @@ fun EditCategoryBudgetsSheet(
                         if (symbol != null) {
                             item(key = symbolName) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = motionItem().fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {

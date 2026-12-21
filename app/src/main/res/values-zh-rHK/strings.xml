@@ -645,8 +645,6 @@
     <string name="loc_category_budgets_allocation_summary">已分配 %1$s / %2$s（未分配：%3$s）</string>
     <string name="loc_category_budgets_exceed_warning">⚠️ 配額總額超出本期總預算</string>
     <string name="loc_category_budgets_add_btn">新增配額</string>
-    <string name="loc_category_budgets_empty_title">尚未設定類別配額</string>
-    <string name="loc_category_budgets_empty_hint">為餐飲、購物等重點類別規劃專屬配額，更精準掌握支出節奏。</string>
     <string name="loc_category_budgets_empty_hint_short">尚未設定個別類別配額，點擊上方按鈕立即新增。</string>
     <string name="loc_category_budgets_setup">立即設定</string>
     <string name="loc_category_budgets_overspent">已超支 %s</string>

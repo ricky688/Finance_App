@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+    <group android:translateY="960">
+        <path
+            android:name="frame"
+            android:fillColor="@android:color/white"
+            android:fillType="evenOdd"
+            android:pathData="M880-720v480q0 33-23.5 56.5T800-160H160q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720ZM160-720v480h640v-480H160Z" />
+        <path
+            android:name="stripe"
+            android:fillColor="@android:color/white"
+            android:pathData="M80-640h800v160H80Z" />
+    </group>
+</vector>

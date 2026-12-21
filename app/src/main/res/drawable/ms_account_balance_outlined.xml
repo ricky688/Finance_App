@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960"
+    android:tint="?attr/colorControlNormal">
+    <group android:translateY="960">
+        <path
+            android:name="base"
+            android:fillColor="@android:color/white"
+            android:pathData="M80-120v-80h800v80H80Z" />
+        <path
+            android:name="col1"
+            android:fillColor="@android:color/white"
+            android:pathData="M200-280v-280h80v280h-80Z" />
+        <path
+            android:name="col2"
+            android:fillColor="@android:color/white"
+            android:pathData="M440-280v-280h80v280h-80Z" />
+        <path
+            android:name="col3"
+            android:fillColor="@android:color/white"
+            android:pathData="M680-280v-280h80v280h-80Z" />
+        <path
+            android:name="roof"
+            android:fillColor="@android:color/white"
+            android:fillType="evenOdd"
+            android:pathData="M80-640v-80l400-200 400 200v80H80ZM258-720h444L480-830 258-720Z" />
+    </group>
+</vector>

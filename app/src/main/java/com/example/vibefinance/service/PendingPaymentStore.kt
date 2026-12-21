@@ -608,7 +608,9 @@ object PendingPaymentStore {
                     val designatedAcc = accounts.firstOrNull { it.id.toString() == designatedId }
                     if (designatedAcc != null) return designatedAcc
                 }
-            } catch (_: Throwable) {}
+            } catch (e: Exception) {
+                android.util.Log.w("PendingPaymentStore", "Failed to resolve designated account", e)
+            }
         }
 
         // 0. User's explicit notification aliases / IDs (HIGHEST PRIORITY)

@@ -2,6 +2,7 @@
 
 package com.example.vibefinance.ui.settings
 
+import com.example.vibefinance.ui.common.MotionSection
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
 import com.example.vibefinance.util.VibeHaptics
@@ -1080,61 +1081,63 @@ fun SettingsSheet(
 
                                 // Custom Notification Templates
                                 val templates by InMemoryDatabase.notificationTemplates.collectAsStateWithLifecycle()
-                                if (templates.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(1.dp)
-                                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                MotionSection(templates.isNotEmpty()) {
+                                    Column {
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                                        )
+                                        Spacer(modifier = Modifier.height(10.dp))
 
-                                    Text(
-                                        text = stringResource(R.string.vst_templates_title),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.vst_templates_title),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
 
-                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        templates.forEach { tmpl ->
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = MaterialTheme.colorScheme.surface,
-                                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            templates.forEach { tmpl ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = MaterialTheme.colorScheme.surface,
+                                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                                    modifier = Modifier.fillMaxWidth()
                                                 ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = tmpl.name,
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            fontWeight = FontWeight.SemiBold
-                                                        )
-                                                        Text(
-                                                            text = if (tmpl.rawSample.isNotBlank()) tmpl.rawSample else tmpl.regexPattern,
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    androidx.compose.material3.IconButton(
-                                                        onClick = { VibeHaptics.warningAlert(view); InMemoryDatabase.deleteNotificationTemplate(tmpl.id) },
-                                                        modifier = Modifier.size(32.dp)
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
                                                     ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Close,
-                                                            contentDescription = stringResource(R.string.btn_delete),
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = tmpl.name,
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                fontWeight = FontWeight.SemiBold
+                                                            )
+                                                            Text(
+                                                                text = if (tmpl.rawSample.isNotBlank()) tmpl.rawSample else tmpl.regexPattern,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                        androidx.compose.material3.IconButton(
+                                                            onClick = { VibeHaptics.warningAlert(view); InMemoryDatabase.deleteNotificationTemplate(tmpl.id) },
+                                                            modifier = Modifier.size(32.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Close,
+                                                                contentDescription = stringResource(R.string.btn_delete),
+                                                                tint = MaterialTheme.colorScheme.error,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

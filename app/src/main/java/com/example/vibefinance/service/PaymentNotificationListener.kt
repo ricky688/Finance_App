@@ -877,9 +877,11 @@ class PaymentNotificationListener : NotificationListenerService() {
                     val merchant = if (localMatch != null) {
                         text.trim().removeRange(localMatch.range).trim()
                             .trim { it == '-' || it == ':' || it == '：' || it == '·' || it.isWhitespace() }
-                    } else {
-                        text.trim().substring(0, trailingMatch!!.range.first).trim()
+                    } else if (trailingMatch != null) {
+                        text.trim().substring(0, trailingMatch.range.first).trim()
                             .trimEnd { it == '$' || it == 'K' || it == 'H' || it == ' ' }.trim()
+                    } else {
+                        text.trim()
                     }
                     val isOctopus = text.contains("octopus", ignoreCase = true) ||
                         text.contains("八達通") ||
@@ -964,8 +966,12 @@ class PaymentNotificationListener : NotificationListenerService() {
                         .trim()
                     val merchant = if (isBocGoUnionPayTransit) {
                         // Keep the transport context while dropping the notification timestamp.
-                        val label = transitTicketLabel.find(text)!!
-                        text.substring(label.range.first, match.range.first).trim().take(80)
+                        val label = transitTicketLabel.find(text)
+                        if (label != null && label.range.first <= match.range.first) {
+                            text.substring(label.range.first, match.range.first).trim().take(80)
+                        } else {
+                            cleanText.take(80).trim().ifBlank { title.trim().ifBlank { "Auto Payment" } }
+                        }
                     } else if (cleanText.isNotBlank()) {
                         cleanText.take(40).trim()
                     } else if (title.isNotBlank()) {

@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.motionItem
+import com.example.vibefinance.ui.common.MotionSwap
 import com.example.vibefinance.ui.common.expressiveCardClickable
 import com.example.vibefinance.ui.common.rememberExpressiveCardPress
 
@@ -695,8 +697,9 @@ fun SpendsCalendar(
     }
 
     // Modal Bottom Sheet for Day Expense Details
-    if (showDetailSheet && selectedDate != null) {
-        val date = selectedDate!!
+    val activeDetailDate = selectedDate
+    if (showDetailSheet && activeDetailDate != null) {
+        val date = activeDetailDate
         val dayTxList = remember(state.transactions, date) {
             state.transactions.filter { tx ->
                 val txDate = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -819,83 +822,85 @@ fun SpendsCalendar(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (dayTxList.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.loc_no_day_expenses),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 240.dp)
-                    ) {
-                        itemsIndexed(dayTxList) { index, tx ->
-                            val rowShape = com.example.vibefinance.ui.main.rememberConnectedListRowShape(
-                                isFirst = index == 0,
-                                isLast = index == dayTxList.lastIndex
+                MotionSwap(dayTxList, { it.isEmpty() }) { records ->
+                    if (records.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = stringResource(R.string.loc_no_day_expenses),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                             )
-                            Surface(
-                                shape = rowShape,
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp)
+                        ) {
+                            itemsIndexed(records, key = { _, tx -> tx.id }) { index, tx ->
+                                val rowShape = com.example.vibefinance.ui.main.rememberConnectedListRowShape(
+                                    isFirst = index == 0,
+                                    isLast = index == records.lastIndex
+                                )
+                                Surface(
+                                    shape = rowShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                                    modifier = motionItem().fillMaxWidth()
                                 ) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        modifier = Modifier.padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                            shape = RoundedCornerShape(8.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Box(modifier = Modifier.padding(6.dp)) {
-                                                if (tx.customIcon != null) {
-                                                    com.example.vibefinance.ui.components.ExpenseEventIcon(
-                                                        tx.customIcon, tx.category, MaterialTheme.colorScheme.primary,
-                                                        Modifier.size(16.dp)
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                                shape = RoundedCornerShape(8.dp)
+                                            ) {
+                                                Box(modifier = Modifier.padding(6.dp)) {
+                                                    if (tx.customIcon != null) {
+                                                        com.example.vibefinance.ui.components.ExpenseEventIcon(
+                                                            tx.customIcon, tx.category, MaterialTheme.colorScheme.primary,
+                                                            Modifier.size(16.dp)
+                                                        )
+                                                    } else Icon(
+                                                        imageVector = Icons.Default.ReceiptLong,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
                                                     )
-                                                } else Icon(
-                                                    imageVector = Icons.Default.ReceiptLong,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
+                                                }
+                                            }
+                                            Column {
+                                                Text(
+                                                    text = tx.description.ifBlank { getCategoryDisplayName(tx.category) },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = getCategoryDisplayName(tx.category),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                                 )
                                             }
                                         }
-                                        Column {
-                                            Text(
-                                                text = tx.description.ifBlank { getCategoryDisplayName(tx.category) },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = getCategoryDisplayName(tx.category),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                            )
-                                        }
+                                        Text(
+                                            text = String.format(Locale.US, "$%.2f", tx.amount),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
-                                    Text(
-                                        text = String.format(Locale.US, "$%.2f", tx.amount),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
                                 }
                             }
                         }

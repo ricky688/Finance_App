@@ -1,5 +1,6 @@
 package com.example.vibefinance.ui.main
 
+import com.example.vibefinance.ui.common.motionItem
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -72,7 +73,7 @@ fun ReimbursementExpenseSelector(records: List<TransactionEntity>, selectedId: L
         timeZone = java.util.TimeZone.getTimeZone(zone)
     } }
     val motion = LocalExperience.current.motion
-    val creditsByExpense = remember(records) { records.filter { it.reimbursementOf != null }.groupBy { it.reimbursementOf!! } }
+    val creditsByExpense = remember(records) { records.mapNotNull { tx -> tx.reimbursementOf?.let { it to tx } }.groupBy({ it.first }, { it.second }) }
     val expenses = remember(records, creditsByExpense, latestExpenseTimestamp, zone) {
         val now = System.currentTimeMillis()
         records.filter { Reimbursements.isExpense(it) && it.timestamp <= now &&
@@ -179,7 +180,7 @@ fun ReimbursementExpenseSelector(records: List<TransactionEntity>, selectedId: L
                                                 .testTag("ReimbursementSource_${expense.id}"))
                                     }
                                     if (filtered.isEmpty()) item("empty") {
-                                        Text(stringResource(R.string.reimbursement_no_matches), Modifier.padding(16.dp).testTag("ReimbursementSearchEmpty"))
+                                        Text(stringResource(R.string.reimbursement_no_matches), motionItem().padding(16.dp).testTag("ReimbursementSearchEmpty"))
                                     }
                                 }
                             }

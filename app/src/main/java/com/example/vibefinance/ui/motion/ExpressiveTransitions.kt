@@ -3,6 +3,9 @@ package com.example.vibefinance.ui.motion
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,10 +24,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -118,19 +124,43 @@ fun Modifier.sharedTransitionBounds(
     remeasure: Boolean = false,
     contentScale: androidx.compose.ui.layout.ContentScale = androidx.compose.ui.layout.ContentScale.Inside,
     alignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.CenterStart,
+    enter: EnterTransition = fadeIn(VibeMotion.slowEffects()),
+    exit: ExitTransition = fadeOut(VibeMotion.slowEffects()),
+    boundsTransform: BoundsTransform = BoundsTransform { _, _ -> VibeMotion.slowSpatial() },
+    zIndexInOverlay: Float = 0f,
+    clipShape: Shape? = null,
+    renderInOverlayDuringTransition: Boolean = true,
 ): Modifier {
+    if (LocalExperience.current.motion == MotionLevel.MINIMAL) return this
     val shared = LocalSharedTransitionScope.current ?: return this
     val animated = LocalSharedContentScope.current ?: return this
     return with(shared) {
-        this@sharedTransitionBounds.sharedBounds(
-            sharedContentState = rememberSharedContentState(key),
-            animatedVisibilityScope = animated,
-            enter = fadeIn(VibeMotion.slowEffects()),
-            exit = fadeOut(VibeMotion.slowEffects()),
-            boundsTransform = { _, _ -> VibeMotion.slowSpatial() },
-            resizeMode = if (remeasure) SharedTransitionScope.ResizeMode.RemeasureToBounds
-                else SharedTransitionScope.ResizeMode.scaleToBounds(contentScale, alignment)
-        )
+        if (clipShape != null) {
+            this@sharedTransitionBounds.sharedBounds(
+                sharedContentState = rememberSharedContentState(key),
+                animatedVisibilityScope = animated,
+                enter = enter,
+                exit = exit,
+                boundsTransform = boundsTransform,
+                resizeMode = if (remeasure) SharedTransitionScope.ResizeMode.RemeasureToBounds
+                    else SharedTransitionScope.ResizeMode.scaleToBounds(contentScale, alignment),
+                renderInOverlayDuringTransition = renderInOverlayDuringTransition,
+                zIndexInOverlay = zIndexInOverlay,
+                clipInOverlayDuringTransition = OverlayClip(clipShape),
+            )
+        } else {
+            this@sharedTransitionBounds.sharedBounds(
+                sharedContentState = rememberSharedContentState(key),
+                animatedVisibilityScope = animated,
+                enter = enter,
+                exit = exit,
+                boundsTransform = boundsTransform,
+                resizeMode = if (remeasure) SharedTransitionScope.ResizeMode.RemeasureToBounds
+                    else SharedTransitionScope.ResizeMode.scaleToBounds(contentScale, alignment),
+                renderInOverlayDuringTransition = renderInOverlayDuringTransition,
+                zIndexInOverlay = zIndexInOverlay,
+            )
+        }
     }
 }
 
@@ -140,14 +170,22 @@ fun Modifier.sharedTransitionBounds(
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.sharedTransitionElement(key: Any): Modifier {
+fun Modifier.sharedTransitionElement(
+    key: Any,
+    boundsTransform: BoundsTransform = BoundsTransform { _, _ -> VibeMotion.slowSpatial() },
+    zIndexInOverlay: Float = 0f,
+    renderInOverlayDuringTransition: Boolean = true,
+): Modifier {
+    if (LocalExperience.current.motion == MotionLevel.MINIMAL) return this
     val shared = LocalSharedTransitionScope.current ?: return this
     val animated = LocalSharedContentScope.current ?: return this
     return with(shared) {
         this@sharedTransitionElement.sharedElement(
             sharedContentState = rememberSharedContentState(key),
             animatedVisibilityScope = animated,
-            boundsTransform = { _, _ -> VibeMotion.slowSpatial() }
+            boundsTransform = boundsTransform,
+            renderInOverlayDuringTransition = renderInOverlayDuringTransition,
+            zIndexInOverlay = zIndexInOverlay,
         )
     }
 }

@@ -257,7 +257,7 @@ internal fun PeriodSpendingMapPreview(
                                     ) {
                                         Text(
                                             text = tx.locationName?.takeIf { it.isNotBlank() }
-                                                ?: tx.description?.takeIf { it.isNotBlank() }
+                                                ?: tx.description.takeIf { it.isNotBlank() }
                                                 ?: tx.category,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurface,

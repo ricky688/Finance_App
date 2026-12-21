@@ -4,6 +4,12 @@
 
 package com.example.vibefinance.ui.main
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
@@ -119,7 +125,20 @@ internal fun AdaptiveMainFrame(
         com.example.vibefinance.ui.motion.ExpressiveSharedTransitionRoot {
         CompositionLocalProvider(LocalMainWindowWidth provides maxWidth, LocalMainWindowHeight provides maxHeight, LocalNavigationSuiteType provides suiteType) {
             Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                if (useRail) {
+                val motion = LocalExperience.current.motion
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = useRail,
+                    enter = when (motion) {
+                        MotionLevel.FULL -> expandHorizontally(VibeMotion.defaultSpatial(), Alignment.Start) + fadeIn(VibeMotion.defaultEffects())
+                        MotionLevel.REDUCED -> fadeIn(VibeMotion.fastEffects())
+                        MotionLevel.MINIMAL -> EnterTransition.None
+                    },
+                    exit = when (motion) {
+                        MotionLevel.FULL -> shrinkHorizontally(VibeMotion.defaultSpatial(), Alignment.Start) + fadeOut(VibeMotion.fastEffects())
+                        MotionLevel.REDUCED -> fadeOut(VibeMotion.fastEffects())
+                        MotionLevel.MINIMAL -> ExitTransition.None
+                    }
+                ) {
                     val railView = LocalView.current
                     val focus = LocalFocusManager.current
                     val dialogWindow = generateSequence(railView) { it.parent as? android.view.View }
@@ -186,30 +205,18 @@ internal fun AdaptiveMainFrame(
                     }
                 }
 
-                // --- MAIN CONTENT CONTAINER (Full-bleed M3E Canonical Canvas) ---
                 if (useRail) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .width(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+                    Box(Modifier.fillMaxHeight().width(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)))
+                }
+                // Keep one content instance while the navigation breakpoint changes.
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().then(
+                        if (useRail) Modifier.testTag("MainContentContainer")
+                            .background(MaterialTheme.colorScheme.surface)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
+                        else Modifier
                     )
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("MainContentContainer"),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
-                        ) {
-                            content(true)
-                        }
-                    }
-                } else Box(Modifier.weight(1f).fillMaxHeight()) { content(false) }
+                ) { content(useRail) }
             }
         }
         }

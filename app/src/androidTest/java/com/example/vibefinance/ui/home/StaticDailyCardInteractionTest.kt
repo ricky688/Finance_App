@@ -79,8 +79,14 @@ class StaticDailyCardInteractionTest {
         assertTrue("Title hover must not tint the whole card", samePixel(before[before.width / 2, 10], hovered[hovered.width / 2, 10]))
         title.performMouseInput { click(); exit() }
         rule.runOnIdle { assertEquals(listOf("Transport"), opened) }
-        rule.onNodeWithTag("DailyCategoryAnalyticsItem_Food").performMouseInput { enter(center); click(); exit() }
         val food = rule.onNodeWithTag("DailyCategoryAnalyticsItem_Food")
+        fun rowFill(): Color {
+            val pixels = food.captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 8]
+        }
+        val initialFill = rowFill()
+        food.performMouseInput { enter(center); click(); exit() }
+        assertTrue("Selected row should be tinted", !samePixel(initialFill, rowFill()))
         food.assertIsSelected()
         rule.runOnIdle { assertEquals(listOf("Transport"), opened) }
         // Selection previews the amount. Only the heading opens the filtered history.
@@ -90,9 +96,38 @@ class StaticDailyCardInteractionTest {
         val ring = rule.onNodeWithTag("DailyCategoryDonutRing", useUnmergedTree = true)
         ring.performTouchInput { click(Offset(width * .12f, height * .5f)) }
         food.assertIsSelected()
+        val reset = rule.onNodeWithTag("DailyCategoryReset", useUnmergedTree = true)
+        reset.performClick()
+        food.assertIsNotSelected()
+        reset.assertDoesNotExist()
+        rule.waitUntil(2_000) { samePixel(initialFill, rowFill()) }
+        food.performClick()
         rule.onNodeWithTag("DailyCategoryScope_1").performClick()
         food.assertIsNotSelected()
         rule.onNodeWithTag("DailyCategoryScope_1").assertIsSelected()
+    }
+
+    @Test fun selectingSixthSliceTemporarilyReplacesLastRow() {
+        val rows = (1L..6L).map {
+            TransactionEntity(id = it, amount = 10.0, category = "Group$it", accountId = 1,
+                timestamp = System.currentTimeMillis())
+        }
+        rule.setContent { MaterialTheme {
+            CategoryDonutChart(FinanceUiState(isLoading = false, transactions = rows))
+        } }
+        val fifth = rule.onNodeWithTag("DailyCategoryAnalyticsItem_Group5")
+        val sixth = rule.onNodeWithTag("DailyCategoryAnalyticsItem_Group6")
+        fifth.assertExists()
+        sixth.assertDoesNotExist()
+        val ring = rule.onNodeWithTag("DailyCategoryDonutRing", useUnmergedTree = true)
+        ring.performTouchInput { click(Offset(width * .31f, height * .17f)) }
+        sixth.assertIsSelected()
+        fifth.assertDoesNotExist()
+        ring.performTouchInput { click(center) }
+        fifth.assertExists()
+        sixth.assertDoesNotExist()
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        rule.onNodeWithText(context.getString(com.example.vibefinance.R.string.analytics_total_spending)).assertExists()
     }
 
     @Test fun emptyCategoryAnalyticsKeepsTactilePressWithoutNavigation() {

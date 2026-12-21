@@ -157,7 +157,7 @@ internal object BackupArchive {
                     throw BackupException(BackupError.INVALID_FILE)
                 }
                 val target = File(directory, name)
-                target.parentFile!!.mkdirs()
+                target.parentFile?.mkdirs()
                 val limit = when (name) { "manifest.json" -> 1024L * 1024; "data.json", "preferences.json" -> 64L * 1024 * 1024; else -> MAX_ENTRY_BYTES }
                 target.outputStream().use { total += copyLimited(zip, it, minOf(limit, MAX_BYTES - total)) }
                 zip.closeEntry()

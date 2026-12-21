@@ -24,7 +24,7 @@ object Reimbursements {
             require(!it.isUnlinkedReimbursement || it.reimbursementOf == null)
         }
         val byId = records.associateBy { it.id }
-        records.filter { it.reimbursementOf != null }.groupBy { it.reimbursementOf!! }.forEach { (id, credits) ->
+        records.mapNotNull { tx -> tx.reimbursementOf?.let { it to tx } }.groupBy({ it.first }, { it.second }).forEach { (id, credits) ->
             val expense = requireNotNull(byId[id]) { "A reimbursed expense cannot be removed before its repayments" }
             require(isExpense(expense)) { "Repayments must reference an expense" }
             require(credits.all { it.id != id && it.amount.isFinite() && it.amount < 0 && BigDecimal.valueOf(it.amount).stripTrailingZeros().scale() <= 2 && expenseOnOrBeforeDay(expense.timestamp, it.timestamp) && it.toAccountId == null && !it.isBalanceAdjustment && it.isExcludedFromDailyBudget == expense.isExcludedFromDailyBudget })

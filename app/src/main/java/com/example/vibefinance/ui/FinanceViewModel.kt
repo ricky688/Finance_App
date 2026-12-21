@@ -317,7 +317,7 @@ class FinanceViewModel @Inject constructor(
 
         val savedDynamicColor = prefs.getBoolean("dynamic_color_enabled", false) // default false or loaded
         val savedPalette = runCatching {
-            AppearancePalette.valueOf(prefs.getString("appearance_palette", AppearancePalette.ORIGINAL.name)!!)
+            AppearancePalette.valueOf(prefs.getString("appearance_palette", null) ?: AppearancePalette.ORIGINAL.name)
         }.getOrDefault(AppearancePalette.ORIGINAL)
         val savedContrast = prefs.getInt("appearance_contrast", 0).coerceIn(-1, 1)
         val savedPureBlack = prefs.getBoolean("pure_black_dark_mode", false)
@@ -339,10 +339,10 @@ class FinanceViewModel @Inject constructor(
                 dynamicColorEnabled = savedDynamicColor,
                 appearancePalette = savedPalette,
                 paletteStyle = runCatching { com.example.vibefinance.theme.PaletteStyle.valueOf(
-                    prefs.getString("appearance_palette_style", "TONAL_SPOT")!!
+                    prefs.getString("appearance_palette_style", null) ?: "TONAL_SPOT"
                 ) }.getOrDefault(com.example.vibefinance.theme.PaletteStyle.TONAL_SPOT),
                 paletteSeeds = runCatching { com.example.vibefinance.theme.decodePaletteSeeds(
-                    prefs.getString("appearance_palette_seeds", "{}")!!
+                    prefs.getString("appearance_palette_seeds", null) ?: "{}"
                 ) }.getOrDefault(emptyMap()),
                 appearanceContrast = savedContrast,
                 pureBlackDarkMode = savedPureBlack,

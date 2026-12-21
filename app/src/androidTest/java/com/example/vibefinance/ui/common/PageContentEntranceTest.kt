@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -52,6 +54,30 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PageContentEntranceTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun nestedAssetAnimationsStartOnceAsBothEntrancesSettle() {
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        val state = ContentEntranceState()
+        host {
+            androidx.compose.runtime.CompositionLocalProvider(LocalTabContentEntranceState provides state) {
+                ContentEntranceViewport {
+                    PageContentEntrance("summary") {
+                        PageContentEntrance("allocation-chart", delayMillis = 90) {
+                            androidx.compose.runtime.LaunchedEffect(Unit) { starts.incrementAndGet() }
+                            Box(Modifier.height(96.dp))
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(1_500)
+        rule.runOnIdle {
+            assertTrue(state.revealed["summary"] == true)
+            assertTrue(state.revealed["allocation-chart"] == true)
+            assertEquals(1, starts.get())
+        }
+    }
 
     @Test
     fun movingViewportDoesNotRecomposeFinancialContent() {
@@ -183,7 +209,7 @@ class PageContentEntranceTest {
                 Column {
                     Spacer(Modifier.height(300.dp))
                     PageContentEntrance("card") {
-                        Box(Modifier.fillMaxWidth().height(100.dp).background(Color.White))
+                        Box(Modifier.fillMaxWidth().height(100.dp).background(Color.White).testTag("BarCardBody"))
                     }
                 }
             }
@@ -242,6 +268,11 @@ class PageContentEntranceTest {
     private fun assertArrival(tag: String) {
         rule.mainClock.advanceTimeByFrame()
         val node = rule.onNodeWithTag(tag)
+        // A replacement subtree can have identical bounds and opacity while restarting its effects.
+        fun SemanticsNode.descendantIds(): List<Int> = children.flatMap { listOf(it.id) + it.descendantIds() }
+        fun contentIds() = rule.onNodeWithTag(tag, useUnmergedTree = true)
+            .fetchSemanticsNode().descendantIds()
+        val initialBody = contentIds()
         val bounds = node.fetchSemanticsNode().boundsInRoot
         val initial = brightness(node.captureToImage())
         rule.mainClock.advanceTimeBy(112)
@@ -250,6 +281,7 @@ class PageContentEntranceTest {
         val complete = brightness(node.captureToImage())
         assertTrue("$tag fades in when visible: $initial -> $middle", middle > initial + 4f)
         assertTrue("$tag finishes at full opacity: $middle -> $complete", complete > middle + 4f)
+        assertTrue("$tag must keep its content mounted", initialBody.intersect(contentIds().toSet()).isNotEmpty())
         assertEquals("Arrival must preserve layout geometry", bounds, node.fetchSemanticsNode().boundsInRoot)
     }
 

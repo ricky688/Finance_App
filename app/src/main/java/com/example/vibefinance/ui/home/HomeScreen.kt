@@ -1,5 +1,6 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.motionItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vibefinance.service.CalendarCashflowNotification
 import com.example.vibefinance.ui.components.AppButtonDefaults
@@ -612,7 +613,7 @@ fun HomeScreen(
                             if (isEditMode) {
                                 item(key = "daily-edit-header") {
                                     Surface(
-                                        modifier = Modifier
+                                        modifier = motionItem()
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 4.dp),
                                         shape = RoundedCornerShape(20.dp),
@@ -1001,31 +1002,19 @@ private fun DailyCardContent(
 ) {
     when (cardKey) {
         "daily-hero" -> {
-            // Keep the wallet timeline alive when the entrance layer is removed.
-            val hero = remember {
-                androidx.compose.runtime.movableContentOf { info: DailyBudgetInfo, recalc: () -> Unit, open: () -> Unit ->
-                    HeroDailyBudgetCard(info, recalc, open)
-                }
-            }
             com.example.vibefinance.ui.common.PageContentEntrance("hero", modifier = modifier) {
-                hero(budgetInfo, onOpenRecalcSheet, onOpenBudgetDialog)
+                HeroDailyBudgetCard(budgetInfo, onOpenRecalcSheet, onOpenBudgetDialog)
             }
         }
         "daily-period" -> {
-            // Keep the wallet alive when the shorter page entrance removes its paint layer.
-            val period = remember {
-                androidx.compose.runtime.movableContentOf { info: DailyBudgetInfo, open: () -> Unit ->
-                    WholeBudgetCard(
-                        budget = info.totalMonthlyBudget,
-                        startDate = info.startDate,
-                        endDate = info.endDate,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        onClick = open
-                    )
-                }
-            }
             com.example.vibefinance.ui.common.PageContentEntrance("period", delayMillis = 40, modifier = modifier) {
-                period(budgetInfo, onOpenBudgetDialog)
+                WholeBudgetCard(
+                    budget = budgetInfo.totalMonthlyBudget,
+                    startDate = budgetInfo.startDate,
+                    endDate = budgetInfo.endDate,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    onClick = onOpenBudgetDialog
+                )
             }
         }
         "daily-category-budgets" -> {
@@ -1244,14 +1233,8 @@ private fun DailyCardContent(
             }
         }
         "daily-transactions" -> {
-            // Keep the icon's drop and curl alive when the shorter page entrance finishes.
-            val expenses = remember {
-                androidx.compose.runtime.movableContentOf { data: FinanceUiState, open: () -> Unit ->
-                    TotalExpensesRow(state = data, onViewAllClick = open)
-                }
-            }
             com.example.vibefinance.ui.common.PageContentEntrance("transactions", modifier = modifier) {
-                expenses(state, onViewAllClick)
+                TotalExpensesRow(state = state, onViewAllClick = onViewAllClick)
             }
         }
         "daily-spending-chart" -> {
@@ -1260,14 +1243,8 @@ private fun DailyCardContent(
             }
         }
         "daily-category-chart" -> {
-            // Keep the same chart instance when the viewport entrance removes its paint layer.
-            val chart = remember {
-                androidx.compose.runtime.movableContentOf { data: FinanceUiState, open: (String) -> Unit, height: Dp ->
-                    CategoryDonutChart(state = data, onCategoryClick = open, minHeight = height)
-                }
-            }
             com.example.vibefinance.ui.common.PageContentEntrance("category-chart", modifier = modifier) {
-                chart(state, onCategoryClick, categoryChartMinHeight)
+                CategoryDonutChart(state = state, onCategoryClick = onCategoryClick, minHeight = categoryChartMinHeight)
             }
         }
         "daily-calendar" -> {

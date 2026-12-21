@@ -28,8 +28,9 @@ object CalendarLinkStore {
         synchronized(lock) {
             if (storeFile != null) return
             val dir = context.applicationContext.noBackupFilesDir
-            storeFile = File(dir, FILE_NAME)
-            _snapshot.value = readFromDisk(storeFile!!)
+            val file = File(dir, FILE_NAME)
+            storeFile = file
+            _snapshot.value = readFromDisk(file)
         }
     }
 

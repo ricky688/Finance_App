@@ -287,7 +287,7 @@ object CalendarCashflowNotification {
                 val manager = app.getSystemService(NotificationManager::class.java)
                 val active = manager?.activeNotifications.orEmpty().filter {
                     if (Build.VERSION.SDK_INT >= 26) it.notification.channelId == CHANNEL_ID
-                    else it.tag != null && it.id == notificationId(it.tag!!)
+                    else it.tag?.let { tag -> it.id == notificationId(tag) } == true
                 }
                 val keys = result.live.mapTo(hashSetOf()) { it.occurrenceKey }
                 active.filter { it.tag !in keys }.forEach { manager?.cancel(it.tag, it.id) }

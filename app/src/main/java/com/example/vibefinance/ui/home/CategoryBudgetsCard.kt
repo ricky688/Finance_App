@@ -1,9 +1,9 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.MotionSwap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -22,7 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.key
+import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.preferences.LocalExperience
+import com.example.vibefinance.ui.preferences.MotionLevel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,228 +85,175 @@ fun CategoryBudgetsCard(
         pressedCorner = 16.dp
     )
 
-    val categoryBudgets = budgetInfo.categoryBudgets
-    val totalPeriodBudget = budgetInfo.totalMonthlyBudget
-    val totalAllocated = categoryBudgets.sumOf { it.budgetAmount }
-    val unallocated = (totalPeriodBudget - totalAllocated).coerceAtLeast(0.0)
+    MotionSwap(budgetInfo.categoryBudgets, { it.isEmpty() }) { categoryBudgets ->
+        val totalPeriodBudget = budgetInfo.totalMonthlyBudget
+        val totalAllocated = categoryBudgets.sumOf { it.budgetAmount }
+        val unallocated = (totalPeriodBudget - totalAllocated).coerceAtLeast(0.0)
 
-    if (categoryBudgets.isEmpty()) {
-        val compactPress = rememberExpressiveCardPress(restingCorner = 24.dp, pressedCorner = 16.dp)
+        if (categoryBudgets.isEmpty()) {
+            val compactPress = rememberExpressiveCardPress(restingCorner = 24.dp, pressedCorner = 16.dp)
+            Surface(
+                shape = compactPress.shape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("CategoryBudgetsCard")
+                    .expressiveCardClickable(
+                        pressState = compactPress,
+                        rippleColor = MaterialTheme.colorScheme.primary,
+                        onClick = handleOpenSheet
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.PieChart,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.loc_category_budgets_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = stringResource(R.string.category_budget_compact_cta),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    com.example.vibefinance.ui.components.CompletePressButton(
+                        onClick = handleOpenSheet,
+                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.loc_category_budgets_setup),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            return@MotionSwap
+        }
+
         Surface(
-            shape = compactPress.shape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            shape = pressState.shape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("CategoryBudgetsCard")
                 .expressiveCardClickable(
-                    pressState = compactPress,
+                    pressState = pressState,
                     rippleColor = MaterialTheme.colorScheme.primary,
                     onClick = handleOpenSheet
                 )
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(32.dp)
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.PieChart,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.loc_category_budgets_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stringResource(R.string.category_budget_compact_cta),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                com.example.vibefinance.ui.components.CompletePressButton(
-                    onClick = handleOpenSheet,
-                    shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.loc_category_budgets_setup),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-        return
-    }
-
-    Surface(
-        shape = pressState.shape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("CategoryBudgetsCard")
-            .expressiveCardClickable(
-                pressState = pressState,
-                rippleColor = MaterialTheme.colorScheme.primary,
-                onClick = handleOpenSheet
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Header Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.size(28.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.PieChart,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.PieChart,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
-                        }
-                        Text(
-                            text = stringResource(R.string.loc_category_budgets_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    if (categoryBudgets.isNotEmpty() && totalPeriodBudget > 0.0) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(
-                                R.string.loc_category_budgets_allocation_summary,
-                                String.format(Locale.US, "HK$ %,.0f", totalAllocated),
-                                String.format(Locale.US, "HK$ %,.0f", totalPeriodBudget),
-                                String.format(Locale.US, "HK$ %,.0f", unallocated)
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
-                    }
-                }
-
-                // Edit Button
-                IconButton(
-                    onClick = handleOpenSheet,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = if (categoryBudgets.isEmpty()) Icons.Default.Add else Icons.Default.Edit,
-                        contentDescription = stringResource(R.string.btn_change),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            // Body
-            if (categoryBudgets.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.loc_category_budgets_empty_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
+                                text = stringResource(R.string.loc_category_budgets_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(R.string.loc_category_budgets_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                            )
                         }
-                        com.example.vibefinance.ui.components.CompletePressButton(
-                            onClick = handleOpenSheet,
-                            shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
+
+                        if (totalPeriodBudget > 0.0) {
+                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = stringResource(R.string.loc_category_budgets_setup),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
+                                text = stringResource(
+                                    R.string.loc_category_budgets_allocation_summary,
+                                    String.format(Locale.US, "HK$ %,.0f", totalAllocated),
+                                    String.format(Locale.US, "HK$ %,.0f", totalPeriodBudget),
+                                    String.format(Locale.US, "HK$ %,.0f", unallocated)
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                             )
                         }
                     }
-                }
-            } else {
-                val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
-                val rowEntered = remember(categoryBudgets.size) {
-                    MutableList(categoryBudgets.size) {
-                        motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
-                    }.toMutableStateList()
-                }
-                LaunchedEffect(motion, categoryBudgets.size) {
-                    if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
-                        for (i in rowEntered.indices) rowEntered[i] = true
-                    } else {
-                        for (i in rowEntered.indices) {
-                            if (!rowEntered[i]) {
-                                kotlinx.coroutines.delay(if (i == 0) 40L else 45L)
-                                rowEntered[i] = true
-                            }
-                        }
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    categoryBudgets.forEachIndexed { index, progress ->
-                        CategoryBudgetRow(
-                            progress = progress,
-                            entered = rowEntered.getOrElse(index) { true }
+
+                    // Edit Button
+                    IconButton(
+                        onClick = handleOpenSheet,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = stringResource(R.string.btn_change),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+
+                val full = LocalExperience.current.motion == MotionLevel.FULL
+                Column(
+                    modifier = if (full) Modifier.animateContentSize(VibeMotion.defaultSpatial()) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    categoryBudgets.forEachIndexed { index, progress ->
+                        key(progress.symbol) {
+                            var entered by remember { mutableStateOf(!full) }
+                            LaunchedEffect(full) {
+                                if (full && !entered) kotlinx.coroutines.delay(40L + 45L * index)
+                                entered = true
+                            }
+                            CategoryBudgetRow(progress = progress, entered = entered)
+                        }
                     }
                 }
             }
@@ -317,11 +267,11 @@ private fun CategoryBudgetRow(
     entered: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val motion = LocalExperience.current.motion
     val progressSpec = when (motion) {
-        com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial<Float>()
-        com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects<Float>()
-        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap<Float>()
+        MotionLevel.FULL -> VibeMotion.defaultSpatial<Float>()
+        MotionLevel.REDUCED -> VibeMotion.fastEffects<Float>()
+        MotionLevel.MINIMAL -> snap<Float>()
     }
     val rowEntrance by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,

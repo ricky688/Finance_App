@@ -64,24 +64,20 @@ internal class ContentEntranceState {
     }
 }
 
-/** Measures the unchanged slot; only its painted content fades and moves. */
+/** Keep the layout and its children mounted when the temporary paint layer goes away. */
 @Composable
-internal fun ContentEntrance(
+private fun entranceLayer(
     id: String,
     state: ContentEntranceState,
     viewport: () -> Rect,
-    modifier: Modifier = Modifier,
-    delayMillis: Int = 0,
-    tagPrefix: String = "ContentArrival",
-    spatial: Boolean = true,
-    content: @Composable () -> Unit,
-) {
+    delayMillis: Int,
+    spatial: Boolean,
+): Modifier {
     val reducedMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion !=
         com.example.vibefinance.ui.preferences.MotionLevel.FULL
     val isRevealed = state.revealed[id] == true
     if (reducedMotion || isRevealed || LocalContentEntranceDisabled.current) {
-        Box(modifier = modifier.fillMaxWidth().testTag("$tagPrefix:$id")) { content() }
-        return
+        return Modifier
     }
     val effectiveDelay = remember(id, state, delayMillis) { state.resolveDelayMillis(delayMillis) }
     val progress = remember(id, state) { Animatable(0f) }
@@ -121,19 +117,14 @@ internal fun ContentEntrance(
         }
     }
 
-    val tracking = Modifier.onGloballyPositioned {
+    return Modifier.onGloballyPositioned {
         bounds = it.boundsInWindow(clipBounds = false)
-    }
-    Box(modifier = modifier.fillMaxWidth().then(tracking).testTag("$tagPrefix:$id")) {
-        Box(modifier = Modifier.fillMaxWidth().graphicsLayer {
-            alpha = progress.value
-            if (spatial) {
-                translationY = travel * (1f - progress.value)
-                scaleX = 0.985f + 0.015f * progress.value
-                scaleY = scaleX
-            }
-        }) {
-            content()
+    }.graphicsLayer {
+        alpha = progress.value
+        if (spatial) {
+            translationY = travel * (1f - progress.value)
+            scaleX = 0.985f + 0.015f * progress.value
+            scaleY = scaleX
         }
     }
 }
@@ -192,9 +183,9 @@ internal fun PageContentEntrance(
     content: @Composable () -> Unit,
 ) {
     val scope = checkNotNull(LocalContentEntranceScope.current) { "An entrance needs its page viewport" }
-    ContentEntrance(id, scope.state, { scope.viewport.value }, modifier, delayMillis, scope.tagPrefix, spatial) {
-        // A lazy item can emit several siblings (for example a card and its bottom spacer).
-        // Keep their original vertical layout rather than stacking them in the paint layer.
-        Column(Modifier.fillMaxWidth()) { content() }
+    val layer = entranceLayer(id, scope.state, { scope.viewport.value }, delayMillis, spatial)
+    Box(modifier.fillMaxWidth().testTag("${scope.tagPrefix}:$id")) {
+        // A lazy item can emit several siblings, such as a card and its bottom spacer.
+        Column(Modifier.fillMaxWidth().then(layer)) { content() }
     }
 }

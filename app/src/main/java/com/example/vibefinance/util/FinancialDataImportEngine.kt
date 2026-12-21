@@ -649,11 +649,11 @@ object FinancialDataImportEngine {
             try {
                 val ldt = LocalDateTime.parse(trimmed, fmt)
                 return ldt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            } catch (_: Exception) {}
+            } catch (_: Exception) { /* try next date-time format */ }
             try {
                 val ld = LocalDate.parse(trimmed, fmt)
                 return ld.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-            } catch (_: Exception) {}
+            } catch (_: Exception) { /* try next date format */ }
         }
 
         return System.currentTimeMillis()
@@ -712,7 +712,9 @@ object FinancialDataImportEngine {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            android.util.Log.w("FinancialDataImport", "Failed while parsing fallback date/row", e)
+        }
         return name
     }
 }

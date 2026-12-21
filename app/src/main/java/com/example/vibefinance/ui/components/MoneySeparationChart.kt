@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.Icon
@@ -248,10 +247,11 @@ fun MoneySeparationChart(
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.AccountBalance,
-                                contentDescription = null,
+                            SemanticMsIcon(
+                                kind = SemanticIconKind.BANK,
                                 tint = MaterialTheme.colorScheme.primary,
+                                playOnEnter = true,
+                                enterDelayMs = 80L,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

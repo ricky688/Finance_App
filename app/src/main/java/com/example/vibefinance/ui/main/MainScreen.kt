@@ -5,6 +5,7 @@
 
 package com.example.vibefinance.ui.main
 
+import com.example.vibefinance.ui.common.MotionSection
 import com.example.vibefinance.ui.motion.paneEntrance
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.rotate
@@ -3282,7 +3283,7 @@ internal fun AddExpenseSheetContent(
                             }
                         }
 
-                        if (selectedCurrency != "HKD") {
+                        MotionSection(selectedCurrency != "HKD") {
                             CurrencyRateStatus(selectedCurrency,
                                 rateResult?.takeIf { it.quote == null || it.quote.currencyCode == selectedCurrency },
                                 rateLoading || rateResult == null, convertedPreviewAmount,
@@ -4012,11 +4013,13 @@ internal fun AddExpenseSheetContent(
                             }
                         }
 
-                        if (transactionMode == TransactionMode.EXPENSE) {
-                            com.example.vibefinance.ui.components.ExpenseIconChoice(
-                                value = expenseIcon, category = expenseCategoryText, onValueChange = { expenseIcon = it }
-                            )
-                            Spacer(Modifier.height(8.dp))
+                        MotionSection(transactionMode == TransactionMode.EXPENSE) {
+                            Column {
+                                com.example.vibefinance.ui.components.ExpenseIconChoice(
+                                    value = expenseIcon, category = expenseCategoryText, onValueChange = { expenseIcon = it }
+                                )
+                                Spacer(Modifier.height(8.dp))
+                            }
                         }
 
                         // 3. Full-Width Selected Asset Card & Destination Card in Transfer Mode

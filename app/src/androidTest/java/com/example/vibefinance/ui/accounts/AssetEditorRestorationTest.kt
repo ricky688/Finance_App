@@ -49,7 +49,7 @@ class AssetEditorRestorationTest {
                 )
             }
         }
-        val label = if (edit) CARD.name else text(R.string.ah_add_asset)
+        val label = if (edit) requireNotNull(CARD.nickname) else text(R.string.ah_add_asset)
         rule.onNodeWithTag("AssetsList").performScrollToNode(hasText(label))
         rule.onNodeWithText(label).performScrollTo().performClick()
         if (edit) rule.onNodeWithTag("AssetOverviewEdit").performClick()

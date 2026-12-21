@@ -233,8 +233,9 @@ fun VisualSlotTaggingDialog(
                 }
 
                 // 2. Slot Action Assigners
-                if (selectedTokenIndex != null) {
-                    val activeToken = tokens.getOrNull(selectedTokenIndex!!)
+                val tokenIdx = selectedTokenIndex
+                if (tokenIdx != null) {
+                    val activeToken = tokens.getOrNull(tokenIdx)
                     if (activeToken != null) {
                         Surface(
                             shape = RoundedCornerShape(16.dp),

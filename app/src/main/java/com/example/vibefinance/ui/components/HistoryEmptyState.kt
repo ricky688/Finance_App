@@ -69,7 +69,7 @@ fun HistoryEmptyState(
         if (onViewAllRecords != null || onAddTransaction != null) {
             val viewAll = onViewAllRecords != null
             CompletePressFilledTonalButton(
-                onClick = { if (viewAll) onViewAllRecords?.invoke() else onAddTransaction?.invoke() },
+                onClick = { if (viewAll) onViewAllRecords.invoke() else onAddTransaction?.invoke() },
                 shapes = AppButtonDefaults.largeShapes(),
                 modifier = Modifier.heightIn(min = 48.dp)
                     .testTag(if (viewAll) "HistoryEmptyViewAll" else "HistoryEmptyAdd")

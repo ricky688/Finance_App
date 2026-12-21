@@ -6,6 +6,9 @@
 
 package com.example.vibefinance.ui.recurring
 
+import com.example.vibefinance.ui.common.MotionSwap
+import com.example.vibefinance.ui.common.MotionSection
+import com.example.vibefinance.ui.common.motionItem
 import com.example.vibefinance.ui.motion.paneEntrance
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
@@ -311,8 +314,10 @@ data class InstallmentPlan(
 )
 
 fun extractInstallmentPlans(transactions: List<TransactionEntity>): List<InstallmentPlan> {
-    val grouped = transactions.filter { it.groupId != null && it.totalInstallments != null }
-        .groupBy { it.groupId!! }
+    val grouped = transactions.mapNotNull { tx ->
+        val gid = tx.groupId
+        if (gid != null && tx.totalInstallments != null) gid to tx else null
+    }.groupBy({ it.first }, { it.second })
 
     val now = System.currentTimeMillis()
     return grouped.map { (groupId, txs) ->
@@ -994,9 +999,9 @@ fun LazyListScope.subscriptionItemsSection(
     selectedSubscriptionId: Long? = null,
 ) {
     if (filteredSubscriptions.isEmpty() && filteredInstallments.isEmpty()) {
-        item {
+        item(key = "filtered-empty") {
             Spacer(modifier = Modifier.height(20.dp))
-            PageContentEntrance("empty") {
+            PageContentEntrance("empty", modifier = motionItem()) {
                 EmptyRecurringCard(
                     onAddNew = onAddNew,
                     showAddButton = showEmptyAddButton
@@ -1645,155 +1650,159 @@ fun RecurringCategoryDonutChart(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (categorySpending.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.ui_recurring_no_category_data),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                            )
-                        } else {
-                            categorySpending.take(5).forEach { (category, amount) ->
-                                val color = categoryColors[category] ?: MaterialTheme.colorScheme.outlineVariant
-                                val isFocused = selectedCategory == category
-
-                                val rowBgColor by animateColorAsState(
-                                    targetValue = if (isFocused) color.copy(alpha = 0.18f) else Color.Transparent,
-                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
-                                    label = "rowBg_$category"
+                        MotionSwap(categorySpending.take(5), { rows -> rows.map { it.first } }) { legend ->
+                            if (legend.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.ui_recurring_no_category_data),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                 )
-                                val dotSize by animateDpAsState(
-                                    targetValue = if (isFocused) 14.dp else 10.dp,
-                                    animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
-                                    label = "dotSize_$category"
-                                )
-                                val percent = if (totalSpending > 0) (amount / totalSpending * 100).toInt() else 0
-                                val formattedAmount = if (amount % 1.0 == 0.0) {
-                                    String.format(Locale.US, "$%,.0f", amount)
-                                } else {
-                                    String.format(Locale.US, "$%,.2f", amount)
-                                }
-                                val displayName = getCategoryDisplayName(category)
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    legend.forEach { (category, amount) ->
+                                        val color = categoryColors[category] ?: MaterialTheme.colorScheme.outlineVariant
+                                        val isFocused = selectedCategory == category
 
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .testTag("RecurringCategoryLegendItem_$category")
-                                        .clickable {
-                                            selectedCategory = if (isFocused) null else category
-                                        },
-                                    color = rowBgColor,
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    if (stackLegendItems) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(dotSize)
-                                                        .clip(CircleShape)
-                                                        .background(color)
-                                                )
-                                                Text(
-                                                    text = displayName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(start = dotSize + 6.dp)
-                                            ) {
-                                                Text(
-                                                    text = formattedAmount,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (isFocused) color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
-                                                ) {
-                                                    Text(
-                                                        text = "$percent%",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                        color = if (isFocused) color else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
+                                        val rowBgColor by animateColorAsState(
+                                            targetValue = if (isFocused) color.copy(alpha = 0.18f) else Color.Transparent,
+                                            animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+                                            label = "rowBg_$category"
+                                        )
+                                        val dotSize by animateDpAsState(
+                                            targetValue = if (isFocused) 14.dp else 10.dp,
+                                            animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                                            label = "dotSize_$category"
+                                        )
+                                        val percent = if (totalSpending > 0) (amount / totalSpending * 100).toInt() else 0
+                                        val formattedAmount = if (amount % 1.0 == 0.0) {
+                                            String.format(Locale.US, "$%,.0f", amount)
+                                        } else {
+                                            String.format(Locale.US, "$%,.2f", amount)
                                         }
-                                    } else {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        val displayName = getCategoryDisplayName(category)
+
+                                        Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .testTag("RecurringCategoryLegendItem_$category")
+                                                .clickable {
+                                                    selectedCategory = if (isFocused) null else category
+                                                },
+                                            color = rowBgColor,
+                                            shape = RoundedCornerShape(10.dp)
                                         ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                Box(
+                                            if (stackLegendItems) {
+                                                Column(
                                                     modifier = Modifier
-                                                        .size(dotSize)
-                                                        .clip(CircleShape)
-                                                        .background(color)
-                                                )
-                                                Text(
-                                                    text = displayName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = formattedAmount,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (isFocused) color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                                 ) {
-                                                    Text(
-                                                        text = "$percent%",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                        color = if (isFocused) color else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                                                    )
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(dotSize)
+                                                                .clip(CircleShape)
+                                                                .background(color)
+                                                        )
+                                                        Text(
+                                                            text = displayName,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Medium,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(start = dotSize + 6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = formattedAmount,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = if (isFocused) color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                                                        ) {
+                                                            Text(
+                                                                text = "$percent%",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                                color = if (isFocused) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(dotSize)
+                                                                .clip(CircleShape)
+                                                                .background(color)
+                                                        )
+                                                        Text(
+                                                            text = displayName,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = if (isFocused) FontWeight.ExtraBold else FontWeight.Medium,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = formattedAmount,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(6.dp),
+                                                            color = if (isFocused) color.copy(alpha = 0.22f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                                                        ) {
+                                                            Text(
+                                                                text = "$percent%",
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                                color = if (isFocused) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -3584,7 +3593,7 @@ fun AddEditSubscriptionSheet(
                         )
                     }
                 }
-                if (selectedCurrency != "HKD") {
+                MotionSection(selectedCurrency != "HKD") {
                     CurrencyRateStatus(
                         currencyCode = selectedCurrency,
                         result = rateResult,
@@ -3784,17 +3793,19 @@ fun AddEditSubscriptionSheet(
                     nextDateField(Modifier.fillMaxWidth())
                 }
 
-                if (isAutoPaidState) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.subscription_cycle_paid_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SubscriptionPaymentToggle(
-                        isPaid = isPaidState,
-                        onPaidChange = { isPaidState = it }
-                    )
+                MotionSection(isAutoPaidState) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.subscription_cycle_paid_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        SubscriptionPaymentToggle(
+                            isPaid = isPaidState,
+                            onPaidChange = { isPaidState = it }
+                        )
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -4279,7 +4290,7 @@ fun AddEditSubscriptionSheet(
                                     }
                                 }
 
-                                if (selectedCurrency != "HKD") {
+                                MotionSection(selectedCurrency != "HKD") {
                                     CurrencyRateStatus(
                                         currencyCode = selectedCurrency,
                                         result = rateResult,

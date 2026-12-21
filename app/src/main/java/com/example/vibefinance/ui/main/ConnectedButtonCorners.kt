@@ -141,3 +141,85 @@ fun rememberConnectedListRowShape(
         )
     }
 }
+
+/**
+ * M3E grouped inset-list shape (`ShapeDefaults.byIndex`) without stadium pill corners:
+ * - Outer group ends (`isFirst` top / `isLast` bottom): `20.dp`
+ * - Adjacent inner seam corners: `4.dp`
+ * - Selected: all four corners morph to `20.dp`
+ * - Pressed: outer corners soften slightly to `14.dp`, inner seams stay `4.dp`
+ */
+@Composable
+fun rememberGroupedListRowShape(
+    isFirst: Boolean,
+    isLast: Boolean,
+    isSelected: Boolean = false,
+    isPressed: Boolean = false,
+    outerRest: Dp = 20.dp,
+    outerPressed: Dp = 14.dp,
+    innerRest: Dp = 4.dp,
+): RoundedCornerShape {
+    val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
+    val spec = if (minimalMotion) snap<Dp>() else VibeMotion.fastSpatial()
+    val topTarget = when {
+        isSelected && !isPressed -> outerRest
+        isFirst -> if (isPressed) outerPressed else outerRest
+        else -> innerRest
+    }
+    val bottomTarget = when {
+        isSelected && !isPressed -> outerRest
+        isLast -> if (isPressed) outerPressed else outerRest
+        else -> innerRest
+    }
+    val topDp by animateDpAsState(targetValue = topTarget, animationSpec = spec, label = "GroupedListRowTop")
+    val bottomDp by animateDpAsState(targetValue = bottomTarget, animationSpec = spec, label = "GroupedListRowBottom")
+    return remember(topDp, bottomDp) {
+        RoundedCornerShape(topStart = topDp, topEnd = topDp, bottomEnd = bottomDp, bottomStart = bottomDp)
+    }
+}
+
+/**
+ * Computes individual animated top/bottom corner radii synchronized across compact grouped-list
+ * rows and detailed 28.dp cards, preserving selection and pressed states with no shape jump.
+ */
+@Composable
+fun rememberAssetModeCardCorners(
+    isCompact: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
+    isSelected: Boolean = false,
+    isPressed: Boolean = false,
+    compactOuterRest: Dp = 20.dp,
+    compactOuterPressed: Dp = 14.dp,
+    compactInnerRest: Dp = 4.dp,
+    detailedRest: Dp = 28.dp,
+    detailedPressed: Dp = 22.dp,
+): Pair<Dp, Dp> {
+    val motion = LocalExperience.current.motion
+    val topTarget = if (isCompact) {
+        when {
+            isSelected && !isPressed -> compactOuterRest
+            isFirst -> if (isPressed) compactOuterPressed else compactOuterRest
+            else -> compactInnerRest
+        }
+    } else {
+        if (isPressed) detailedPressed else detailedRest
+    }
+    val bottomTarget = if (isCompact) {
+        when {
+            isSelected && !isPressed -> compactOuterRest
+            isLast -> if (isPressed) compactOuterPressed else compactOuterRest
+            else -> compactInnerRest
+        }
+    } else {
+        if (isPressed) detailedPressed else detailedRest
+    }
+    val spec = when (motion) {
+        MotionLevel.MINIMAL -> snap<Dp>()
+        MotionLevel.REDUCED -> VibeMotion.defaultEffects()
+        MotionLevel.FULL -> if (isPressed) VibeMotion.fastSpatial() else VibeMotion.slowSpatial()
+    }
+    val topDp by animateDpAsState(targetValue = topTarget, animationSpec = spec, label = "AssetCardTopCorner")
+    val bottomDp by animateDpAsState(targetValue = bottomTarget, animationSpec = spec, label = "AssetCardBottomCorner")
+    return topDp to bottomDp
+}

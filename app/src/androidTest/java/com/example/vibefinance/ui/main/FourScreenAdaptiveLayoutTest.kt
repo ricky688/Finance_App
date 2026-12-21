@@ -120,12 +120,12 @@ class FourScreenAdaptiveLayoutTest {
                     onRequestDefaultAddPane = { error("Existing records must not trigger creation") })
             }
         }
-        val summary = hasAnyAncestor(hasTestTag("HistoryOverview"))
+        val summary = hasAnyAncestor(hasTestTag("HistoryOverviewTotals"))
         rule.onNode(summary and hasText("HK$ 95.00")).assertExists()
         rule.onNode(summary and hasText("HK$ 300.00")).assertExists()
         rule.runOnIdle { hidden = true }
         rule.onAllNodes(summary and hasText("••••")).assertCountEquals(2)
-        rule.onNode(summary and hasText("HK$", substring = true)).assertDoesNotExist()
+        rule.onNode(hasAnyAncestor(hasTestTag("HistoryOverview")) and hasText("HK$", substring = true)).assertDoesNotExist()
     }
 
     @Test fun historyUsesNativeInspectionScene() {

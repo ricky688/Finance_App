@@ -223,6 +223,7 @@ internal fun AssetEditorHost(
         }
     }
     if (!inPane && overview != null) {
+        var showStatementForOverview by remember(overview.id) { mutableStateOf(false) }
         AssetOverviewDialog(
             account = overview,
             editing = editorState.isOpen && editorState.accountId == overview.id,
@@ -237,7 +238,20 @@ internal fun AssetEditorHost(
                     showHistory(overview.id)
                 }
             },
+            onShowStatement = if (overview.type == AccountType.CC) {
+                { showStatementForOverview = true }
+            } else null,
         )
+        if (showStatementForOverview && overview.type == AccountType.CC) {
+            StatementCycleSheet(
+                account = overview,
+                transactions = state.transactions,
+                hideAmounts = state.hideAmounts,
+                onDismiss = { showStatementForOverview = false },
+                onSetOffset = { tx, offset -> onIntent(FinanceIntent.SetStatementCycleOffset(tx, offset)) },
+                onBatchSetOffsets = { updates -> onIntent(FinanceIntent.BatchSetStatementCycleOffsets(updates, silentToast = true)) },
+            )
+        }
     } else if (transition.currentState || transition.targetState) {
         editor()
     }

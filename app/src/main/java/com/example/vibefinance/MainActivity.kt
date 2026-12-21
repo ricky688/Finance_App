@@ -290,8 +290,8 @@ class MainActivity : ComponentActivity() {
             intent?.removeExtra(com.example.vibefinance.service.NotificationActionReceiver.EXTRA_EDIT_PAYMENT)
         }
         val decidePaymentId = intent?.getStringExtra(com.example.vibefinance.service.NotificationActionReceiver.EXTRA_DECIDE_PAYMENT)
-        if (com.example.vibefinance.service.PaymentLoggingNotification.isValidPaymentId(decidePaymentId.orEmpty())) {
-            com.example.vibefinance.service.PaymentLoggingNotification.cancel(this, decidePaymentId!!)
+        if (decidePaymentId != null && com.example.vibefinance.service.PaymentLoggingNotification.isValidPaymentId(decidePaymentId)) {
+            com.example.vibefinance.service.PaymentLoggingNotification.cancel(this, decidePaymentId)
             intent?.removeExtra(com.example.vibefinance.service.NotificationActionReceiver.EXTRA_DECIDE_PAYMENT)
         }
         val deepLinkTab = intent?.data?.takeIf { it.scheme == "vibefinance" && it.host == "open" }

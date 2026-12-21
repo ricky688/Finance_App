@@ -447,8 +447,9 @@ fun GoogleDriveSyncCard(
                                 Text(stringResource(R.string.sync_dedup_action_button))
                             }
                         } else if (dedupResultCount != null) {
+                            val count = dedupResultCount ?: 0
                             Text(
-                                text = stringResource(R.string.sync_dedup_done_toast, dedupResultCount!!),
+                                text = stringResource(R.string.sync_dedup_done_toast, count),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer

@@ -2,11 +2,11 @@
 
 package com.example.vibefinance.ui.accounts
 
+import com.example.vibefinance.ui.common.motionItem
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import com.example.vibefinance.ui.common.ContentEntranceViewport
 import com.example.vibefinance.ui.common.PageContentEntrance
 import com.example.vibefinance.ui.common.horizontalFadingEdge
@@ -16,6 +16,15 @@ import com.example.vibefinance.ui.components.CompletePressFilledTonalButton
 import com.example.vibefinance.ui.components.CompletePressTextButton
 import com.example.vibefinance.ui.components.CompletePressToggleButton
 import com.example.vibefinance.ui.components.LocalPostPressIconBounce
+import com.example.vibefinance.ui.components.SemanticIconKind
+import com.example.vibefinance.ui.components.SemanticMsIcon
+import com.example.vibefinance.ui.motion.ExpressiveSharedTransitionRoot
+import com.example.vibefinance.ui.motion.LocalIsSharedTargetPage
+import com.example.vibefinance.ui.motion.LocalSharedContentScope
+import com.example.vibefinance.ui.motion.sharedTransitionBounds
+import com.example.vibefinance.ui.motion.sharedTransitionElement
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.material3.CircularProgressIndicator
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContent
@@ -51,7 +60,7 @@ import android.widget.Toast
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
 import com.example.vibefinance.util.LocalAppManager
 import com.example.vibefinance.theme.LocalIsDarkTheme
@@ -95,16 +104,18 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.History
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.WarningAmber
+import com.example.vibefinance.ui.preferences.redactAmounts
+import com.example.vibefinance.util.CreditCardCycleCalculator
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material.icons.filled.Check
@@ -117,7 +128,6 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -159,6 +169,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -191,6 +202,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -213,6 +225,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.res.stringResource
@@ -458,7 +471,7 @@ fun AssetCardItem(
         account.cardImageUri?.let { uriStr ->
             try {
                 if (uriStr.equals("sample", ignoreCase = true)) {
-                    createSampleCardBitmap(context)?.asImageBitmap()
+                    createSampleCardBitmap(context).asImageBitmap()
                 } else {
                     val file = File(uriStr)
                     if (file.exists()) {
@@ -568,16 +581,17 @@ fun AssetCardItem(
                     if (account.cardProtocol != null) {
                         CardProtocolLogo(protocol = account.cardProtocol)
                     } else {
-                        Icon(
-                            imageVector = when (account.type) {
-                                AccountType.CC -> Icons.Default.CreditCard
-                                AccountType.INVESTMENT -> Icons.AutoMirrored.Filled.TrendingUp
-                                AccountType.CASH -> Icons.Default.Savings
-                                AccountType.BANK -> Icons.Default.AccountBalance
-                                AccountType.DEBIT -> Icons.Default.CreditCard
-                            },
-                            contentDescription = null,
+                        val iconKind = when (account.type) {
+                            AccountType.CC, AccountType.DEBIT -> SemanticIconKind.CREDIT_CARD
+                            AccountType.INVESTMENT -> SemanticIconKind.TRENDING_UP
+                            AccountType.CASH -> SemanticIconKind.SAVINGS
+                            AccountType.BANK -> SemanticIconKind.BANK
+                        }
+                        SemanticMsIcon(
+                            kind = iconKind,
                             tint = cardInk.copy(alpha = 0.85f),
+                            playOnEnter = true,
+                            enterDelayMs = 80L,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -732,11 +746,11 @@ internal fun AssetGroupSelector(
                 AssetFilter.DEBIT_CARDS -> accounts.count { it.type == AccountType.DEBIT }
                 AssetFilter.CREDIT_CARDS -> accounts.count { it.type == AccountType.CC }
             }
-            val icon = when (filter) {
-                AssetFilter.ALL -> Icons.Default.Savings
-                AssetFilter.CASH_BANK -> Icons.Default.AccountBalance
-                AssetFilter.DEBIT_CARDS -> Icons.Default.AccountBalanceWallet
-                AssetFilter.CREDIT_CARDS -> Icons.Default.CreditCard
+            val iconKind = when (filter) {
+                AssetFilter.ALL -> SemanticIconKind.SAVINGS
+                AssetFilter.CASH_BANK -> SemanticIconKind.BANK
+                AssetFilter.DEBIT_CARDS -> SemanticIconKind.WALLET
+                AssetFilter.CREDIT_CARDS -> SemanticIconKind.CREDIT_CARD
             }
             var clickTrigger by remember { mutableIntStateOf(0) }
             val iconBounceModifier = com.example.vibefinance.ui.components.rememberPostPressIconBounce(
@@ -784,13 +798,15 @@ internal fun AssetGroupSelector(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
+                            SemanticMsIcon(
+                                kind = iconKind,
+                                selected = selected,
+                                pressed = isPressed,
+                                trigger = clickTrigger,
                                 modifier = Modifier
                                     .testTag("assetFilterIcon_${filter.name}")
                                     .then(iconBounceModifier)
-                                    .size(16.dp)
+                                    .size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             val countMotion = LocalExperience.current.motion
@@ -1324,8 +1340,8 @@ fun AccountsScreen(
                 }
             }
             if (filteredAccounts.isEmpty()) {
-                item {
-                    PageContentEntrance("empty") {
+                item(key = "filtered-empty") {
+                    PageContentEntrance("empty", modifier = motionItem()) {
                         GlassmorphicCard(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1347,10 +1363,11 @@ fun AccountsScreen(
                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountBalance,
-                                        contentDescription = null,
+                                    SemanticMsIcon(
+                                        kind = SemanticIconKind.BANK,
                                         tint = MaterialTheme.colorScheme.primary,
+                                        playOnEnter = true,
+                                        enterDelayMs = 80L,
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
@@ -1411,12 +1428,11 @@ fun AccountsScreen(
                     val groupAccounts = filteredAccounts.filter { it.type == type }
                     if (groupAccounts.isNotEmpty()) {
                         item(key = "asset-group-${type.name}") {
-                            val groupIcon = when (type) {
-                                AccountType.CASH -> Icons.Default.Savings
-                                AccountType.BANK -> Icons.Default.AccountBalance
-                                AccountType.DEBIT -> Icons.Default.CreditCard
-                                AccountType.CC -> Icons.Default.CreditCard
-                                AccountType.INVESTMENT -> Icons.AutoMirrored.Filled.TrendingUp
+                            val groupIconKind = when (type) {
+                                AccountType.CASH -> SemanticIconKind.SAVINGS
+                                AccountType.BANK -> SemanticIconKind.BANK
+                                AccountType.DEBIT, AccountType.CC -> SemanticIconKind.CREDIT_CARD
+                                AccountType.INVESTMENT -> SemanticIconKind.TRENDING_UP
                             }
                             PageContentEntrance("group:${type.name}") {
                                 Surface(
@@ -1431,56 +1447,12 @@ fun AccountsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
-                                        val iconMotion = LocalExperience.current.motion
-                                        val groupIconProgress = remember(type) { Animatable(if (iconMotion == MotionLevel.MINIMAL) 1f else 0f) }
-                                        LaunchedEffect(type, iconMotion) {
-                                            when (iconMotion) {
-                                                MotionLevel.MINIMAL -> groupIconProgress.snapTo(1f)
-                                                MotionLevel.REDUCED -> groupIconProgress.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-                                                MotionLevel.FULL -> {
-                                                    delay(70L)
-                                                    groupIconProgress.animateTo(1f, VibeMotion.defaultSpatial())
-                                                }
-                                            }
-                                        }
-                                        Icon(
-                                            imageVector = groupIcon,
-                                            contentDescription = null,
+                                        SemanticMsIcon(
+                                            kind = groupIconKind,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .size(18.dp)
-                                                .graphicsLayer {
-                                                    val p = groupIconProgress.value
-                                                    alpha = p.coerceIn(0f, 1f)
-                                                    if (iconMotion == MotionLevel.FULL) {
-                                                        when (type) {
-                                                            AccountType.CASH -> {
-                                                                // Piggy-bank coin-drop squash & rebound
-                                                                val inv = 1f - p
-                                                                translationY = -inv * 7.dp.toPx()
-                                                                scaleY = 1f + inv * 0.18f
-                                                                scaleX = 1f - inv * 0.08f
-                                                            }
-                                                            AccountType.BANK -> {
-                                                                // Classical bank columns rising from base
-                                                                transformOrigin = TransformOrigin(0.5f, 1f)
-                                                                scaleY = (0.35f + 0.65f * p).coerceAtLeast(0.01f)
-                                                            }
-                                                            AccountType.DEBIT, AccountType.CC -> {
-                                                                // Crisp card-swipe glide & settle
-                                                                val inv = 1f - p
-                                                                translationX = -inv * 8.dp.toPx()
-                                                                rotationZ = -inv * 12f
-                                                            }
-                                                            AccountType.INVESTMENT -> {
-                                                                // Diagonal upward climb
-                                                                val inv = 1f - p
-                                                                translationX = -inv * 7.dp.toPx()
-                                                                translationY = inv * 7.dp.toPx()
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                            playOnEnter = true,
+                                            enterDelayMs = 70L,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                         Text(
                                             text = stringResource(
@@ -1514,6 +1486,7 @@ fun AccountsScreen(
                             }
                         }
                         itemsIndexed(groupAccounts, key = { _, account -> "account-${account.id}" }) { index, account ->
+                            val listMotion = LocalExperience.current.motion
                             DailyBentoCardWrapper(
                                 title = account.displayName(),
                                 index = index,
@@ -1533,66 +1506,85 @@ fun AccountsScreen(
                                     }
                                 },
                                 modifier = Modifier.animateItem(
-                                    fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    placementSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                    fadeOutSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                    fadeInSpec = if (listMotion == MotionLevel.MINIMAL) snap() else VibeMotion.defaultEffects(),
+                                    placementSpec = if (listMotion == MotionLevel.FULL) VibeMotion.defaultSpatial() else snap(),
+                                    fadeOutSpec = if (listMotion == MotionLevel.MINIMAL) snap() else VibeMotion.fastEffects()
                                 )
                             ) {
-                                AnimatedContent(
-                                    targetState = isCompactMode,
-                                    transitionSpec = {
-                                        (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                            slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 8 })
-                                            .togetherWith(
-                                                fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                                    slideOutVertically(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 8 }
-                                            )
-                                            .using(SizeTransform(clip = true) { _, _ ->
-                                                spring(stiffness = Spring.StiffnessMediumLow)
-                                            })
-                                    },
-                                    label = "accountViewMode"
-                                ) { compact ->
-                                    PageContentEntrance("account:${account.id}") {
-                                        val isRowSelected = (useInspector && inspectedAccountId == account.id) ||
-                                            (editorState.isOpen && editorState.accountId == account.id)
-                                        val isCardHidden = (!useInspector || inspectedAccountId != account.id) &&
-                                            (editorState.isOpen || editorState.isTransitionActive) &&
-                                            editorState.accountId == account.id
-                                        val hiddenModifier = Modifier.graphicsLayer { alpha = if (isCardHidden) 0f else 1f }
-                                        val cardItemModifier = Modifier.then(
-                                            if (useInspector && inspectedAccountId == account.id) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(20.dp)) else Modifier
-                                        ).then(hiddenModifier)
-
-                                        if (compact) {
-                                            CompactAccountRow(
-                                                account = account,
-                                                transactions = state.transactions,
-                                                isFirstInGroup = index == 0,
-                                                isLastInGroup = index == groupAccounts.lastIndex,
-                                                isSelected = isRowSelected,
-                                                onEditClick = {
-                                                    editorState.showOverview(account.id)
-                                                },
-                                                onBalanceClick = { balanceAccount = account },
-                                                onHistoryClick = { onViewAccountHistory(account.id) },
-                                                onShowStatement = { statementAccountId = account.id },
-                                                onPickApp = { accountForAppPicker = it },
-                                                modifier = hiddenModifier
-                                            )
-                                        } else {
-                                            ExpressiveAccountListItem(
-                                                account = account,
-                                                transactions = state.transactions,
-                                                onEditClick = {
-                                                    editorState.showOverview(account.id)
-                                                },
-                                                onBalanceClick = { balanceAccount = account },
-                                                onHistoryClick = { onViewAccountHistory(account.id) },
-                                                onShowStatement = { statementAccountId = account.id },
-                                                onPickApp = { accountForAppPicker = it },
-                                                modifier = cardItemModifier
-                                            )
+                                PageContentEntrance("account:${account.id}") {
+                                    val isRowSelected = (useInspector && inspectedAccountId == account.id) ||
+                                        (editorState.isOpen && editorState.accountId == account.id)
+                                    val isCardHidden = (!useInspector || inspectedAccountId != account.id) &&
+                                        (editorState.isOpen || editorState.isTransitionActive) &&
+                                        editorState.accountId == account.id
+                                    val hiddenModifier = Modifier.graphicsLayer { alpha = if (isCardHidden) 0f else 1f }
+                                    val sharedInteractionSource = remember { MutableInteractionSource() }
+                                    val isCardPressed by sharedInteractionSource.collectIsPressedAsState()
+                                    val (morphTopDp, morphBottomDp) = com.example.vibefinance.ui.main.rememberAssetModeCardCorners(
+                                        isCompact = isCompactMode,
+                                        isFirst = index == 0,
+                                        isLast = index == groupAccounts.lastIndex,
+                                        isSelected = isRowSelected,
+                                        isPressed = isCardPressed,
+                                    )
+                                    val sharedCardShape = remember(morphTopDp, morphBottomDp) {
+                                        RoundedCornerShape(
+                                            topStart = morphTopDp,
+                                            topEnd = morphTopDp,
+                                            bottomEnd = morphBottomDp,
+                                            bottomStart = morphBottomDp,
+                                        )
+                                    }
+                                    ExpressiveSharedTransitionRoot {
+                                        AnimatedContent(
+                                            targetState = isCompactMode,
+                                            transitionSpec = {
+                                                when (listMotion) {
+                                                    MotionLevel.MINIMAL -> (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                                                    MotionLevel.REDUCED -> (fadeIn(VibeMotion.defaultEffects()) togetherWith fadeOut(VibeMotion.fastEffects()))
+                                                        .using(SizeTransform(clip = false) { _, _ -> VibeMotion.defaultEffects() })
+                                                    MotionLevel.FULL -> (EnterTransition.None togetherWith ExitTransition.None)
+                                                        .using(SizeTransform(clip = false) { _, _ -> VibeMotion.slowSpatial() })
+                                                }
+                                            },
+                                            label = "accountViewMode"
+                                        ) { compact ->
+                                            CompositionLocalProvider(
+                                                LocalSharedContentScope provides this,
+                                                LocalIsSharedTargetPage provides (compact == isCompactMode),
+                                            ) {
+                                                if (compact) {
+                                                    CompactAccountRow(
+                                                        account = account,
+                                                        transactions = state.transactions,
+                                                        isFirstInGroup = index == 0,
+                                                        isLastInGroup = index == groupAccounts.lastIndex,
+                                                        isSelected = isRowSelected,
+                                                        onEditClick = { editorState.showOverview(account.id) },
+                                                        onBalanceClick = { balanceAccount = account },
+                                                        onHistoryClick = { onViewAccountHistory(account.id) },
+                                                        onShowStatement = { statementAccountId = account.id },
+                                                        onPickApp = { accountForAppPicker = it },
+                                                        modifier = hiddenModifier,
+                                                        overrideShape = sharedCardShape,
+                                                        interactionSource = sharedInteractionSource,
+                                                    )
+                                                } else {
+                                                    ExpressiveAccountListItem(
+                                                        account = account,
+                                                        transactions = state.transactions,
+                                                        onEditClick = { editorState.showOverview(account.id) },
+                                                        onBalanceClick = { balanceAccount = account },
+                                                        onHistoryClick = { onViewAccountHistory(account.id) },
+                                                        onShowStatement = { statementAccountId = account.id },
+                                                        onPickApp = { accountForAppPicker = it },
+                                                        isSelected = isRowSelected,
+                                                        modifier = hiddenModifier,
+                                                        overrideShape = sharedCardShape,
+                                                        interactionSource = sharedInteractionSource,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1701,6 +1693,9 @@ fun AccountsScreen(
                                     transactions = state.transactions,
                                     hideAmounts = state.hideAmounts,
                                     modifier = Modifier.widthIn(max = 440.dp).testTag("AccountPaneCardPreview"),
+                                    onShowStatement = if (account.type == AccountType.CC) {
+                                        { statementAccountId = account.id }
+                                    } else null,
                                 )
                                 CompletePressButton(
                                     onClick = { if (!editorState.isOpen) editorState.open(accountId = id) },
@@ -1764,7 +1759,7 @@ fun AccountsScreen(
         val delta = targetBalance?.minus(liveAccount.balance)
         AlertDialog(
             onDismissRequest = { balanceAccount = null },
-            icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+            icon = { SemanticMsIcon(kind = SemanticIconKind.EDIT, playOnEnter = true, modifier = Modifier.size(24.dp)) },
             title = { Text(stringResource(com.example.vibefinance.R.string.assets_edit_balance)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2920,7 +2915,7 @@ fun AppPickerDialog(
                                             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
                                         }
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
@@ -2964,7 +2959,75 @@ private suspend fun loadAccountAppIcon(context: Context, packageName: String): B
     withContext(Dispatchers.IO) { LocalAppManager.getAppIcon(context, packageName) }
 
 @Composable
-private fun CompactAccountRow(
+private fun accountSelectionColor(selected: Boolean, resting: Color, active: Color): Color =
+    animateColorAsState(
+        if (selected) active else resting,
+        animationSpec = if (LocalExperience.current.motion == MotionLevel.MINIMAL) snap() else VibeMotion.fastEffects(),
+        label = "account selection"
+    ).value
+
+@Composable
+private fun accountOutline(selected: Boolean, resting: Color) = BorderStroke(
+    animateDpAsState(
+        if (selected) 2.dp else 0.8.dp,
+        animationSpec = if (LocalExperience.current.motion == MotionLevel.FULL) VibeMotion.fastSpatial() else snap(),
+        label = "account outline"
+    ).value,
+    accountSelectionColor(selected, resting, MaterialTheme.colorScheme.primary)
+)
+
+@Composable
+private fun rememberApproachingDue(
+    account: AccountEntity,
+    nowMillis: Long? = null,
+): Pair<Int, Int>? {
+    if (account.type != AccountType.CC) return null
+    val now = nowMillis ?: rememberFinancialNow()
+    val calc = remember(now) {
+        CreditCardCycleCalculator(Clock.fixed(Instant.ofEpochMilli(now), ZoneId.systemDefault()))
+    }
+    return calc.nextDue(account)?.let { due ->
+        ChronoUnit.DAYS.between(calc.today, due).toInt()
+            .takeIf { it in 0..7 }
+            ?.let { days -> days to due.dayOfMonth }
+    }
+}
+
+private fun assetBoundsTransform(motion: MotionLevel): BoundsTransform =
+    BoundsTransform { _, _ ->
+        when (motion) {
+            MotionLevel.FULL -> VibeMotion.slowSpatial()
+            MotionLevel.REDUCED -> VibeMotion.defaultEffects()
+            MotionLevel.MINIMAL -> snap()
+        }
+    }
+
+@Composable
+private fun Modifier.assetSecondaryEnterExit(
+    slideDirection: Int = 1,
+): Modifier {
+    val scope = LocalSharedContentScope.current ?: return this
+    val motion = LocalExperience.current.motion
+    if (motion == MotionLevel.MINIMAL) return this
+    return with(scope) {
+        this@assetSecondaryEnterExit.animateEnterExit(
+            enter = if (motion == MotionLevel.FULL && slideDirection != 0) {
+                fadeIn(VibeMotion.defaultEffects()) + slideInVertically(VibeMotion.defaultSpatial()) { slideDirection * (it / 3) }
+            } else {
+                fadeIn(VibeMotion.defaultEffects())
+            },
+            exit = if (motion == MotionLevel.FULL && slideDirection != 0) {
+                fadeOut(VibeMotion.fastEffects()) + slideOutVertically(VibeMotion.fastSpatial()) { slideDirection * (it / 4) }
+            } else {
+                fadeOut(VibeMotion.fastEffects())
+            },
+            label = "assetSecondaryEnterExit"
+        )
+    }
+}
+
+@Composable
+internal fun CompactAccountRow(
     account: AccountEntity,
     transactions: List<com.example.vibefinance.data.entity.TransactionEntity> = emptyList(),
     isFirstInGroup: Boolean,
@@ -2973,239 +3036,298 @@ private fun CompactAccountRow(
     onEditClick: () -> Unit,
     onBalanceClick: () -> Unit,
     onHistoryClick: () -> Unit,
-    onShowStatement: () -> Unit,
+    onShowStatement: () -> Unit = {},
     onPickApp: (AccountEntity) -> Unit = {},
     modifier: Modifier = Modifier,
     onEditWithBounds: ((Rect?) -> Unit)? = null,
+    nowMillis: Long? = null,
+    overrideShape: RoundedCornerShape? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
-    val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val rowShape = com.example.vibefinance.ui.main.rememberConnectedListRowShape(
+    val motion = LocalExperience.current.motion
+    val boundsTransform = remember(motion) { assetBoundsTransform(motion) }
+    val localRowShape = com.example.vibefinance.ui.main.rememberGroupedListRowShape(
         isFirst = isFirstInGroup,
         isLast = isLastInGroup,
         isSelected = isSelected,
         isPressed = isPressed
     )
+    val rowShape = overrideShape ?: localRowShape
+    val sharedContainerEnter = if (motion == MotionLevel.REDUCED) fadeIn(VibeMotion.defaultEffects()) else EnterTransition.None
+    val sharedContainerExit = if (motion == MotionLevel.REDUCED) fadeOut(VibeMotion.fastEffects()) else ExitTransition.None
+    val sharedTextEnter = fadeIn(snap())
+    val sharedTextExit = fadeOut(snap())
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val displayName = account.displayName()
     val last4 = account.realLastFour()
-    val customImage = rememberAccountThumbnail(account.cardImageUri)
-    val issuerIcon = account.cardIssuer?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
     val accent = accountAccent(account.type, account.accentColorKey)
-    val closingDay = if (account.type == AccountType.CC) {
-        account.billingDate?.takeIf { it in 1..31 }?.let {
-            stringResource(com.example.vibefinance.R.string.assets_compact_closing_day, it)
-        } ?: stringResource(com.example.vibefinance.R.string.assets_compact_closing_unset)
-    } else null
+    val approachingDue = rememberApproachingDue(account, nowMillis)
+    val rawAmount = accountBalanceText(account)
+    val displayedAmount = if (LocalExperience.current.hideAmounts) redactAmounts(rawAmount) else rawAmount
+    val amountColor = if (account.type == AccountType.CC && account.balance > 0) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val accentBarColor = if (account.type == AccountType.CC && account.accentColorKey == null) {
+        accent.background
+    } else {
+        accent.foreground
+    }
+    val restingBorder = if (account.accentColorKey == null) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.55f)
+    } else {
+        accent.foreground.copy(alpha = if (isDark) 0.36f else 0.42f)
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 2.5.dp)
+            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+            .sharedTransitionBounds(
+                key = "asset-card-container:${account.id}",
+                remeasure = true,
+                enter = sharedContainerEnter,
+                exit = sharedContainerExit,
+                boundsTransform = boundsTransform,
+                zIndexInOverlay = 0f,
+                clipShape = rowShape,
+            )
+            .testTag("CompactAccountRow_${account.id}")
             .onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    itemBounds = coords.boundsInRoot()
-                }
+                if (coords.isAttached) itemBounds = coords.boundsInRoot()
             }
             .bouncyClickable(
                 shape = rowShape,
                 interactionSource = interactionSource,
-                onClick = {
-                    onEditWithBounds?.invoke(itemBounds) ?: onEditClick()
-                }
+                onClick = { onEditWithBounds?.invoke(itemBounds) ?: onEditClick() }
             ),
         shape = rowShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.50f else 0.65f),
-        border = if (isSelected) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            BorderStroke(
-                0.8.dp,
-                if (account.accentColorKey == null) MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.40f)
-                else accent.foreground.copy(alpha = 0.38f)
-            )
-        }
+        color = accountSelectionColor(
+            isSelected,
+            MaterialTheme.colorScheme.surfaceContainer,
+            MaterialTheme.colorScheme.secondaryContainer
+        ),
+        border = accountOutline(isSelected, restingBorder)
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            if (customImage == null) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clip(rowShape),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Text(
-                        text = account.localizedWatermarkText(),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 36.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-1.5).sp,
-                            fontFamily = JetBrainsMonoFontFamily
-                        ),
-                        color = if (isDark) {
-                            Color.White.copy(alpha = 0.05f)
-                        } else {
-                            accent.foreground.copy(alpha = 0.07f)
-                        },
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier.graphicsLayer {
-                            translationX = 10.dp.toPx()
-                        }
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 60.dp)
-                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-            // Material 3 Expressive Accent Indicator Strip (Left side)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 68.dp)
+                .padding(start = 14.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Box(
                 modifier = Modifier
                     .width(3.5.dp)
-                    .height(28.dp)
-                    .clip(CircleShape)
-                    .background(accent.foreground.copy(alpha = if (isDark) 0.85f else 0.95f))
+                    .height(32.dp)
+                    .assetSecondaryEnterExit(slideDirection = -1)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accentBarColor.copy(alpha = if (isDark) 0.90f else 0.95f))
             )
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // Header row: strictly [name , card image , custom app icon]
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = displayName,
-                        modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.5.sp),
-                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .sharedTransitionBounds(
+                                key = "asset-name:${account.id}",
+                                enter = sharedTextEnter,
+                                exit = sharedTextExit,
+                                boundsTransform = boundsTransform,
+                                zIndexInOverlay = 1f,
+                            )
+                            .testTag("AssetName_${account.id}"),
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (customImage != null) {
-                        AccountCardThumbnail(account = account, bitmap = customImage, compact = true)
-                    } else if (issuerIcon != null) {
-                        CardIssuerLogo(issuer = issuerIcon, modifier = Modifier.size(30.dp))
-                    }
-                    account.linkedAppPackage?.let { packageName ->
-                        AccountAppRedirectButton(
-                            packageName = packageName,
-                            sizeDp = 24.dp,
-                            shapeRadius = 6.dp,
-                            onLongClick = { onPickApp(account) }
-                        )
-                    }
-                }
-
-                // Subtitle: Micro-badge for last4 and closing day
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (last4 != null) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (isDark) 0.85f else 0.95f),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        ) {
-                            Text(
-                                text = "•••• $last4",
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 9.5.sp,
-                                    fontFamily = FontFamily.Monospace
-                                ),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    if (approachingDue != null) {
+                        val (days, dueDay) = approachingDue
+                        val dueDesc = if (days == 0) {
+                            stringResource(R.string.ah_due_today)
+                        } else {
+                            stringResource(R.string.cycle_due_in, dueDay, days)
                         }
-                    }
-                    if (closingDay != null) {
-                        Text(
-                            text = closingDay,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (displayName != account.name) {
-                        Text(
-                            text = "· ${account.name}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        val pulse = remember { Animatable(1f) }
+                        LaunchedEffect(days, motion) {
+                            if (days <= 3 && motion == MotionLevel.FULL) {
+                                delay(220L)
+                                repeat(2) {
+                                    pulse.animateTo(1.12f, tween(160, easing = FastOutSlowInEasing))
+                                    pulse.animateTo(1f, VibeMotion.fastSpatial())
+                                }
+                            } else {
+                                pulse.snapTo(1f)
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = dueDesc,
+                            tint = if (days <= 3) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier
+                                .sharedTransitionElement(
+                                    key = "asset-due-warning:${account.id}",
+                                    boundsTransform = boundsTransform,
+                                    zIndexInOverlay = 1f,
+                                )
+                                .size(15.dp)
+                                .testTag("CompactDueWarning_${account.id}")
+                                .graphicsLayer {
+                                    val s = pulse.value
+                                    scaleX = s
+                                    scaleY = s
+                                }
                         )
                     }
                 }
-                if (account.type == AccountType.CC) CreditCardCycleBadges(account, transactions, onShowStatement = onShowStatement)
+                if (last4 != null) {
+                    Text(
+                        text = "•••• $last4",
+                        modifier = Modifier
+                            .sharedTransitionBounds(
+                                key = "asset-last4:${account.id}",
+                                enter = sharedTextEnter,
+                                exit = sharedTextExit,
+                                boundsTransform = boundsTransform,
+                                zIndexInOverlay = 1f,
+                            )
+                            .testTag("AssetLast4_${account.id}"),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
-            Column(horizontalAlignment = Alignment.End, modifier = Modifier.testTag("AccountBalance_${account.id}")) {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .widthIn(min = 64.dp, max = 148.dp)
+                    .testTag("AccountBalance_${account.id}")
+            ) {
                 Text(
                     text = accountBalanceLabel(account),
+                    modifier = Modifier
+                        .sharedTransitionBounds(
+                            key = "asset-balance-label:${account.id}",
+                            alignment = Alignment.CenterEnd,
+                            enter = sharedTextEnter,
+                            exit = sharedTextExit,
+                            boundsTransform = boundsTransform,
+                            zIndexInOverlay = 1f,
+                        )
+                        .testTag("AssetBalanceLabel_${account.id}"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = accountBalanceText(account),
+                androidx.compose.material3.Text(
+                    text = displayedAmount,
+                    modifier = Modifier
+                        .sharedTransitionBounds(
+                            key = "asset-balance-amount:${account.id}",
+                            alignment = Alignment.CenterEnd,
+                            enter = sharedTextEnter,
+                            exit = sharedTextExit,
+                            boundsTransform = boundsTransform,
+                            zIndexInOverlay = 1f,
+                        )
+                        .testTag("AssetBalanceAmount_${account.id}"),
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 16.5.sp,
+                        fontSize = 15.5.sp,
                         fontFamily = JetBrainsMonoFontFamily,
+                        fontFeatureSettings = "tnum",
                         letterSpacing = (-0.3).sp
                     ),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (account.type == AccountType.CC && account.balance > 0) {
-                        if (isDark) Color(0xFFFFB3AD) else Color(0xFFBA1A1A)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1
+                    fontWeight = FontWeight.Bold,
+                    color = amountColor,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 15.5.sp, stepSize = 0.5.sp)
                 )
             }
-            CompactAccountAction(
-                icon = Icons.Default.Edit,
-                contentDescription = stringResource(com.example.vibefinance.R.string.assets_edit_balance),
-                onClick = onBalanceClick
-            )
-            CompactAccountAction(
-                icon = Icons.Default.History,
-                contentDescription = stringResource(com.example.vibefinance.R.string.assets_view_history),
-                onClick = onHistoryClick
-            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CompactAccountAction(
+                    kind = SemanticIconKind.EDIT,
+                    sharedKey = "asset-edit-icon:${account.id}",
+                    iconTag = "AssetEditIcon_${account.id}",
+                    boundsTransform = boundsTransform,
+                    contentDescription = stringResource(com.example.vibefinance.R.string.assets_edit_balance),
+                    onClick = onBalanceClick
+                )
+                CompactAccountAction(
+                    kind = SemanticIconKind.HISTORY,
+                    sharedKey = "asset-history-icon:${account.id}",
+                    iconTag = "AssetHistoryIcon_${account.id}",
+                    boundsTransform = boundsTransform,
+                    contentDescription = stringResource(com.example.vibefinance.R.string.assets_view_history),
+                    onClick = onHistoryClick
+                )
+            }
         }
     }
-}
 }
 
 @Composable
 private fun CompactAccountAction(
-    icon: ImageVector,
+    kind: SemanticIconKind,
+    sharedKey: String,
+    iconTag: String,
+    boundsTransform: BoundsTransform,
     contentDescription: String,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
-    Surface(
-        modifier = Modifier.size(48.dp).bouncyClickable(shape = shape, onClick = onClick),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    var tapCount by remember { mutableIntStateOf(0) }
+    androidx.compose.material3.IconButton(
+        onClick = {
+            tapCount++
+            onClick()
+        },
+        interactionSource = interactionSource,
+        modifier = Modifier.size(48.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(19.dp))
-        }
+        SemanticMsIcon(
+            kind = kind,
+            pressed = isPressed,
+            trigger = tapCount,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .sharedTransitionElement(
+                    key = sharedKey,
+                    boundsTransform = boundsTransform,
+                    zIndexInOverlay = 1f,
+                )
+                .testTag(iconTag)
+                .size(20.dp)
+        )
     }
 }
 
@@ -3222,12 +3344,28 @@ fun ExpressiveAccountListItem(
     onEditWithBounds: ((Rect?) -> Unit)? = null,
     onEditButtonWithBounds: ((Rect?) -> Unit)? = null,
     onShowStatement: (() -> Unit)? = null,
+    isSelected: Boolean = false,
+    nowMillis: Long? = null,
+    overrideShape: RoundedCornerShape? = null,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
     val isCC = account.type == AccountType.CC
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val haptic = rememberVibeHapticFeedback()
-    val hapticView = androidx.compose.ui.platform.LocalView.current
+    val motion = LocalExperience.current.motion
+    val boundsTransform = remember(motion) { assetBoundsTransform(motion) }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val localDetailedCorner by animateDpAsState(
+        targetValue = if (isPressed) 22.dp else 28.dp,
+        animationSpec = if (motion == MotionLevel.FULL) VibeMotion.fastSpatial() else snap(),
+        label = "detailedCardCorner"
+    )
+    val cardShape = overrideShape ?: remember(localDetailedCorner) { RoundedCornerShape(localDetailedCorner) }
+    val sharedContainerEnter = if (motion == MotionLevel.REDUCED) fadeIn(VibeMotion.defaultEffects()) else EnterTransition.None
+    val sharedContainerExit = if (motion == MotionLevel.REDUCED) fadeOut(VibeMotion.fastEffects()) else ExitTransition.None
+    val sharedTextEnter = fadeIn(snap())
+    val sharedTextExit = fadeOut(snap())
+    val isHidden = LocalExperience.current.hideAmounts
 
     val accent = accountAccent(account.type, account.accentColorKey)
     val displayName = account.displayName()
@@ -3246,50 +3384,65 @@ fun ExpressiveAccountListItem(
             blurRadius = 4f
         )
     } else null
-    val cardTypeName = when (account.type) {
-        AccountType.CC -> stringResource(com.example.vibefinance.R.string.assets_type_credit)
-        AccountType.INVESTMENT -> stringResource(com.example.vibefinance.R.string.assets_type_investment)
-        AccountType.CASH -> stringResource(com.example.vibefinance.R.string.assets_type_cash)
-        AccountType.BANK -> stringResource(com.example.vibefinance.R.string.assets_type_bank)
-        AccountType.DEBIT -> stringResource(com.example.vibefinance.R.string.assets_type_debit)
-    }.uppercase(LocalConfiguration.current.locales[0])
+    val cardTypeName = accountTypeDisplayLabel(account.type)
+    val approachingDue = rememberApproachingDue(account, nowMillis)
+    val utilizationRatio: Float? = if (isCC) {
+        val now = nowMillis ?: rememberFinancialNow()
+        val calc = remember(now) {
+            CreditCardCycleCalculator(Clock.fixed(Instant.ofEpochMilli(now), ZoneId.systemDefault()))
+        }
+        remember(account, transactions, now) { calc.metrics(account, transactions).utilization }
+    } else null
+    val rawAmount = accountBalanceText(account)
+    val displayedAmount = if (isHidden) redactAmounts(rawAmount) else rawAmount
+    val amountColor = if (isCC && account.balance > 0) {
+        if (isDark || hasCustomTheme) Color(0xFFFFB3AD) else MaterialTheme.colorScheme.error
+    } else primaryContentColor
 
-    // Dedicated Bento Card Container (Subtle, refined M3 surface)
+    val restingBorder = when {
+        hasCustomTheme -> Color.White.copy(alpha = 0.16f)
+        account.accentColorKey == null -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.35f else 0.45f)
+        else -> accent.foreground.copy(alpha = 0.40f)
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
+            .sharedTransitionBounds(
+                key = "asset-card-container:${account.id}",
+                remeasure = true,
+                enter = sharedContainerEnter,
+                exit = sharedContainerExit,
+                boundsTransform = boundsTransform,
+                zIndexInOverlay = 0f,
+                clipShape = cardShape,
+            )
+            .testTag("DetailedAccountCard_${account.id}")
             .onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    itemBounds = coords.boundsInRoot()
-                }
+                if (coords.isAttached) itemBounds = coords.boundsInRoot()
             }
-            .animateContentSize(animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial())
-            .bouncyClickable(shape = RoundedCornerShape(20.dp), onClick = {
+            .bouncyClickable(shape = cardShape, interactionSource = interactionSource, onClick = {
                 onEditWithBounds?.invoke(itemBounds) ?: onEditClick()
             }),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-            alpha = if (customImage != null) (if (isDark) 0.22f else 0.30f) else (if (isDark) 0.60f else 0.85f)
+        shape = cardShape,
+        color = accountSelectionColor(
+            isSelected,
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(
+                alpha = if (customImage != null) (if (isDark) 0.22f else 0.30f) else (if (isDark) 0.65f else 0.90f)
+            ),
+            MaterialTheme.colorScheme.secondaryContainer
         ),
-        border = BorderStroke(
-            0.8.dp,
-            if (hasCustomTheme) {
-                Color.White.copy(alpha = 0.16f)
-            } else if (account.accentColorKey == null) {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.25f else 0.35f)
-            } else {
-                accent.foreground.copy(alpha = 0.40f)
-            }
-        ),
+        border = accountOutline(isSelected, restingBorder),
         shadowElevation = 0.dp
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 176.dp)) {
             if (hasCustomTheme) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(20.dp))
+                        .assetSecondaryEnterExit(slideDirection = 0)
+                        .clip(cardShape)
                         .background(Brush.verticalGradient(listOf(themeColors.first, themeColors.second)))
                 )
             }
@@ -3297,28 +3450,24 @@ fun ExpressiveAccountListItem(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(20.dp))
+                        .assetSecondaryEnterExit(slideDirection = 0)
+                        .clip(cardShape)
                         .drawBehind {
                             val srcW = customImage.width.toFloat()
                             val srcH = customImage.height.toFloat()
                             val dstW = size.width
                             val dstH = size.height
-
                             if (srcW > 0f && srcH > 0f && dstW > 0f && dstH > 0f) {
                                 val shiftX = account.cardBgOffsetX * (dstW * 0.4f)
                                 val shiftY = account.cardBgOffsetY * (dstH * 0.4f)
-
                                 val reqW = dstW + 2f * kotlin.math.abs(shiftX)
                                 val reqH = dstH + 2f * kotlin.math.abs(shiftY)
                                 val coverScale = maxOf(reqW / srcW, reqH / srcH)
                                 val finalScale = coverScale * account.cardBgScale.coerceIn(0.5f, 3.0f)
-
                                 val scaledW = srcW * finalScale
                                 val scaledH = srcH * finalScale
-
                                 val transX = (dstW - scaledW) / 2f + shiftX
                                 val transY = (dstH - scaledH) / 2f + shiftY
-
                                 drawImage(
                                     image = customImage,
                                     dstOffset = IntOffset(transX.roundToInt(), transY.roundToInt()),
@@ -3331,7 +3480,7 @@ fun ExpressiveAccountListItem(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(cardShape)
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
@@ -3345,288 +3494,436 @@ fun ExpressiveAccountListItem(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(RoundedCornerShape(20.dp)),
+                        .clip(cardShape)
+                        .assetSecondaryEnterExit(slideDirection = 1),
                     contentAlignment = Alignment.CenterEnd
                 ) {
-                    val wmMotion = LocalExperience.current.motion
-                    val wmSlide = remember(account.id) { Animatable(if (wmMotion == MotionLevel.MINIMAL) 1f else 0f) }
-                    LaunchedEffect(account.id, wmMotion) {
-                        when (wmMotion) {
-                            MotionLevel.MINIMAL -> wmSlide.snapTo(1f)
-                            MotionLevel.REDUCED -> wmSlide.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
-                            MotionLevel.FULL -> {
-                                delay(90L)
-                                wmSlide.animateTo(1f, VibeMotion.defaultSpatial())
-                            }
-                        }
-                    }
                     Text(
                         text = account.localizedWatermarkText(),
                         style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 64.sp,
+                            fontSize = 62.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = (-2).sp,
                             fontFamily = JetBrainsMonoFontFamily
                         ),
-                        color = if (hasCustomTheme) {
-                            Color.White.copy(alpha = 0.12f)
-                        } else if (isDark) {
-                            Color.White.copy(alpha = 0.08f)
-                        } else {
-                            accent.foreground.copy(alpha = 0.09f)
+                        color = when {
+                            hasCustomTheme -> Color.White.copy(alpha = 0.12f)
+                            isDark -> Color.White.copy(alpha = 0.06f)
+                            else -> accent.foreground.copy(alpha = 0.07f)
                         },
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Clip,
                         modifier = Modifier.graphicsLayer {
-                            val p = wmSlide.value
-                            alpha = p.coerceIn(0f, 1f)
-                            val extra = if (wmMotion == MotionLevel.FULL) (1f - p) * 14.dp.toPx() else 0f
-                            translationX = 18.dp.toPx() + extra
-                            translationY = 6.dp.toPx()
+                            translationX = 16.dp.toPx()
+                            translationY = 4.dp.toPx()
                         }
                     )
                 }
             }
+            val infoInteraction = remember { MutableInteractionSource() }
+            val infoPressed by infoInteraction.collectIsPressedAsState()
+            val infoTilt by animateFloatAsState(
+                targetValue = if (infoPressed && motion == MotionLevel.FULL) 14f else 0f,
+                animationSpec = if (motion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
+                label = "accountInfoTilt"
+            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .heightIn(min = 176.dp)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Tier 1: Top Main Row (Name, Card Image, Custom App Icon on Left | Balance & Edit on Right)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Account Name, Card Image, Custom App Icon & Protocol
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    // Header: issuer logo, account name, masked last four digits (+ trailing space for Info button)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 28.dp).padding(end = 40.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            if (customImage != null) {
+                                Box(Modifier.assetSecondaryEnterExit(slideDirection = -1)) {
+                                    AccountCardThumbnail(account = account, bitmap = customImage, compact = true)
+                                }
+                            } else if (account.cardIssuer != null && account.cardIssuer != "none") {
+                                Surface(
+                                    modifier = Modifier.size(26.dp).assetSecondaryEnterExit(slideDirection = -1),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (hasCustomTheme) Color.White.copy(alpha = 0.16f) else accent.background,
+                                    border = BorderStroke(0.8.dp, if (hasCustomTheme) Color.White.copy(alpha = 0.25f) else accent.foreground.copy(alpha = 0.22f))
+                                ) {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CardIssuerLogo(issuer = account.cardIssuer, modifier = Modifier.size(17.dp))
+                                    }
+                                }
+                            }
                             Text(
                                 text = displayName,
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontSize = 18.5.sp,
-                                    letterSpacing = (-0.3).sp,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .sharedTransitionBounds(
+                                        key = "asset-name:${account.id}",
+                                        enter = sharedTextEnter,
+                                        exit = sharedTextExit,
+                                        boundsTransform = boundsTransform,
+                                        zIndexInOverlay = 1f,
+                                    )
+                                    .testTag("AssetName_${account.id}"),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 17.sp,
+                                    letterSpacing = (-0.2).sp,
                                     shadow = textShadow
                                 ),
-                                fontWeight = FontWeight.ExtraBold,
+                                fontWeight = FontWeight.Bold,
                                 color = primaryContentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (customImage != null) {
-                                AccountCardThumbnail(account = account, bitmap = customImage, compact = false)
-                            } else if (account.cardIssuer != null && account.cardIssuer != "none") {
-                                val avatarBg = accent.background
-                                val avatarTint = accent.foreground
-
-                                Surface(
-                                    modifier = Modifier.size(34.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = avatarBg,
-                                    border = BorderStroke(1.dp, avatarTint.copy(alpha = 0.25f))
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CardIssuerLogo(
-                                            issuer = account.cardIssuer,
-                                            modifier = Modifier.size(20.dp)
+                            if (last4 != null) {
+                                Text(
+                                    text = "•••• $last4",
+                                    modifier = Modifier
+                                        .sharedTransitionBounds(
+                                            key = "asset-last4:${account.id}",
+                                            enter = sharedTextEnter,
+                                            exit = sharedTextExit,
+                                            boundsTransform = boundsTransform,
+                                            zIndexInOverlay = 1f,
                                         )
-                                    }
-                                }
+                                        .testTag("AssetLast4_${account.id}"),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = secondaryContentColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
-                            account.linkedAppPackage?.let { packageName ->
+                        }
+                        account.linkedAppPackage?.let { packageName ->
+                            Box(Modifier.assetSecondaryEnterExit(slideDirection = -1)) {
                                 AccountAppRedirectButton(
                                     packageName = packageName,
-                                    sizeDp = 28.dp,
-                                    shapeRadius = 8.dp,
+                                    sizeDp = 24.dp,
+                                    shapeRadius = 7.dp,
                                     onLongClick = { onPickApp(account) }
                                 )
                             }
-                            if (account.cardProtocol != null && account.cardProtocol != "none") {
-                                CardProtocolLogo(
-                                    protocol = account.cardProtocol,
-                                    modifier = Modifier.height(13.dp)
-                                )
+                        }
+                        if (account.cardProtocol != null && account.cardProtocol != "none") {
+                            Box(Modifier.assetSecondaryEnterExit(slideDirection = -1)) {
+                                CardProtocolLogo(protocol = account.cardProtocol, modifier = Modifier.height(12.dp))
                             }
                         }
+                    }
 
-                        if (displayName != account.name) {
-                            Text(
-                                text = account.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = secondaryContentColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // Micro-pill Badges for Card Type & Last4
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (hasCustomTheme) Color.White.copy(alpha = 0.16f) else accent.background.copy(alpha = if (isDark) 0.65f else 0.90f),
-                                border = BorderStroke(0.5.dp, if (hasCustomTheme) Color.White.copy(alpha = 0.30f) else accent.foreground.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = cardTypeName,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (hasCustomTheme) Color.White else accent.foreground
-                                )
+                    // Secondary line: account type + optional payment reminder
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (displayName != account.name) "$cardTypeName · ${account.name}" else cardTypeName,
+                            modifier = Modifier.weight(1f, fill = false).assetSecondaryEnterExit(slideDirection = -1),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondaryContentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (approachingDue != null) {
+                            val (days, dueDay) = approachingDue
+                            val dueLabel = if (days == 0) stringResource(R.string.ah_due_today)
+                            else stringResource(R.string.cycle_due_in, dueDay, days)
+                            val dueTint = if (days <= 3) {
+                                if (isDark || hasCustomTheme) Color(0xFFFFB3AD) else MaterialTheme.colorScheme.error
+                            } else {
+                                if (hasCustomTheme) Color(0xFFFFE082) else MaterialTheme.colorScheme.tertiary
                             }
-                            if (last4 != null) {
-                                Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (hasCustomTheme) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.60f else 0.80f),
-                                border = BorderStroke(0.5.dp, if (hasCustomTheme) Color.White.copy(alpha = 0.25f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = dueLabel,
+                                    tint = dueTint,
+                                    modifier = Modifier
+                                        .sharedTransitionElement(
+                                            key = "asset-due-warning:${account.id}",
+                                            boundsTransform = boundsTransform,
+                                            zIndexInOverlay = 1f,
+                                        )
+                                        .size(15.dp)
+                                        .testTag("DetailedDueWarning_${account.id}")
+                                )
                                 Text(
-                                    text = "•••• $last4",
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.5.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    ),
-                                    fontWeight = FontWeight.Bold,
-                                    color = secondaryContentColor
+                                    text = dueLabel,
+                                    modifier = Modifier.assetSecondaryEnterExit(slideDirection = -1),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = dueTint,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
                 }
 
-                // Trailing Balance & Edit Action Button
+                // Body: prominent adaptive balance & label (+ animated CC utilization ring beside balance)
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.testTag("AccountBalance_${account.id}")) {
+                    Column(
+                        modifier = Modifier.weight(1f).testTag("AccountBalance_${account.id}"),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = accountBalanceLabel(account),
-                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier
+                                .sharedTransitionBounds(
+                                    key = "asset-balance-label:${account.id}",
+                                    alignment = Alignment.CenterStart,
+                                    enter = sharedTextEnter,
+                                    exit = sharedTextExit,
+                                    boundsTransform = boundsTransform,
+                                    zIndexInOverlay = 1f,
+                                )
+                                .testTag("AssetBalanceLabel_${account.id}"),
+                            style = MaterialTheme.typography.labelMedium,
                             color = secondaryContentColor,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = accountBalanceText(account),
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontSize = 22.sp,
+                        androidx.compose.material3.Text(
+                            text = displayedAmount,
+                            modifier = Modifier
+                                .sharedTransitionBounds(
+                                    key = "asset-balance-amount:${account.id}",
+                                    alignment = Alignment.CenterStart,
+                                    enter = sharedTextEnter,
+                                    exit = sharedTextExit,
+                                    boundsTransform = boundsTransform,
+                                    zIndexInOverlay = 1f,
+                                )
+                                .testTag("AssetBalanceAmount_${account.id}"),
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontSize = 27.sp,
                                 fontFamily = JetBrainsMonoFontFamily,
-                                letterSpacing = (-0.4).sp,
+                                fontFeatureSettings = "tnum",
+                                letterSpacing = (-0.5).sp,
                                 shadow = textShadow
                             ),
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isCC && account.balance > 0) (if (isDark || hasCustomTheme) Color(0xFFFFB3AD) else Color(0xFFBA1A1A)) else primaryContentColor
+                            color = amountColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 27.sp, stepSize = 0.5.sp)
                         )
                     }
+                    if (isCC && utilizationRatio != null) {
+                        val trackColor = if (hasCustomTheme) Color.White.copy(alpha = 0.24f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                        if (isHidden) {
+                            // Neutral placeholder ring: zero progress arc, color, animation or range semantics leak.
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 12.dp)
+                                    .size(44.dp)
+                                    .assetSecondaryEnterExit(slideDirection = 1)
+                                    .testTag("AccountUtilizationRing_${account.id}")
+                                    .clearAndSetSemantics { contentDescription = "••••" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    progress = { 0f },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = Color.Transparent,
+                                    trackColor = trackColor,
+                                    strokeWidth = 4.dp,
+                                )
+                                androidx.compose.material3.Text(
+                                    text = "••",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = secondaryContentColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        } else {
+                            val clamped = utilizationRatio.coerceIn(0f, 1f)
+                            val ringProgress = remember { Animatable(if (motion == MotionLevel.MINIMAL) clamped else 0f) }
+                            LaunchedEffect(clamped, motion) {
+                                when (motion) {
+                                    MotionLevel.MINIMAL -> ringProgress.snapTo(clamped)
+                                    MotionLevel.REDUCED -> ringProgress.animateTo(clamped, VibeMotion.defaultEffects())
+                                    MotionLevel.FULL -> {
+                                        delay(80L)
+                                        ringProgress.animateTo(clamped, VibeMotion.defaultSpatial())
+                                    }
+                                }
+                            }
+                            val ringColor = when {
+                                clamped >= 0.8f -> if (isDark || hasCustomTheme) Color(0xFFFFB3AD) else MaterialTheme.colorScheme.error
+                                hasCustomTheme -> Color.White
+                                else -> MaterialTheme.colorScheme.primary
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 12.dp)
+                                    .size(44.dp)
+                                    .assetSecondaryEnterExit(slideDirection = 1)
+                                    .testTag("AccountUtilizationRing_${account.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    progress = { ringProgress.value.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = ringColor,
+                                    trackColor = trackColor,
+                                    strokeWidth = 4.dp,
+                                )
+                                androidx.compose.material3.Text(
+                                    text = "${(clamped * 100f).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = FontWeight.Bold,
+                                    color = primaryContentColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
 
-                    val cardActionMotion = LocalExperience.current.motion
-                    val infoInteraction = remember { MutableInteractionSource() }
-                    val infoPressed by infoInteraction.collectIsPressedAsState()
-                    val infoTilt by animateFloatAsState(
-                        targetValue = if (infoPressed && cardActionMotion == MotionLevel.FULL) 14f else 0f,
-                        animationSpec = if (cardActionMotion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
-                        label = "accountInfoTilt"
-                    )
-                    IconButton(
-                        onClick = { onEditButtonWithBounds?.invoke(itemBounds) ?: onEditClick() },
-                        interactionSource = infoInteraction,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (hasCustomTheme) Color.White.copy(alpha = 0.16f)
-                                else MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.05f)
-                            )
+                // Footer: consistently positioned Edit Balance & History buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val editInteraction = remember { MutableInteractionSource() }
+                    val editPressed by editInteraction.collectIsPressedAsState()
+                    var editTrigger by remember { mutableIntStateOf(0) }
+                    val historyInteraction = remember { MutableInteractionSource() }
+                    val historyPressed by historyInteraction.collectIsPressedAsState()
+                    var historyTrigger by remember { mutableIntStateOf(0) }
+                    CompletePressFilledTonalButton(
+                        onClick = {
+                            editTrigger++
+                            onBalanceClick()
+                        },
+                        interactionSource = editInteraction,
+                        shapes = AppButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 42.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = stringResource(R.string.asset_overview_title),
-                            tint = if (hasCustomTheme) Color.White.copy(alpha = 0.90f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        SemanticMsIcon(
+                            kind = SemanticIconKind.EDIT,
+                            pressed = editPressed,
+                            trigger = editTrigger,
                             modifier = Modifier
-                                .size(15.dp)
-                                .graphicsLayer { rotationZ = infoTilt }
+                                .sharedTransitionElement(
+                                    key = "asset-edit-icon:${account.id}",
+                                    boundsTransform = boundsTransform,
+                                    zIndexInOverlay = 1f,
+                                )
+                                .testTag("AssetEditIcon_${account.id}")
+                                .size(18.dp)
+                                .then(LocalPostPressIconBounce.current)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(com.example.vibefinance.R.string.assets_edit_balance),
+                            modifier = Modifier.assetSecondaryEnterExit(slideDirection = 1),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    CompletePressTextButton(
+                        onClick = {
+                            historyTrigger++
+                            onHistoryClick()
+                        },
+                        interactionSource = historyInteraction,
+                        colors = if (hasCustomTheme) ButtonDefaults.textButtonColors(contentColor = Color.White) else ButtonDefaults.textButtonColors(),
+                        shapes = AppButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 42.dp)
+                    ) {
+                        SemanticMsIcon(
+                            kind = SemanticIconKind.HISTORY,
+                            pressed = historyPressed,
+                            trigger = historyTrigger,
+                            modifier = Modifier
+                                .sharedTransitionElement(
+                                    key = "asset-history-icon:${account.id}",
+                                    boundsTransform = boundsTransform,
+                                    zIndexInOverlay = 1f,
+                                )
+                                .testTag("AssetHistoryIcon_${account.id}")
+                                .size(18.dp)
+                                .then(LocalPostPressIconBounce.current)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(com.example.vibefinance.R.string.assets_view_history),
+                            modifier = Modifier.assetSecondaryEnterExit(slideDirection = 1),
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
             }
-
-            if (isCC) CreditCardCycleBadges(account, transactions, onShowStatement = onShowStatement)
-
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Anchored 48dp accessible touch target for Account Overview without inflating header row height.
+            IconButton(
+                onClick = { onEditButtonWithBounds?.invoke(itemBounds) ?: onEditClick() },
+                interactionSource = infoInteraction,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 6.dp)
+                    .size(48.dp)
+                    .assetSecondaryEnterExit(slideDirection = -1)
             ) {
-                val cardActionMotion = LocalExperience.current.motion
-                val editInteraction = remember { MutableInteractionSource() }
-                val editPressed by editInteraction.collectIsPressedAsState()
-                val editTilt by animateFloatAsState(
-                    targetValue = if (editPressed && cardActionMotion == MotionLevel.FULL) -14f else 0f,
-                    animationSpec = if (cardActionMotion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
-                    label = "accountEditTilt"
-                )
-                val historyInteraction = remember { MutableInteractionSource() }
-                val historyPressed by historyInteraction.collectIsPressedAsState()
-                val historyRewind by animateFloatAsState(
-                    targetValue = if (historyPressed && cardActionMotion == MotionLevel.FULL) -45f else 0f,
-                    animationSpec = if (cardActionMotion == MotionLevel.FULL) VibeMotion.fastSpatial() else tween(80),
-                    label = "accountHistoryRewind"
-                )
-                CompletePressFilledTonalButton(
-                    onClick = onBalanceClick,
-                    interactionSource = editInteraction,
-                    shapes = AppButtonDefaults.shapes(),
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasCustomTheme) Color.White.copy(alpha = 0.16f)
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDark) 0.08f else 0.06f)
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.Default.Edit,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { rotationZ = editTilt }
-                            .then(LocalPostPressIconBounce.current)
+                        imageVector = Icons.Default.Info,
+                        contentDescription = stringResource(R.string.asset_overview_title),
+                        tint = if (hasCustomTheme) Color.White.copy(alpha = 0.90f) else secondaryContentColor,
+                        modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = infoTilt }
                     )
-                    Spacer(Modifier.width(5.dp))
-                    Text(stringResource(com.example.vibefinance.R.string.assets_edit_balance))
-                }
-                CompletePressTextButton(
-                    onClick = onHistoryClick,
-                    interactionSource = historyInteraction,
-                    colors = if (hasCustomTheme) ButtonDefaults.textButtonColors(contentColor = Color.White) else ButtonDefaults.textButtonColors(),
-                    shapes = AppButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        Icons.Default.History,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(17.dp)
-                            .graphicsLayer { rotationZ = historyRewind }
-                            .then(LocalPostPressIconBounce.current)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(stringResource(com.example.vibefinance.R.string.assets_view_history))
                 }
             }
         }
     }
-}
 }
 
 @Composable

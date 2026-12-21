@@ -2,6 +2,7 @@
 
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.MotionSwap
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.vibefinance.ui.components.AppButtonDefaults
 import com.example.vibefinance.ui.components.AppModalBottomSheet
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.*
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -103,8 +105,9 @@ fun NewPeriodBudgetSheet(
     val startDateMillis = remember { System.currentTimeMillis() }
 
     val calculatedEndDateMillis = remember(selectedDaysPreset, customEndDateMillis) {
-        if (selectedDaysPreset == -1 && customEndDateMillis != null) {
-            customEndDateMillis!!
+        val customEnd = customEndDateMillis
+        if (selectedDaysPreset == -1 && customEnd != null) {
+            customEnd
         } else {
             val days = if (selectedDaysPreset > 0) selectedDaysPreset else 30
             val targetLocal = todayLocal.plusDays(days.toLong() - 1)
@@ -411,85 +414,94 @@ fun NewPeriodBudgetSheet(
                             }
 
                             // Configured Categories List
-                            if (categoryBudgets.isEmpty()) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isDark) Color(0xFF1E2026) else Color(0xFFE8EAF0),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.loc_category_budgets_empty_hint_short),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = secondaryTextColor,
-                                        modifier = Modifier.padding(14.dp),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    categoryBudgets.forEach { (symbolName, allocatedAmt) ->
-                                        val symbol = runCatching { ExpenseSymbol.valueOf(symbolName) }.getOrNull()
-                                        if (symbol != null) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                            ) {
-                                                // Built-in Icon & Label
-                                                Surface(
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                                                    modifier = Modifier.size(38.dp)
-                                                ) {
-                                                    Box(contentAlignment = Alignment.Center) {
-                                                        Icon(
-                                                            imageVector = symbol.vector(),
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(20.dp)
+                            MotionSwap(categoryBudgets, { it.isEmpty() }) { limits ->
+                                if (limits.isEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isDark) Color(0xFF1E2026) else Color(0xFFE8EAF0),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.loc_category_budgets_empty_hint_short),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = secondaryTextColor,
+                                            modifier = Modifier.padding(14.dp),
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    val full = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+                                        com.example.vibefinance.ui.preferences.MotionLevel.FULL
+                                    Column(
+                                        modifier = if (full) Modifier.animateContentSize(com.example.vibefinance.theme.VibeMotion.defaultSpatial()) else Modifier,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        limits.forEach { (symbolName, allocatedAmt) ->
+                                            val symbol = runCatching { ExpenseSymbol.valueOf(symbolName) }.getOrNull()
+                                            key(symbolName) {
+                                                if (symbol != null) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        // Built-in Icon & Label
+                                                        Surface(
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                                            modifier = Modifier.size(38.dp)
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Icon(
+                                                                    imageVector = symbol.vector(),
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                        }
+
+                                                        Text(
+                                                            text = stringResource(symbol.label()),
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = primaryTextColor,
+                                                            modifier = Modifier.width(55.dp),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
+
+                                                        // Amount Input Field
+                                                        OutlinedTextField(
+                                                            value = if (allocatedAmt > 0) String.format(Locale.US, "%.0f", allocatedAmt) else "",
+                                                            onValueChange = { newText ->
+                                                                val newAmt = newText.toDoubleOrNull() ?: 0.0
+                                                                categoryBudgets = categoryBudgets + (symbolName to newAmt)
+                                                            },
+                                                            placeholder = { Text("0") },
+                                                            prefix = { Text("HK$ ") },
+                                                            singleLine = true,
+                                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                            shape = RoundedCornerShape(12.dp),
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+
+                                                        // Delete Icon
+                                                        IconButton(
+                                                            onClick = {
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                categoryBudgets = categoryBudgets - symbolName
+                                                            },
+                                                            modifier = Modifier.size(32.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Delete,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
                                                     }
-                                                }
-
-                                                Text(
-                                                    text = stringResource(symbol.label()),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = primaryTextColor,
-                                                    modifier = Modifier.width(55.dp),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-
-                                                // Amount Input Field
-                                                OutlinedTextField(
-                                                    value = if (allocatedAmt > 0) String.format(Locale.US, "%.0f", allocatedAmt) else "",
-                                                    onValueChange = { newText ->
-                                                        val newAmt = newText.toDoubleOrNull() ?: 0.0
-                                                        categoryBudgets = categoryBudgets + (symbolName to newAmt)
-                                                    },
-                                                    placeholder = { Text("0") },
-                                                    prefix = { Text("HK$ ") },
-                                                    singleLine = true,
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    modifier = Modifier.weight(1f)
-                                                )
-
-                                                // Delete Icon
-                                                IconButton(
-                                                    onClick = {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        categoryBudgets = categoryBudgets - symbolName
-                                                    },
-                                                    modifier = Modifier.size(32.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Delete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
                                                 }
                                             }
                                         }

@@ -103,7 +103,9 @@ internal fun TransactionLocationMap(
         if (spendingPoints != null) return@remember spendingPoints.map { LatLng(it.latitude, it.longitude) }.distinct()
         fun valid(lat: Double?, lng: Double?) = lat != null && lng != null && lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0
         if (!valid(latitude, longitude)) emptyList() else buildList {
-            if (valid(startLatitude, startLongitude)) add(LatLng(startLatitude!!, startLongitude!!))
+            if (startLatitude != null && startLongitude != null && valid(startLatitude, startLongitude)) {
+                add(LatLng(startLatitude, startLongitude))
+            }
             add(LatLng(latitude, longitude))
         }.distinct()
     }

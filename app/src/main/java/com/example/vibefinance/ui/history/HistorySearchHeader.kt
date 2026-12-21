@@ -7,6 +7,8 @@
 
 package com.example.vibefinance.ui.history
 
+import com.example.vibefinance.ui.common.motionItem
+import com.example.vibefinance.ui.common.MotionSection
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -247,14 +249,14 @@ internal fun HistorySearchHeader(
                     onBack = { scope.launch { searchBarState.animateToCollapsed() } }
                 )
             },
-            trailingIcon = if (textState.text.isNotEmpty()) {
-                {
+            trailingIcon = {
+                MotionSection(textState.text.isNotEmpty()) {
                     IconButton(
                         onClick = { VibeHaptics.selection(view); textState.setTextAndPlaceCursorAtEnd("") },
                         modifier = Modifier.testTag("HistorySearchClear")
                     ) { Icon(Icons.Default.Close, stringResource(R.string.history_search_clear)) }
                 }
-            } else null,
+            },
         )
     }
 
@@ -393,60 +395,65 @@ internal fun HistorySearchHeader(
                                 onOpenMore = { scope.launch { searchBarState.animateToCollapsed(); onOpenMore() } },
                                 modifier = Modifier.padding(horizontal = 16.dp).then(chipsBoundsModifier)
                             )
-                            if (textState.text.isEmpty() && recent.items.isNotEmpty()) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        stringResource(R.string.history_recent_searches),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    com.example.vibefinance.ui.components.CompletePressTextButton(
-                                        onClick = { recent.clear() },
-                                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
-                                    ) { Text(stringResource(R.string.history_clear_recent)) }
-                                }
-                                FlowRow(
-                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    recent.items.forEach { term ->
-                                        SuggestionChip(
-                                            onClick = { VibeHaptics.selection(view); textState.setTextAndPlaceCursorAtEnd(term) },
-                                            label = { Text(term, maxLines = 1) },
-                                            icon = { Icon(Icons.Default.History, null, Modifier.size(18.dp)) }
+                            MotionSection(textState.text.isEmpty() && recent.items.isNotEmpty()) {
+                                Column {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.history_recent_searches),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        com.example.vibefinance.ui.components.CompletePressTextButton(
+                                            onClick = { recent.clear() },
+                                            shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                                        ) { Text(stringResource(R.string.history_clear_recent)) }
+                                    }
+                                    FlowRow(
+                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        recent.items.forEach { term ->
+                                            SuggestionChip(
+                                                onClick = { VibeHaptics.selection(view); textState.setTextAndPlaceCursorAtEnd(term) },
+                                                label = { Text(term, maxLines = 1) },
+                                                icon = { Icon(Icons.Default.History, null, Modifier.size(18.dp)) }
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            if (query != HistoryQuery()) {
-                                val shownResults = remember(results) { results.take(200) }
-                                Text(
-                                    stringResource(R.string.history_results_count, results.size),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(horizontal = 16.dp).testTag("HistoryResultsCount")
-                                )
-                                LazyColumn(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = if (wide) 320.dp else 400.dp)
-                                        .padding(horizontal = 12.dp)
-                                        .testTag("HistorySearchResults"),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    itemsIndexed(shownResults, key = { _, it -> it.id }) { index, tx ->
-                                        SearchResultRow(
-                                            tx = tx,
-                                            accounts = accounts,
-                                            isFirst = index == 0,
-                                            isLast = index == shownResults.lastIndex
-                                        ) {
-                                            VibeHaptics.selection(view)
-                                            recent.add(textState.text.toString())
-                                            scope.launch { searchBarState.animateToCollapsed() }
-                                            onOpenResult(tx)
+                            MotionSection(query != HistoryQuery()) {
+                                Column {
+                                    val shownResults = remember(results) { results.take(200) }
+                                    Text(
+                                        stringResource(R.string.history_results_count, results.size),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 16.dp).testTag("HistoryResultsCount")
+                                    )
+                                    LazyColumn(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = if (wide) 320.dp else 400.dp)
+                                            .padding(horizontal = 12.dp)
+                                            .testTag("HistorySearchResults"),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        itemsIndexed(shownResults, key = { _, it -> it.id }) { index, tx ->
+                                            SearchResultRow(
+                                                modifier = motionItem(),
+                                                tx = tx,
+                                                accounts = accounts,
+                                                isFirst = index == 0,
+                                                isLast = index == shownResults.lastIndex
+                                            ) {
+                                                VibeHaptics.selection(view)
+                                                recent.add(textState.text.toString())
+                                                scope.launch { searchBarState.animateToCollapsed() }
+                                                onOpenResult(tx)
+                                            }
                                         }
                                     }
                                 }
@@ -496,6 +503,7 @@ private fun SearchNavigationLeadingElement(
 
 @Composable
 private fun SearchResultRow(
+    modifier: Modifier,
     tx: TransactionEntity,
     accounts: List<AccountEntity>,
     isFirst: Boolean,
@@ -522,7 +530,7 @@ private fun SearchResultRow(
         interactionSource = interactionSource,
         shape = rowShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().testTag("HistorySearchResult_${tx.id}")
+        modifier = modifier.fillMaxWidth().testTag("HistorySearchResult_${tx.id}")
     ) {
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),

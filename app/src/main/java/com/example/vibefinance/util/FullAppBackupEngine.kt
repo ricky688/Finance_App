@@ -51,7 +51,7 @@ object FullAppBackupEngine {
                     val account = accounts.getJSONObject(i)
                     val source = account.optString("cardImageUri").takeIf { it.isNotBlank() } ?: continue
                     val name = copied[source] ?: "media/${copied.size}.img".also { name ->
-                        val target = File(stage, name).apply { parentFile!!.mkdirs() }
+                        val target = File(stage, name).apply { parentFile?.mkdirs() }
                         try {
                             val sourceUri = Uri.parse(source)
                             val input = if (sourceUri.scheme == null || sourceUri.scheme == "file") {
@@ -143,7 +143,7 @@ object FullAppBackupEngine {
                 val account = accounts.getJSONObject(i)
                 val name = account.optString("cardImageUri").takeIf { it.isNotBlank() } ?: continue
                 val target = File(media, name.removePrefix("media/"))
-                target.parentFile!!.mkdirs()
+                target.parentFile?.mkdirs()
                 if (!target.exists()) {
                     prepared.directory.resolve(name).inputStream().use { input ->
                         target.outputStream().use { out -> input.copyTo(out); out.fd.sync() }

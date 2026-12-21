@@ -2,6 +2,7 @@
 
 package com.example.vibefinance.ui.accounts
 
+import com.example.vibefinance.ui.common.MotionSection
 import com.example.vibefinance.ui.motion.paneEntrance
 import com.example.vibefinance.ui.components.AppButtonDefaults
 import com.example.vibefinance.ui.components.AppSlider
@@ -331,9 +332,10 @@ internal fun AssetEditorScreen(
             }
         }
 
-    if (showCropDialog && tempBitmapToCrop != null) {
+    val cropBitmap = tempBitmapToCrop
+    if (showCropDialog && cropBitmap != null) {
         InteractiveImageCropDialog(
-            bitmap = tempBitmapToCrop!!,
+            bitmap = cropBitmap,
             initialAspectRatio = selectedAspectRatio,
             onDismiss = { showCropDialog = false },
             onConfirm = { croppedBitmap, ratio ->
@@ -470,7 +472,7 @@ internal fun AssetEditorScreen(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showDeleteConfirmDialog = false
-                        onIntent(FinanceIntent.DeleteAccount(editingAccount!!))
+                        editingAccount?.let { target -> onIntent(FinanceIntent.DeleteAccount(target)) }
                         editorState.close()
                     },
                     modifier = Modifier.testTag("AssetEditorDeleteConfirm"),
@@ -2239,7 +2241,7 @@ internal fun AssetEditorScreen(
                                             },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (isSelected) {
+                                    MotionSection(isSelected) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription =
@@ -2354,57 +2356,59 @@ internal fun AssetEditorScreen(
                                     else stringResource(R.string.ah_change_image)
                                 )
                             }
-                            if (selectedCardImageUri.isNotEmpty()) {
-                                CompletePressOutlinedButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(
-                                            HapticFeedbackType.TextHandleMove
-                                        )
-                                        try {
-                                            val file = File(selectedCardImageUri)
-                                            if (file.exists()) {
-                                                val bmap =
-                                                    BitmapFactory.decodeFile(file.absolutePath)
-                                                if (bmap != null) {
-                                                    cropSourcePath = file.absolutePath
-                                                    showCropDialog = true
+                            MotionSection(selectedCardImageUri.isNotEmpty()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    CompletePressOutlinedButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(
+                                                HapticFeedbackType.TextHandleMove
+                                            )
+                                            try {
+                                                val file = File(selectedCardImageUri)
+                                                if (file.exists()) {
+                                                    val bmap =
+                                                        BitmapFactory.decodeFile(file.absolutePath)
+                                                    if (bmap != null) {
+                                                        cropSourcePath = file.absolutePath
+                                                        showCropDialog = true
+                                                    }
                                                 }
+                                            } catch (e: Exception) {
+                                                e.printStackTrace()
                                             }
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
-                                        }
-                                    },
-                                    shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Crop,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp).then(com.example.vibefinance.ui.components.LocalPostPressIconBounce.current),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(stringResource(R.string.ah_crop))
-                                }
+                                        },
+                                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Crop,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp).then(com.example.vibefinance.ui.components.LocalPostPressIconBounce.current),
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(stringResource(R.string.ah_crop))
+                                    }
 
-                                CompletePressTextButton(
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        selectedCardImageUri = ""
-                                        selectedCardBgOffsetX = 0f
-                                        selectedCardBgOffsetY = 0f
-                                        selectedCardBgScale = 1f
-                                    },
-                                    colors =
-                                        ButtonDefaults.textButtonColors(
-                                            contentColor = MaterialTheme.colorScheme.error
-                                        ),
-                                    shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
-                                ) {
-                                    Text(stringResource(R.string.ah_remove))
+                                    CompletePressTextButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedCardImageUri = ""
+                                            selectedCardBgOffsetX = 0f
+                                            selectedCardBgOffsetY = 0f
+                                            selectedCardBgScale = 1f
+                                        },
+                                        colors =
+                                            ButtonDefaults.textButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error
+                                            ),
+                                        shapes = com.example.vibefinance.ui.components.AppButtonDefaults.shapes(),
+                                    ) {
+                                        Text(stringResource(R.string.ah_remove))
+                                    }
                                 }
                             }
                         }
 
-                        if (selectedCardImageUri.isNotEmpty()) {
+                        MotionSection(selectedCardImageUri.isNotEmpty()) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color =

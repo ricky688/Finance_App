@@ -378,12 +378,14 @@ object NotificationKeywordMatcher {
         val prefixMatch = Regex("^(HKD|HK\\$|USD|US\\$|RMB|CNY|MOP|\\$|••••|尾號)(\\S+)$", RegexOption.IGNORE_CASE)
             .find(slice)
         if (prefixMatch != null) {
-            val g1 = prefixMatch.groups[1]!!.range
-            val g2 = prefixMatch.groups[2]!!.range
-            return listOf(
-                (range.first + g1.first)..(range.first + g1.last),
-                (range.first + g2.first)..(range.first + g2.last)
-            )
+            val g1 = prefixMatch.groups[1]?.range
+            val g2 = prefixMatch.groups[2]?.range
+            if (g1 != null && g2 != null) {
+                return listOf(
+                    (range.first + g1.first)..(range.first + g1.last),
+                    (range.first + g2.first)..(range.first + g2.last)
+                )
+            }
         }
 
         // Pure CJK string >= 3 characters: split into 2-char bursts for visible word-by-word sweep

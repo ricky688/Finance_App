@@ -56,7 +56,7 @@ internal fun HistoryOverview(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth().paneEntrance(0),
+                    modifier = Modifier.fillMaxWidth().testTag("HistoryOverviewTotals").paneEntrance(0),
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))

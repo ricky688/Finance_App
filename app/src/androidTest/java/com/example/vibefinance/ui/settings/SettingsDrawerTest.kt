@@ -122,7 +122,7 @@ class SettingsDrawerTest {
         }
         closed(4)
         open()
-        rule.onNodeWithContentDescription("Close navigation menu").performTouchInput {
+        rule.onRoot().performTouchInput {
             click(Offset(width * 0.05f, height * 0.5f))
         }
         closed(5)

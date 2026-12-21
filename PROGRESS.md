@@ -4,6 +4,65 @@ This document details all recent features, architectural changes, modified files
 
 ---
 
+### 2026-12-22 — Assets compact ↔ detailed transition polish & privacy ring fix, 1.6.58 (271)
+
+- **Privacy mode utilization ring:** When `LocalExperience.current.hideAmounts` is enabled, `ExpressiveAccountListItem` renders a neutral static placeholder ring (`progress = { 0f }`, `color = Color.Transparent`, neutral track, `"••"` label, `clearAndSetSemantics { contentDescription = "••••" }`), removing all progress sweep, error/high-usage color, animation, and `ProgressBarRangeInfo` leakage.
+- **Continuous bidirectional corner morphing:** Added `rememberAssetModeCardCorners` in `ConnectedButtonCorners.kt` to independently interpolate top and bottom corner radii between compact grouped-list shapes (`20/4dp` rest, `14/4dp` pressed, `20/20dp` selected) and detailed cards (`28/28dp` rest, `22/22dp` pressed), passing the single live `RoundedCornerShape` into both `CompactAccountRow` and `ExpressiveAccountListItem` (and their `OverlayClip`).
+- **Eliminated redundant crossfades & double text:** Switched `AnimatedContent(FULL)` and container `sharedTransitionBounds` to `EnterTransition.None` / `ExitTransition.None`, keeping solid card surfaces opaque throughout the morph while custom gradients/images fade independently (`assetSecondaryEnterExit(slideDirection = 0)`). Switched the 4 shared text bounds (`asset-name`, `asset-last4`, `asset-balance-label`, `asset-balance-amount`) to `fadeIn(snap())` / `fadeOut(snap())` after live Waydroid mid-frames caught double-drawn text under `ExitTransition.None` — eliminating both ghosting and transparency dips in both directions.
+- **Strengthened regression & integration tests:** Expanded `AssetCardModeTransitionTest.kt` to 5 tests covering: consistent `176.dp` height parity, bidirectional intermediate-frame bounds/element checks for all 6 shared roles (`AssetName`, `AssetLast4`, `AssetBalanceLabel`, `AssetBalanceAmount`, `AssetEditIcon`, `AssetHistoryIcon`) + rapid interruption, independent top/bottom corner interpolation, 95% utilization privacy-ring pixel & semantics redaction, and a full `AccountsScreen` integration test (real mode toggles, scrolling, rapid double-toggle, privacy mode).
+- **Verified (`1.6.58 (271)`):** `assembleGithubDebug`, `assembleGithubDebugAndroidTest`, `compilePlayDebugKotlin`, and `testGithubDebugUnitTest` passed; `AssetCardModeTransitionTest`, `CompactAccountRowTest`, and `CardBalancePresentationTest` passed on Waydroid (`14/14`, `9.934s`). Visually verified clean single-copy mid-flight frames in both directions (`r5_02_mid_dir1.png`, `r5_04_mid_dir2.png`) and neutral privacy ring (`r4_06_privacy_cc.png`). Refreshed `graphify` (`8,856` nodes, `15,625` edges, `651` communities). No release built or published.
+
+### 2026-12-22 — Assets detailed card 176dp M3E redesign & bidirectional shared transitions, 1.6.57 (270)
+
+- Redesigned `ExpressiveAccountListItem` in `AccountsScreen.kt` to a uniform `176.dp` (`heightIn(min = 176.dp)`, `RoundedCornerShape(28.dp)`) M3E card across all account types including credit cards, adapting cleanly to accessibility font scales.
+- 4-band layout: Header (issuer logo / custom thumbnail, full-width account name + `•••• last4` — fixed `Spacer(weight(1f))` truncation bug — trailing app redirect / protocol logo, and top-end anchored `48.dp` accessible `Info` button that does not inflate row height); Secondary line (account type + optional due-date reminder); Body (prominent tabular `TextAutoSize.StepBased(14.sp..27.sp)` balance + label, plus animated `44.dp` CC utilization ring with crisp `onSurface.copy(alpha = 0.14f)` track beside the balance without increasing height); Footer (uniformly positioned `CompletePressFilledTonalButton` Edit Balance & `CompletePressTextButton` History buttons with multi-path `SemanticMsIcon`).
+- Moved billing cycle details (`CreditCardCycleBadges`) out of detailed cards into `AssetOverviewSummary` and wired `onShowStatement` on both the wide-screen inspector pane and phone `AssetOverviewDialog` (`AssetEditorState.kt` renders `StatementCycleSheet` cleanly above the overview dialog).
+- Added genuine bidirectional shared element transitions between compact (`68.dp`) and detailed (`176.dp`) modes using `ExpressiveSharedTransitionRoot`, `LocalSharedTransitionScope`, `LocalSharedContentScope`, `LocalIsSharedTargetPage`, `Modifier.sharedTransitionBounds()` (card container with `clipShape`, name, last4, balance label, balance amount), and `Modifier.sharedTransitionElement()` (edit icon, history icon, payment warning icon), keyed stably by `account.id` and role. Moved `PageContentEntrance("account:${account.id}")` outside `ExpressiveSharedTransitionRoot` to eliminate entrance replays, and extended `ExpressiveTransitions.kt` with `MotionLevel.MINIMAL` short-circuit, `zIndexInOverlay`, `clipShape`, and `boundsTransform`.
+- Preserved `CompactAccountRow` visual design (`68.dp`), custom card backgrounds/gradients, privacy redaction, selection/deselection fades, and right-side inspector/editor architecture (no shared elements between list and editor).
+- Bumped `app/build.gradle.kts` to `1.6.57 (270)`. Added 4 tests in `AssetCardModeTransitionTest.kt` (consistent `176.dp` height across all 5 types + CC ring/warning + overview-only cycle badge + huge investment amount, bidirectional smooth expansion + rapid interruption stability, dark/privacy/`1.5f` font scale, reduced motion).
+- Verified: `assembleGithubDebug`, `compilePlayDebugKotlin`, and `testGithubDebugUnitTest` passed; `AssetCardModeTransitionTest`, `CompactAccountRowTest`, and `CardBalancePresentationTest` passed on Waydroid (`13/13`, `5.478s`); visually verified mid-flight shared transition, full-width titles, crisp utilization ring track (dark mode), and CC inspector billing cycle pill with statement access. Refreshed `graphify` (`8,850` nodes, `15,601` edges, `647` communities). No release built or published.
+
+### 2026-12-22 — Assets compact mode M3E redesign & semantic icon upgrade, 1.6.56 (269)
+
+- Redesigned `CompactAccountRow` in `AccountsScreen.kt` to a consistent two-line M3E layout (`heightIn(min = 68.dp)`, growing cleanly with accessibility font scales) across all account types including credit cards.
+- Left: high-contrast vertical accent bar (`accent.background` / `inverseSurface` for default `CC` so light & dark themes stay legible), account name, optional inline `WarningAmber` icon for approaching CC payment deadlines (`0..7` days, pulsing when `<= 3` days, zero height growth), and plain monospace `•••• last4`.
+- Center-right: balance label and right-aligned tabular `TextAutoSize.StepBased(9.sp..15.5.sp)` monetary amount with privacy redaction (`redactAmounts`) and zero truncation. Right: transparent `48.dp` `CompactAccountAction` icon buttons using multi-path `SemanticMsIcon` (`EDIT` / `HISTORY`).
+- Removed watermarks, statement closing dates, billing cycle badges, spending progress, payment date labels, and bordered/pill clutter from compact mode. Kept detailed mode (`ExpressiveAccountListItem`) and account inspection unchanged.
+- Added `rememberGroupedListRowShape` in `ConnectedButtonCorners.kt` (`20.dp` outer / `4.dp` inner, animated to `20.dp` selected / `14.dp` pressed via `VibeMotion.fastSpatial()`, `snap()` in `MINIMAL`) and aligned `animateItem` / `AnimatedContent(isCompactMode)` to `VibeMotion` + `MotionLevel`.
+- Added 4 instrumentation regression tests in `CompactAccountRowTest.kt` (68dp height parity across all account types, approaching-due warning icon, clutter removal, narrow `360.dp` huge-amount non-truncation + privacy mode + `48.dp` targets, `1.5f` font scale, and intermediate selection/deselection fade).
+- Verified on Waydroid (`192.168.240.112:5555`, Debug `-r` retaining data): `CompactAccountRowTest` + `CardBalancePresentationTest` passed (`9/9`, `4.355s`); visually checked light, dark, selected, and privacy modes. Refreshed `graphify` (`8,835` nodes, `15,555` edges, `637` communities). No release built or published.
+
+### 2026-12-22 — Asset selection and deselection, 1.6.56 (269)
+
+- Asset cards and compact rows fade between their resting colors and the History selection color. The outline follows the card shape and returns to its original width and tint.
+- Added a frame-based deselection check. Updated test fixtures to use an activity context and the displayed account nickname.
+- Debug builds and unit tests passed. All 14 targeted tests passed on Waydroid after an in-place Debug update. No physical device deployment.
+
+### 2026-12-22 — Cross-page entrance checks, 1.6.55 (268)
+
+- Added tests for content identity across Daily, Assets, History and Recurring entrances. All 16 focused Waydroid checks passed, including Settings drawer and adaptive Recurring checks. No app behavior changed.
+- Four separate History selection tests failed. Three expect a top toolbar despite the current floating bottom layout. Minimal motion still showed the toolbar 32 ms after closing.
+
+### 2026-12-22 — Single asset entrance, 1.6.55 (268)
+
+- Keep card content mounted when the entrance layer finishes. Removed four Daily workarounds for the same restart.
+- A nested asset chart fixture recorded three starts before the fix and one after. All 11 focused Waydroid tests passed on the updated Debug build. Debug builds and unit tests passed.
+- The wider run reported one failure in 75 tests. The recurring empty-state test expects an add button that is hidden by default. The optional workbook scroll check was disabled.
+
+### 2026-12-22 — Motion across five UI areas, 1.6.54 (267)
+
+- Daily category ranks move between slots. The fifth row and empty periods transition separately. Labels use a stable weight, and amounts retain rolling digits through size changes.
+- Budget limits retain row identity. Calendar, budget setup and ordering controls animate changes locally.
+- Entry, subscription and instalment screens share rate status transitions. Search, repayment, asset image tools, selection borders, recurring settings and filtered lists now animate local changes.
+- Settings templates and notification filters transition in place. The adaptive frame keeps a single content host while the rail enters or exits. Wear routes crossfade with full motion.
+- Verified 667 phone and 7 Wear unit tests, both phone Debug compilation paths, both test APKs and 64 Waydroid checks. Replaced the Waydroid Debug build with data retained. Added a rank movement and empty recovery check. Isolated the wallet test from date badge motion, scoped the totals assertion and removed the final English-only scrim lookup.
+- No Wear emulator image was installed. Wear UI and frame times remain unmeasured. No physical device or release deployment.
+
+### 2026-12-22 — Daily category focus, 1.6.53 (266)
+
+- Selected rows animate to rounded ends and a tint matching their slice. Tap the centre close icon, selected slice or selected row to reset. A selection outside the top five temporarily occupies the fifth slot.
+- Both Debug compilation paths and 49 home unit tests passed. Waydroid retained app data on update. All eight focused UI checks passed. The wider run passed 11 of 12 with a wallet pixel mismatch at (506, 46).
+
 ### 2026-12-20 — Daily budget fixes, 1.6.52 (265)
 
 - Category edits write only the active period’s limits. The sheet waits for confirmation and clearing the final limit survives reload. Stale periods and failed writes leave existing limits intact.

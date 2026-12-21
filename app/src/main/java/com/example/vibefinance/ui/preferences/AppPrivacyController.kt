@@ -76,8 +76,9 @@ class AppPrivacyController(private val activity: ComponentActivity, private val 
             android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         else builder.setNegativeButton(activity.appString(R.string.privacy_use_screen_lock), activity.mainExecutor) { _, _ -> deviceCredential() }
-        signal = CancellationSignal()
-        builder.build().authenticate(signal!!, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+        val authSignal = CancellationSignal()
+        signal = authSignal
+        builder.build().authenticate(authSignal, activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { success() }
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 if (activity.isDestroyed) return

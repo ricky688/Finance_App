@@ -155,7 +155,7 @@ object MtrFareEngine {
             }
             val distance = GnssLocationManager.calculateHaversineDistance(nearest.latitude, nearest.longitude,
                 candidate.first.latitude, candidate.first.longitude)
-            Triple(candidate, distance, nearest.accuracyMeters!!.toDouble())
+            Triple(candidate, distance, (nearest.accuracyMeters ?: Float.MAX_VALUE).toDouble())
         }.sortedBy { it.second }
         val best = ranked.first()
         if (best.second > 500.0) return null

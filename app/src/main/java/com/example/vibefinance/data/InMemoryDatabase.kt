@@ -610,7 +610,8 @@ object InMemoryDatabase {
             val survivingAccountDeltas = mutableMapOf<Long, Double>()
             val now = System.currentTimeMillis()
             linkedTransactions.filter { it.timestamp <= now && it.toAccountId != null }.forEach { tx ->
-                val otherId = if (tx.accountId == account.id) tx.toAccountId!! else tx.accountId
+                val toId = tx.toAccountId ?: return@forEach
+                val otherId = if (tx.accountId == account.id) toId else tx.accountId
                 val other = currentAccounts[otherId] ?: return@forEach
                 val reversal = if (tx.accountId == account.id) {
                     if (tx.destinationWasCreditCard ?: (other.type == AccountType.CC)) tx.amount else -tx.amount
@@ -724,7 +725,7 @@ object InMemoryDatabase {
         val updatedAccounts = accounts.value.map { current ->
             when (current.id) {
                 account.id -> current.copy(balance = normalizeMoney(current.balance + sourceBalanceDelta))
-                toAccount?.id -> current.copy(balance = normalizeMoney(current.balance + toBalanceDelta!!))
+                toAccount?.id -> toBalanceDelta?.let { delta -> current.copy(balance = normalizeMoney(current.balance + delta)) } ?: current
                 else -> current
             }
         }
