@@ -140,22 +140,22 @@ fun SemanticMsIcon(
     val scope = rememberCoroutineScope()
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
+    var entered by androidx.compose.runtime.saveable.rememberSaveable(kind) { mutableStateOf(false) }
     val mainP = remember(kind) {
-        Animatable(if (playOnEnter && motion == MotionLevel.FULL && kind == SemanticIconKind.TRENDING_UP) 0f else 1f)
+        Animatable(if (playOnEnter && !entered && motion == MotionLevel.FULL && kind == SemanticIconKind.TRENDING_UP) 0f else 1f)
     }
     val restCol = if (kind == SemanticIconKind.BANK) {
-        if (playOnEnter && motion == MotionLevel.FULL) 0.25f else 1f
+        if (playOnEnter && !entered && motion == MotionLevel.FULL) 0.25f else 1f
     } else 0f
     val partA = remember(kind) { Animatable(restCol) }
     val partB = remember(kind) { Animatable(restCol) }
     val partC = remember(kind) { Animatable(restCol) }
     val auxScale = remember(kind) {
-        Animatable(if (playOnEnter && motion == MotionLevel.FULL && kind == SemanticIconKind.TRENDING_UP) 0.55f else 1f)
+        Animatable(if (playOnEnter && !entered && motion == MotionLevel.FULL && kind == SemanticIconKind.TRENDING_UP) 0.55f else 1f)
     }
     val spin = remember(kind) { Animatable(0f) }
     var wasSelected by remember { mutableStateOf(selected) }
     var lastTrigger by remember { mutableIntStateOf(trigger) }
-    var entered by remember { mutableStateOf(false) }
 
     val pressTilt by animateFloatAsState(
         targetValue = when {
@@ -285,13 +285,13 @@ fun SemanticMsIcon(
             auxScale.snapTo(1f); spin.snapTo(0f)
         }
     }
-    LaunchedEffect(kind, selected, trigger, motion, playOnEnter) {
+    com.example.vibefinance.ui.common.EntranceEffect(kind, selected, trigger, motion, playOnEnter) {
         val enteringSelect = selected && !wasSelected
         val triggered = trigger != lastTrigger
         val firstEnter = playOnEnter && !entered
         wasSelected = selected
         lastTrigger = trigger
-        entered = true
+        if (playOnEnter) entered = true
         if (motion == MotionLevel.FULL && (enteringSelect || triggered || firstEnter)) {
             activeJob?.cancel()
             activeJob = scope.launch { playChoreography(if (firstEnter) enterDelayMs else 0L) }

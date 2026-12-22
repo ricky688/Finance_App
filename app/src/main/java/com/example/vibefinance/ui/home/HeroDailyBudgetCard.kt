@@ -1,5 +1,6 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.components.rememberIconGesture
 import com.example.vibefinance.ui.components.AppModalBottomSheet
 import com.example.vibefinance.ui.components.rememberSheetDismissAction
 import com.example.vibefinance.ui.components.AppButton
@@ -115,6 +116,8 @@ fun HeroDailyBudgetCard(
     onOpenBudgetDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var gearTap by remember { mutableIntStateOf(0) }
+    val gear = rememberIconGesture(gearTap)
     val recalculateMotion = rememberTapIconMotion(TapIconEffect.RECALCULATE)
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
@@ -368,7 +371,7 @@ fun HeroDailyBudgetCard(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .bouncyClickable(shape = CircleShape) { onOpenBudgetDialog() }
+                                .bouncyClickable(shape = CircleShape) { gearTap++; onOpenBudgetDialog() }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -389,7 +392,7 @@ fun HeroDailyBudgetCard(
                                     imageVector = Icons.Default.Settings,
                                     contentDescription = stringResource(R.string.settings_title),
                                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 45f * (gear.value - 1f) }
                                 )
                             }
                         }

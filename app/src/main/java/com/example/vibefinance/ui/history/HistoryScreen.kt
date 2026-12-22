@@ -751,6 +751,7 @@ fun HistoryScreen(
                         categories = remember(state.transactions) { state.transactions.map { it.category }.distinct().sorted() },
                         results = transactionsList,
                         wide = useInspector,
+                        moreOpen = showFilters,
                         onOpenMore = { showFilters = true },
                         onOpenResult = { tx ->
                             when {

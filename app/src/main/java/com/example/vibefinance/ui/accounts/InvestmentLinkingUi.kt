@@ -5,6 +5,7 @@
 
 package com.example.vibefinance.ui.accounts
 
+import com.example.vibefinance.ui.components.quoteSpin
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
@@ -499,7 +500,7 @@ internal fun AssetEditorInvestmentHoldingsSection(
                         Icon(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = stringResource(R.string.inv_refresh_quotes),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp).quoteSpin(refreshingAll)
                         )
                     }
                 }

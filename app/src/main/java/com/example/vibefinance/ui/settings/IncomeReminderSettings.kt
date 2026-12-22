@@ -2,6 +2,7 @@
 
 package com.example.vibefinance.ui.settings
 
+import com.example.vibefinance.ui.components.ReminderBell
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -82,14 +83,16 @@ internal fun IncomeReminderSettings(expanded: Boolean, onToggle: () -> Unit) {
         onPauseOrDispose {}
     }
     var editing by remember { mutableStateOf<IncomeReminderRule?>(null) }
+    var bellTrigger by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    fun save(haptic: Boolean = true, change: (IncomeReminderState) -> IncomeReminderState) {
+    fun save(haptic: Boolean = true, ring: Boolean = false, change: (IncomeReminderState) -> IncomeReminderState) {
         if (haptic) VibeHaptics.selection(view)
         busy = true
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { IncomeReminders.saveSettings(context.applicationContext, change) }
+                if (ring) bellTrigger++
                 failed = false
             } catch (_: java.io.IOException) {
                 failed = true
@@ -100,14 +103,15 @@ internal fun IncomeReminderSettings(expanded: Boolean, onToggle: () -> Unit) {
     }
     val minimal = LocalExperience.current.motion == MotionLevel.MINIMAL
     val title = stringResource(R.string.income_reminder_title)
-    SettingsSectionContainer(title, Icons.Filled.Notifications, expanded, onToggle, contentHorizontalPadding = 16.dp) {
+    SettingsSectionContainer(title, Icons.Filled.Notifications, expanded, onToggle, contentHorizontalPadding = 16.dp,
+        headerIcon = { ReminderBell(bellTrigger) }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.income_reminder_opt_in), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 AppSwitch(checked = state.enabled, enabled = !busy,
                     modifier = Modifier.semantics { contentDescription = title },
-                    onCheckedChange = { enabled -> save(haptic = false) { IncomeReminderState(enabled = enabled) } })
+                    onCheckedChange = { enabled -> save(haptic = false, ring = enabled) { IncomeReminderState(enabled = enabled) } })
             }
             AnimatedVisibility(
                 visible = state.enabled,

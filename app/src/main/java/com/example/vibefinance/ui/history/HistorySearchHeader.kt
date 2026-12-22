@@ -7,6 +7,10 @@
 
 package com.example.vibefinance.ui.history
 
+import com.example.vibefinance.ui.components.SearchBackIcon
+import com.example.vibefinance.ui.components.iconPhase
+import com.example.vibefinance.ui.components.DrawnCheck
+import com.example.vibefinance.ui.components.menuArrow
 import com.example.vibefinance.ui.common.motionItem
 import com.example.vibefinance.ui.common.MotionSection
 import android.content.Context
@@ -45,12 +49,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
@@ -74,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -158,6 +160,7 @@ internal fun HistorySearchHeader(
     results: List<TransactionEntity>,
     wide: Boolean,
     onOpenMore: () -> Unit,
+    moreOpen: Boolean = false,
     onOpenResult: (TransactionEntity) -> Unit,
     modifier: Modifier = Modifier,
     onExpandedChange: (Boolean) -> Unit = {},
@@ -187,6 +190,9 @@ internal fun HistorySearchHeader(
         if (textState.text.toString() != query.text) textState.setTextAndPlaceCursorAtEnd(query.text)
     }
     val expanded = searchBarState.targetValue == SearchBarValue.Expanded
+    val searchPhase = iconPhase(expanded)
+    val hasText = textState.text.isNotEmpty()
+    val clearPhase = iconPhase(hasText)
     LaunchedEffect(expanded) {
         currentOnExpandedChange(expanded)
         if (expanded) {
@@ -243,6 +249,7 @@ internal fun HistorySearchHeader(
             },
             leadingIcon = {
                 SearchNavigationLeadingElement(
+                    phase = searchPhase,
                     showBack = isExpandedOverlay,
                     navBoundsModifier = navBoundsModifier,
                     navIconModifier = navIconModifier,
@@ -250,11 +257,14 @@ internal fun HistorySearchHeader(
                 )
             },
             trailingIcon = {
-                MotionSection(textState.text.isNotEmpty()) {
+                MotionSection(hasText) {
                     IconButton(
                         onClick = { VibeHaptics.selection(view); textState.setTextAndPlaceCursorAtEnd("") },
                         modifier = Modifier.testTag("HistorySearchClear")
-                    ) { Icon(Icons.Default.Close, stringResource(R.string.history_search_clear)) }
+                    ) {
+                        Icon(Icons.Default.Close, stringResource(R.string.history_search_clear),
+                            Modifier.graphicsLayer { scaleX = clearPhase.value; scaleY = scaleX })
+                    }
                 }
             },
         )
@@ -354,6 +364,7 @@ internal fun HistorySearchHeader(
                         onQueryChange = onQueryChange,
                         accounts = accounts,
                         categories = categories,
+                        moreOpen = moreOpen,
                         onOpenMore = onOpenMore,
                         modifier = chipsBoundsModifier
                     )
@@ -392,6 +403,7 @@ internal fun HistorySearchHeader(
                                 onQueryChange = onQueryChange,
                                 accounts = accounts,
                                 categories = categories,
+                                moreOpen = moreOpen,
                                 onOpenMore = { scope.launch { searchBarState.animateToCollapsed(); onOpenMore() } },
                                 modifier = Modifier.padding(horizontal = 16.dp).then(chipsBoundsModifier)
                             )
@@ -468,6 +480,7 @@ internal fun HistorySearchHeader(
 
 @Composable
 private fun SearchNavigationLeadingElement(
+    phase: androidx.compose.runtime.State<Float>,
     showBack: Boolean,
     navBoundsModifier: Modifier,
     navIconModifier: Modifier,
@@ -478,11 +491,7 @@ private fun SearchNavigationLeadingElement(
             onClick = onBack,
             modifier = navBoundsModifier.testTag("HistorySearchNavBack")
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.history_search_back),
-                modifier = navIconModifier
-            )
+            SearchBackIcon(phase, stringResource(R.string.history_search_back), navIconModifier)
         }
     } else {
         Box(
@@ -492,11 +501,7 @@ private fun SearchNavigationLeadingElement(
                 .testTag("HistorySearchNavSearch"),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Default.Search,
-                contentDescription = null,
-                modifier = navIconModifier
-            )
+            SearchBackIcon(phase, null, navIconModifier)
         }
     }
 }
@@ -571,6 +576,7 @@ internal fun HistoryFilterChips(
     accounts: List<AccountEntity>,
     categories: List<String>,
     onOpenMore: () -> Unit,
+    moreOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -596,11 +602,12 @@ internal fun HistoryFilterChips(
             HistoryKind.TRANSFER to R.string.history_kind_transfer,
         ).forEach { (kind, label) ->
             val selected = query.kind == kind
+            val check = iconPhase(selected)
             FilterChip(
                 selected = selected,
                 onClick = { change(query.copy(kind = if (selected && kind != HistoryKind.ALL) HistoryKind.ALL else kind)) },
                 label = { Text(stringResource(label), maxLines = 1) },
-                leadingIcon = if (selected) {{ Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }} else null,
+                leadingIcon = if (selected || check.value > 0f) {{ DrawnCheck(check, Modifier.size(FilterChipDefaults.IconSize)) }} else null,
                 modifier = Modifier.testTag("HistoryChip_${kind.name}")
             )
         }
@@ -610,7 +617,7 @@ internal fun HistoryFilterChips(
                 selected = query.account != null,
                 onClick = { VibeHaptics.selection(view); accountMenu = true },
                 label = { Text(name ?: stringResource(R.string.history_filter_account), maxLines = 1) },
-                trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize)) },
+                trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize).menuArrow(accountMenu)) },
                 modifier = Modifier.testTag("HistoryChip_Account")
             )
             DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
@@ -630,7 +637,7 @@ internal fun HistoryFilterChips(
                     Text(query.category?.let { com.example.vibefinance.ui.home.getCategoryDisplayName(it) }
                         ?: stringResource(R.string.history_filter_category), maxLines = 1)
                 },
-                trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize)) },
+                trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize).menuArrow(categoryMenu)) },
                 modifier = Modifier.testTag("HistoryChip_Category")
             )
             DropdownMenu(expanded = categoryMenu, onDismissRequest = { categoryMenu = false }) {
@@ -647,7 +654,7 @@ internal fun HistoryFilterChips(
             selected = hasDates,
             onClick = { VibeHaptics.selection(view); datePicker = true },
             label = { Text(if (hasDates) dateRangeLabel(query) else stringResource(R.string.history_filter_date), maxLines = 1) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize)) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize).menuArrow(datePicker)) },
             modifier = Modifier.testTag("HistoryChip_Date")
         )
         val moreActive = query.minimum.isNotBlank() || query.maximum.isNotBlank() ||
@@ -656,7 +663,7 @@ internal fun HistoryFilterChips(
             selected = moreActive,
             onClick = { VibeHaptics.selection(view); onOpenMore() },
             label = { Text(stringResource(R.string.history_filter_more), maxLines = 1) },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize)) },
+            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize).menuArrow(moreOpen)) },
             modifier = Modifier.testTag("HistoryChip_More")
         )
         Spacer(Modifier.size(8.dp))

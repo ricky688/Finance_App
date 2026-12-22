@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.animateBounds
@@ -126,7 +128,7 @@ fun CategoryDonutChart(
     val seen = LocalTabContentEntranceState.current
     val clock = rememberArrival()
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(visible, motion, slices.isNotEmpty()) {
+    EntranceEffect(visible, motion, slices.isNotEmpty()) {
         if (!motion) clock.snapTo(1f)
         if (visible && slices.isNotEmpty() && clock.value < 1f) {
             clock.animateTo(1f, tween(640, easing = LinearEasing))

@@ -38,11 +38,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.*
@@ -163,12 +160,7 @@ fun NewPeriodBudgetSheet(
                             modifier = Modifier.size(52.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Event,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp)
-                                )
+                                com.example.vibefinance.ui.components.PeriodCalendar(endDateLocal)
                             }
                         }
 

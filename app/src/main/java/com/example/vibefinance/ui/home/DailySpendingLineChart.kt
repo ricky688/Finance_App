@@ -2,6 +2,8 @@
 
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import com.example.vibefinance.ui.common.expressiveCardClickable
 import com.example.vibefinance.ui.common.rememberExpressiveCardPress
 
@@ -217,7 +219,7 @@ fun DailySpendingLineChart(
             motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
         )
     }
-    LaunchedEffect(motion) {
+    EntranceEffect(motion) {
         if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
             for (i in 0..6) barEntered[i] = true
         } else {

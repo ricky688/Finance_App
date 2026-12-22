@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import com.example.vibefinance.ui.common.MotionSwap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -248,7 +250,7 @@ fun CategoryBudgetsCard(
                     categoryBudgets.forEachIndexed { index, progress ->
                         key(progress.symbol) {
                             var entered by remember { mutableStateOf(!full) }
-                            LaunchedEffect(full) {
+                            EntranceEffect(full) {
                                 if (full && !entered) kotlinx.coroutines.delay(40L + 45L * index)
                                 entered = true
                             }

@@ -4,6 +4,18 @@ This document details all recent features, architectural changes, modified files
 
 ---
 
+### 2026-12-22 — Expressive action icons and repeat visits, 1.6.60 (273)
+
+- Added state-driven icon motion to Daily layout and budget controls, Recurring calendar/list switching, History search, filters, batch actions and swipe gestures. Added quote refresh motion, a reminder bell on successful enable and a flipping budget end date.
+- Each tab visit owns its entrance history. Nested effects wait for the card to enter the viewport after launch. Scrolling and data updates keep the existing visit.
+- Debug builds, Play Debug Kotlin compilation, unit tests and 64 Waydroid checks passed. Reviewed recordings of returns to Daily from Assets and Recurring at 360 × 800 dp. No physical-device deployment or live quote and reminder changes.
+
+### 2026-12-22 — Visible Daily entrances during launch, 1.6.59 (272)
+
+- Release page cards, Daily icons, chart effects and bottom navigation at 50% content opacity. Automatic budget sheets wait for the first cards to settle.
+- Added a controlled-clock check for hidden, revealing and settled states. Debug builds, Play Debug Kotlin compilation, unit tests and 28 Waydroid checks passed.
+- Reviewed recordings at 360 × 800 dp and 400 × 888 dp. Cards and navigation now enter visibly as branding fades. Android classified both launches as warm because the notification listener had restarted the process. Only Waydroid received the Debug update.
+
 ### 2026-12-22 — Assets compact ↔ detailed transition polish & privacy ring fix, 1.6.58 (271)
 
 - **Privacy mode utilization ring:** When `LocalExperience.current.hideAmounts` is enabled, `ExpressiveAccountListItem` renders a neutral static placeholder ring (`progress = { 0f }`, `color = Color.Transparent`, neutral track, `"••"` label, `clearAndSetSemantics { contentDescription = "••••" }`), removing all progress sweep, error/high-usage color, animation, and `ProgressBarRangeInfo` leakage.

@@ -24,8 +24,8 @@ android {
         applicationId = "com.ricky688.vibefinance"
         minSdk = 24
         targetSdk = 36
-        versionCode = 271
-        versionName = "1.6.58"
+        versionCode = 273
+        versionName = "1.6.60"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         manifestPlaceholders["githubDistribution"] = false

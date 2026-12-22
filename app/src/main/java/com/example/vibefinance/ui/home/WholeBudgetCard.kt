@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -12,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,7 +91,7 @@ fun WholeBudgetCard(
     val progressAnim = remember { Animatable(if (motion == MotionLevel.MINIMAL) elapsedFraction else 0f) }
     val pillEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
     val dotHalo = remember { Animatable(0f) }
-    LaunchedEffect(elapsedFraction, motion) {
+    EntranceEffect(elapsedFraction, motion) {
         when (motion) {
             MotionLevel.MINIMAL -> {
                 progressAnim.snapTo(elapsedFraction)

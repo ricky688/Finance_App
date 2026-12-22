@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
@@ -159,9 +158,10 @@ fun ExpressiveSwipeRow(
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.22f))
                     )
-                    Icon(
-                        imageVector = if (isDeleteAction) Icons.Default.Delete else Icons.Default.Edit,
-                        contentDescription = if (isDeleteAction) "Delete" else "Edit",
+                    SwipeActionIcon(
+                        delete = isDeleteAction,
+                        fraction = absOffset / detachmentThresholdPx,
+                        label = if (isDeleteAction) "Delete" else "Edit",
                         tint = animatedIconTint.copy(alpha = iconRevealAlpha),
                         modifier = Modifier.size(24.dp).scale(iconScale)
                     )

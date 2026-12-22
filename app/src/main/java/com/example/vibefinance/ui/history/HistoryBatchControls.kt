@@ -1,14 +1,14 @@
 package com.example.vibefinance.ui.history
 
+import com.example.vibefinance.ui.components.SelectAllIcon
+import com.example.vibefinance.ui.components.BatchCategoryIcon
+import com.example.vibefinance.ui.components.BatchWalletIcon
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,27 +45,31 @@ internal fun HistoryBatchToolbar(count: Int, allSelected: Boolean, busy: Boolean
             else Text(stringResource(R.string.batch_selected, count), style = MaterialTheme.typography.titleSmall, maxLines = 1)
         }
         BatchIconAction(
-            if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
             stringResource(if (allSelected) R.string.batch_select_none else R.string.batch_select_all),
-            enabled = !busy, tag = "HistoryBatchSelectAll", onClick = onSelectAll
+            enabled = !busy, tag = "HistoryBatchSelectAll", onClick = onSelectAll,
+            icon = { label, _ -> SelectAllIcon(allSelected, label) }
         )
-        BatchIconAction(Icons.Default.Category, stringResource(R.string.edit_category_label),
-            enabled = !busy && canCategory, tag = "HistoryBatchCategory") { onAction("category") }
-        BatchIconAction(Icons.Default.AccountBalanceWallet, stringResource(R.string.batch_account),
-            enabled = !busy && canAccount, tag = "HistoryBatchAccount") { onAction("account") }
-        BatchIconAction(Icons.Default.DeleteOutline, stringResource(R.string.batch_delete),
-            enabled = !busy && count > 0, tag = "HistoryBatchDelete", tint = MaterialTheme.colorScheme.error) { onAction("delete") }
+        BatchIconAction(stringResource(R.string.edit_category_label),
+            enabled = !busy && canCategory, tag = "HistoryBatchCategory",
+            icon = { label, taps -> BatchCategoryIcon(taps, label) }) { onAction("category") }
+        BatchIconAction(stringResource(R.string.batch_account),
+            enabled = !busy && canAccount, tag = "HistoryBatchAccount",
+            icon = { label, taps ->
+                BatchWalletIcon(taps, label)
+            }) { onAction("account") }
+        BatchIconAction(stringResource(R.string.batch_delete),
+            enabled = !busy && count > 0, tag = "HistoryBatchDelete", icon = { label, _ -> Icon(Icons.Default.DeleteOutline, label,
+                tint = if (!busy && count > 0) MaterialTheme.colorScheme.error else LocalContentColor.current) }) { onAction("delete") }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BatchIconAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     enabled: Boolean,
     tag: String,
-    tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    icon: @Composable (String, Int) -> Unit,
     onClick: () -> Unit,
 ) {
     TooltipBox(
@@ -73,8 +77,9 @@ private fun BatchIconAction(
         tooltip = { PlainTooltip { Text(label) } },
         state = rememberTooltipState()
     ) {
-        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) {
-            Icon(icon, label, tint = if (enabled && tint != androidx.compose.ui.graphics.Color.Unspecified) tint else LocalContentColor.current)
+        var taps by remember { mutableIntStateOf(0) }
+        IconButton(onClick = { taps++; onClick() }, enabled = enabled, modifier = Modifier.testTag(tag)) {
+            icon(label, taps)
         }
     }
 }

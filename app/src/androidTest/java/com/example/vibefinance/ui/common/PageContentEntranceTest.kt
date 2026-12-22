@@ -56,6 +56,39 @@ class PageContentEntranceTest {
     @get:Rule val rule = createComposeRule()
 
     @Test
+    fun launchOverlayReleasesFirstCardAndNestedEffectOnceDuringReveal() {
+        val state = ContentEntranceState()
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        host {
+            com.example.vibefinance.ui.components.MaterialYouAppLaunchOverlay {
+                androidx.compose.runtime.CompositionLocalProvider(LocalTabContentEntranceState provides state) {
+                    ContentEntranceViewport {
+                        PageContentEntrance("hero") {
+                            EntranceEffect(Unit) { starts.incrementAndGet() }
+                            Box(Modifier.fillMaxWidth().height(96.dp).background(Color.White))
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(700)
+        rule.runOnIdle {
+            assertTrue(state.revealed.isEmpty())
+            assertEquals(0, starts.get())
+        }
+        rule.mainClock.advanceTimeBy(550)
+        rule.runOnIdle {
+            assertEquals(1, starts.get())
+            assertTrue(state.revealed.isEmpty())
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.runOnIdle {
+            assertTrue(state.revealed["hero"] == true)
+            assertEquals(1, starts.get())
+        }
+    }
+
+    @Test
     fun nestedAssetAnimationsStartOnceAsBothEntrancesSettle() {
         val starts = java.util.concurrent.atomic.AtomicInteger()
         val state = ContentEntranceState()
@@ -202,6 +235,7 @@ class PageContentEntranceTest {
 
     @Test
     fun contentBehindMovingBars_waitsUntilTheUnobscuredViewportReachesIt() {
+        val starts = java.util.concurrent.atomic.AtomicInteger()
         var bottomInset by mutableStateOf(200.dp)
         host {
             ContentEntranceViewport(Modifier.width(360.dp).height(440.dp),
@@ -209,6 +243,7 @@ class PageContentEntranceTest {
                 Column {
                     Spacer(Modifier.height(300.dp))
                     PageContentEntrance("card") {
+                        EntranceEffect(Unit) { starts.incrementAndGet() }
                         Box(Modifier.fillMaxWidth().height(100.dp).background(Color.White).testTag("BarCardBody"))
                     }
                 }
@@ -217,8 +252,10 @@ class PageContentEntranceTest {
         rule.mainClock.advanceTimeBy(1_000)
         assertTrue("A card behind the navigation bar must remain unrevealed",
             brightness(rule.onNodeWithTag("BarsArrival:card").captureToImage()) < 2f)
+        assertEquals(0, starts.get())
         rule.runOnIdle { bottomInset = 0.dp }
         assertArrival("BarsArrival:card")
+        assertEquals(1, starts.get())
     }
 
     @Test

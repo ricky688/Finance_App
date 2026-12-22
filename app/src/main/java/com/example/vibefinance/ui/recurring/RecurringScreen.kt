@@ -6,13 +6,13 @@
 
 package com.example.vibefinance.ui.recurring
 
+import com.example.vibefinance.ui.components.CalendarListIcon
 import com.example.vibefinance.ui.common.MotionSwap
 import com.example.vibefinance.ui.common.MotionSection
 import com.example.vibefinance.ui.common.motionItem
 import com.example.vibefinance.ui.motion.paneEntrance
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import com.example.vibefinance.ui.common.ContentEntranceViewport
 import com.example.vibefinance.ui.common.PageContentEntrance
 
@@ -130,24 +130,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewTimeline
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.ui.geometry.Offset
@@ -967,9 +959,9 @@ fun FilterAndControlsRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
             ) {
-                Icon(
-                    imageVector = if (isTimelineView) Icons.Default.ViewAgenda else Icons.Default.CalendarMonth,
-                    contentDescription = stringResource(R.string.ui_recurring_toggle_timeline),
+                CalendarListIcon(
+                    list = isTimelineView,
+                    description = stringResource(R.string.ui_recurring_toggle_timeline),
                     tint = if (isTimelineView) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )

@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -106,7 +107,7 @@ fun SpendsChart(
     val haloPop = remember {
         Animatable(1f)
     }
-    LaunchedEffect(motion, entranceDelayMs) {
+    EntranceEffect(motion, entranceDelayMs) {
         when (motion) {
             com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> {
                 hillProgress.snapTo(1f)
@@ -119,7 +120,7 @@ fun SpendsChart(
                 hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.fastEffects())
             }
             com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
-                if (hillProgress.value >= 1f && rideProgress.value >= 1f) return@LaunchedEffect
+                if (hillProgress.value >= 1f && rideProgress.value >= 1f) return@EntranceEffect
                 delay(60L + entranceDelayMs)
                 launch {
                     hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.defaultSpatial())

@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import com.example.vibefinance.ui.common.motionItem
 import com.example.vibefinance.ui.common.MotionSwap
 import com.example.vibefinance.ui.common.expressiveCardClickable
@@ -933,7 +935,7 @@ private fun CalendarMonthGrid(
     val rowEntered = remember(month) {
         MutableList(maxWeekRows) { motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL }.toMutableStateList()
     }
-    LaunchedEffect(month, motion) {
+    EntranceEffect(month, motion) {
         if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
             for (i in rowEntered.indices) rowEntered[i] = true
         } else {

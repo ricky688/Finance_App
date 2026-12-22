@@ -956,7 +956,7 @@ fun MainScreen(
         (budgetInfo.daysLeft <= 0 || (periodEndExclusive > 0L && System.currentTimeMillis() >= periodEndExclusive))
 
     // Automatic New-Day Rollover Recalculation & Period Ended Trigger
-    // Waits for app launch/loading to complete, then adds an 800ms smooth delay so the splash screen is gone and user sees Daily page first
+    val entranceGate = com.example.vibefinance.ui.common.LocalEntranceGate.current
     val prefs = remember(context) { com.example.vibefinance.util.CoordinatedPreferences.get(context, "vibefinance_prefs") }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val autoSheetScope = rememberCoroutineScope()
@@ -980,9 +980,9 @@ fun MainScreen(
     fun checkAndTriggerAutoSheets() {
         if (hasAutoTriggeredForSession || assetEditorState.isOpen) return
         autoSheetScope.launch {
-            val isStartupAnimationActive = state.launchAnimationEnabled &&
-                state.motionLevel == com.example.vibefinance.ui.preferences.MotionLevel.FULL
-            kotlinx.coroutines.delay(if (isStartupAnimationActive) 800L else 200L) // Responsive delay after app launch UI renders
+            entranceGate?.let { gate -> snapshotFlow { gate.value }.first { it } }
+            delay(400L) // Let the first cards settle before covering them with a sheet.
+            if (hasAutoTriggeredForSession) return@launch
             if (assetEditorState.isOpen) return@launch
             if (isPeriodEnded) {
                 hasAutoTriggeredForSession = true
@@ -1607,15 +1607,7 @@ fun MainScreen(
                     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
                     val isStartupAnimationActive = state.launchAnimationEnabled &&
                         motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL
-                    var isNavBarAppEntered by rememberSaveable { mutableStateOf(!isStartupAnimationActive) }
-                    LaunchedEffect(isStartupAnimationActive) {
-                        if (isStartupAnimationActive && !isNavBarAppEntered) {
-                            delay(750L) // Synchronized with Material You Splash Exit
-                            isNavBarAppEntered = true
-                        } else {
-                            isNavBarAppEntered = true
-                        }
-                    }
+                    val isNavBarAppEntered = entranceGate?.value != false
 
                     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
                     // Shown for every official short-bar suite type (compact width, compact height,
@@ -1667,14 +1659,13 @@ fun MainScreen(
                             val isSelected = selectedTab == tab
 
                             // Staggered Left-to-Right Pop Entrance & Staggered Right-to-Left Pop Exit Animation
-                            val popProgress = remember { androidx.compose.animation.core.Animatable(if (isNavBarAppEntered && isNavBarVisible) 1f else 0f) }
+                            val popProgress = remember { androidx.compose.animation.core.Animatable(if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL && isNavBarVisible) 1f else 0f) }
                             LaunchedEffect(isNavBarVisible, isNavBarAppEntered) {
                                 if (isNavBarAppEntered) {
                                     if (isNavBarVisible) {
                                         if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL) {
                                             popProgress.snapTo(1f)
                                         } else {
-                                            popProgress.snapTo(0f)
                                             val staggerDelay = if (isStartupAnimationActive) {
                                                 index * 50L + 20L // Standard splash exit stagger
                                             } else {
@@ -1783,11 +1774,6 @@ fun MainScreen(
                             shape = RoundedCornerShape(totalCorner)
                         }
                 ) {
-                    // Keep each top-level tab's ContentEntranceState across tab switches so
-                    // already-loaded screens never blank out and replay entrance animations.
-                    val tabEntranceStates = remember {
-                        mutableMapOf<TabItem, com.example.vibefinance.ui.common.ContentEntranceState>()
-                    }
                     AnimatedContent(
                         targetState = selectedTab,
                         transitionSpec = {
@@ -1809,10 +1795,9 @@ fun MainScreen(
                             .hazeSource(state = hazeState),
                         label = "tabChangeTopLevel"
                     ) { targetTab ->
+                        // One visit owns its reveal history. Keep it through scrolling, drop it on departure.
                         val tabEntranceState = remember(targetTab) {
-                            tabEntranceStates.getOrPut(targetTab) {
-                                com.example.vibefinance.ui.common.ContentEntranceState()
-                            }
+                            com.example.vibefinance.ui.common.ContentEntranceState()
                         }
                         CompositionLocalProvider(
                             com.example.vibefinance.ui.common.LocalTabContentEntranceState provides tabEntranceState

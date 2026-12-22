@@ -1,5 +1,7 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import com.example.vibefinance.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
@@ -334,7 +336,7 @@ private fun HeroStreakCard(
     val statsEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
     val pillTwoEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
 
-    LaunchedEffect(matrix.currentStreak, motion) {
+    EntranceEffect(matrix.currentStreak, motion) {
         when (motion) {
             MotionLevel.MINIMAL -> {
                 statsEntrance.snapTo(1f)
@@ -587,7 +589,7 @@ private fun HeatmapGridSection(
         Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
     }
     val waveEasing = remember { CubicBezierEasing(0.34f, 1.32f, 0.64f, 1f) }
-    LaunchedEffect(motion, weekCount) {
+    EntranceEffect(motion, weekCount) {
         when (motion) {
             com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> waveClock.snapTo(1f)
             com.example.vibefinance.ui.preferences.MotionLevel.REDUCED ->

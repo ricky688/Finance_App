@@ -9,7 +9,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -33,7 +32,7 @@ internal fun Modifier.dailyIconEntrance(
     val tab = LocalTabContentEntranceState.current
     val gate = LocalEntranceGate.current
     val reduced = LocalExperience.current.motion != MotionLevel.FULL
-    var finished by rememberSaveable(key) { mutableStateOf(tab?.revealed?.get(key) == true) }
+    var finished by remember(tab, key) { mutableStateOf(tab?.revealed?.get(key) == true) }
     if (finished) return this
 
     var visible by remember { mutableStateOf(false) }

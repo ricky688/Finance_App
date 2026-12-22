@@ -56,6 +56,44 @@ class ActionIconMotionTest {
     private fun advance(ms: Long) { rule.mainClock.advanceTimeBy(ms); rule.waitForIdle() }
     private fun node(tag: String) = rule.onNodeWithTag(tag)
 
+    @Test fun modeIconsMoveBothWaysAndSettleAfterInterruptions() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalExperience provides ExperiencePreferences(motion = level)) {
+                MaterialTheme {
+                    Column {
+                        LayoutIcon(expanded, "layout", Modifier.testTag("layout"))
+                        SearchBackIcon(iconPhase(expanded), "search", Modifier.testTag("search"))
+                        CalendarListIcon(expanded, "timeline", MaterialTheme.colorScheme.primary, Modifier.testTag("timeline"))
+                        SelectAllIcon(expanded, "select")
+                    }
+                }
+            }
+        }
+        fun frames() = listOf("layout", "search", "timeline", "select").map {
+            val image = rule.onNodeWithContentDescription(it).captureToImage().toPixelMap()
+            List(image.width * image.height) { i -> image[i % image.width, i / image.width] }
+        }
+        advance(100)
+        val start = frames()
+        rule.runOnIdle { expanded = true }
+        advance(96)
+        val mid = frames()
+        advance(900)
+        val end = frames()
+        start.indices.forEach { i ->
+            assertNotEquals(start[i], mid[i])
+            assertNotEquals(end[i], mid[i])
+            assertNotEquals(start[i], end[i])
+        }
+        repeat(3) { rule.runOnIdle { expanded = !expanded }; advance(80) }
+        advance(900)
+        assertTrue(start == frames())
+        rule.runOnIdle { level = MotionLevel.MINIMAL; expanded = true }
+        advance(48)
+        assertTrue(end == frames())
+    }
+
     @Test fun recalculateRotatesPulsesDebouncesAndDoesNotRecomposePerFrame() {
         show()
         val bounds = node("Recalc").getUnclippedBoundsInRoot()

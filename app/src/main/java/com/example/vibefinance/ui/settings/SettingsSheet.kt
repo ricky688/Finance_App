@@ -1577,6 +1577,7 @@ internal fun SettingsSectionContainer(
     onToggle: () -> Unit,
     showHeader: Boolean = true,
     contentHorizontalPadding: Dp = 12.dp,
+    headerIcon: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
@@ -1634,7 +1635,7 @@ internal fun SettingsSectionContainer(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
+                        if (headerIcon != null) headerIcon() else Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,

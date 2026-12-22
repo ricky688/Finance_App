@@ -36,18 +36,20 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
-/**
- * Holds staggered entrances back until a shared element has landed (for example the card flying
- * into the asset editor), so the shared element moves first and the content follows.
- */
+/** Wait for the launch overlay or a parent shared element before playing visible entrances. */
 internal val LocalEntranceGate = staticCompositionLocalOf<State<Boolean>?> { null }
+
+@Composable
+internal fun EntranceEffect(vararg keys: Any?, block: suspend kotlinx.coroutines.CoroutineScope.() -> Unit) {
+    if (LocalEntranceGate.current?.value != false) LaunchedEffect(*keys, block = block)
+}
 
 /** True where a parent already runs the staggered entrance (a large-screen add pane). */
 internal val LocalContentEntranceDisabled = staticCompositionLocalOf { false }
 
 /**
  * Optional tab-scoped entrance state provided by [com.example.vibefinance.ui.main.MainScreen]
- * so switching away from an already-loaded tab and returning never replays its arrival animation.
+ * for the lifetime of one visit, including lazy item disposal and data changes.
  */
 internal val LocalTabContentEntranceState = staticCompositionLocalOf<ContentEntranceState?> { null }
 
@@ -72,13 +74,8 @@ private fun entranceLayer(
     viewport: () -> Rect,
     delayMillis: Int,
     spatial: Boolean,
+    started: androidx.compose.runtime.MutableState<Boolean>,
 ): Modifier {
-    val reducedMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion !=
-        com.example.vibefinance.ui.preferences.MotionLevel.FULL
-    val isRevealed = state.revealed[id] == true
-    if (reducedMotion || isRevealed || LocalContentEntranceDisabled.current) {
-        return Modifier
-    }
     val effectiveDelay = remember(id, state, delayMillis) { state.resolveDelayMillis(delayMillis) }
     val progress = remember(id, state) { Animatable(0f) }
     var bounds by remember(id) { mutableStateOf(Rect.Zero) }
@@ -91,6 +88,7 @@ private fun entranceLayer(
     LaunchedEffect(id, state, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (state.revealed[id] == true) {
+                started.value = true
                 progress.snapTo(1f)
                 return@repeatOnLifecycle
             }
@@ -107,10 +105,12 @@ private fun entranceLayer(
             }.first { it }
             val durationScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
             if (durationScale <= 0f) {
+                started.value = true
                 progress.snapTo(1f)
                 state.revealed[id] = true
             } else {
                 delay((effectiveDelay * durationScale).toLong())
+                started.value = true
                 progress.animateTo(1f, tween(durationMillis = 320, easing = LinearOutSlowInEasing))
                 state.revealed[id] = true
             }
@@ -183,9 +183,20 @@ internal fun PageContentEntrance(
     content: @Composable () -> Unit,
 ) {
     val scope = checkNotNull(LocalContentEntranceScope.current) { "An entrance needs its page viewport" }
-    val layer = entranceLayer(id, scope.state, { scope.viewport.value }, delayMillis, spatial)
+    // Lazy prefetch may compose a card long before its icon is visible.
+    val enabled = !LocalContentEntranceDisabled.current &&
+        com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+        com.example.vibefinance.ui.preferences.MotionLevel.FULL
+    val revealed = scope.state.revealed[id] == true
+    val started = remember(id, scope.state) { mutableStateOf(revealed) }
+    val layer = if (enabled && !revealed) {
+        entranceLayer(id, scope.state, { scope.viewport.value }, delayMillis, spatial, started)
+    } else Modifier
+    val gate = if (enabled) started else LocalEntranceGate.current
     Box(modifier.fillMaxWidth().testTag("${scope.tagPrefix}:$id")) {
         // A lazy item can emit several siblings, such as a card and its bottom spacer.
-        Column(Modifier.fillMaxWidth().then(layer)) { content() }
+        CompositionLocalProvider(LocalEntranceGate provides gate) {
+            Column(Modifier.fillMaxWidth().then(layer)) { content() }
+        }
     }
 }

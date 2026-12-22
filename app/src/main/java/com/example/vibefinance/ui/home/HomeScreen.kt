@@ -1,5 +1,10 @@
 package com.example.vibefinance.ui.home
 
+import com.example.vibefinance.ui.components.LayoutIcon
+import com.example.vibefinance.ui.components.rememberTapIconMotion
+import com.example.vibefinance.ui.components.TapIconEffect
+import com.example.vibefinance.ui.common.EntranceEffect
+
 import com.example.vibefinance.ui.common.motionItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.vibefinance.service.CalendarCashflowNotification
@@ -111,7 +116,6 @@ import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -499,7 +503,7 @@ fun HomeScreen(
     var isEditMode by rememberSaveable { mutableStateOf(false) }
 
     val headerActions: @Composable RowScope.() -> Unit = {
-        // Custom Bento Layout Toggle
+        val recalc = rememberTapIconMotion(TapIconEffect.RECALCULATE)
         FilledTonalIconButton(
             onClick = {
                 com.example.vibefinance.util.VibeHaptics.selection(hapticView)
@@ -511,17 +515,14 @@ fun HomeScreen(
                 contentColor = if (isEditMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
             )
         ) {
-            Icon(
-                imageVector = if (isEditMode) Icons.Default.Check else Icons.Default.DashboardCustomize,
-                contentDescription = stringResource(R.string.loc_custom_bento_layout),
-                modifier = Modifier.size(18.dp)
-            )
+            LayoutIcon(isEditMode, stringResource(R.string.loc_custom_bento_layout), Modifier.size(18.dp))
         }
 
         // Recalculate Daily Budget
         FilledTonalIconButton(
             onClick = {
                 com.example.vibefinance.util.VibeHaptics.lightTick(hapticView)
+                recalc.start()
                 onOpenRecalcSheet()
             },
             modifier = Modifier.size(48.dp).testTag("DualColumnRecalcBtn"),
@@ -533,7 +534,7 @@ fun HomeScreen(
             Icon(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = stringResource(R.string.btn_recalculate_budget),
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(18.dp).then(recalc.modifier)
             )
         }
     }
@@ -1277,7 +1278,7 @@ fun TotalExpensesRow(
     val isOverBudget = periodUsage > 1.0
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
     var barEntered by remember { mutableStateOf(motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) }
-    LaunchedEffect(motion) {
+    EntranceEffect(motion) {
         if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
             barEntered = true
         } else if (!barEntered) {

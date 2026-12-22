@@ -31,6 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import com.example.vibefinance.ui.common.LocalEntranceGate
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +89,9 @@ fun MaterialYouAppLaunchOverlay(
         label = "contentLaunchAlpha"
     )
 
+    // Start entrances during the reveal, once the page is brighter than the fading splash.
+    val entranceGate = remember { derivedStateOf { contentAlpha >= 0.5f } }
+
     val cornerRadius by animateFloatAsState(
         targetValue = if (showLaunch) 40f else 0f,
         animationSpec = spring(
@@ -108,7 +114,7 @@ fun MaterialYouAppLaunchOverlay(
                     shape = RoundedCornerShape(cornerRadius.dp)
                 }
         ) {
-            content()
+            CompositionLocalProvider(LocalEntranceGate provides entranceGate) { content() }
         }
 
         // Material You Brand Splash Container Overlay
