@@ -1279,11 +1279,7 @@ fun MainScreen(
                             val topBarWidth = LocalMainWindowWidth.current ?: LocalConfiguration.current.screenWidthDp.dp
                             val maxTopActions = if (topBarWidth < 380.dp) 2 else 4
                             val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-                            val iconRotation by animateFloatAsState(
-                                targetValue = if (isDarkTheme) 360f else 0f,
-                                animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial(),
-                                label = "themeIconRotation"
-                            )
+                            var topBarSettingsTrigger by remember { mutableIntStateOf(0) }
                             val iconTint by animateColorAsState(
                                 targetValue = if (isDarkTheme) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                                 animationSpec = spring(
@@ -1308,11 +1304,14 @@ fun MainScreen(
                                 customItem(
                                     appbarContent = {
                                         IconButton(
-                                            onClick = { viewModel.dispatch(FinanceIntent.SetHideAmounts(!state.hideAmounts)) },
+                                            onClick = {
+                                                VibeHaptics.selection(actionView)
+                                                viewModel.dispatch(FinanceIntent.SetHideAmounts(!state.hideAmounts))
+                                            },
                                             modifier = Modifier.testTag("ToggleAmountPrivacy")
                                         ) {
-                                            Icon(
-                                                if (state.hideAmounts) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            com.example.vibefinance.ui.components.PrivacyVisibilityMsIcon(
+                                                hidden = state.hideAmounts,
                                                 contentDescription = privacyLabel
                                             )
                                         }
@@ -1373,36 +1372,15 @@ fun MainScreen(
                                 customItem(
                                     appbarContent = {
                                         IconButton(onClick = {
+                                            VibeHaptics.selection(actionView)
                                             val nextMode = if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
                                             viewModel.dispatch(FinanceIntent.SetThemeMode(nextMode))
                                         }) {
-                                            AnimatedContent(
-                                                targetState = isDarkTheme,
-                                                transitionSpec = {
-                                                    (fadeIn(animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                                        stiffness = Spring.StiffnessMediumLow
-                                                    )) + scaleIn(
-                                                        animationSpec = com.example.vibefinance.theme.VibeMotion.defaultSpatial()
-                                                    )).togetherWith(
-                                                        fadeOut(animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            stiffness = Spring.StiffnessMedium
-                                                        )) + scaleOut(animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        ))
-                                                    )
-                                                },
-                                                label = "moonSunIconSwitch"
-                                            ) { isDark ->
-                                                Icon(
-                                                    imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                                    contentDescription = themeLabel,
-                                                    tint = iconTint,
-                                                    modifier = Modifier.graphicsLayer { rotationZ = iconRotation }
-                                                )
-                                            }
+                                            com.example.vibefinance.ui.components.ThemeModeMsIcon(
+                                                isDark = isDarkTheme,
+                                                contentDescription = themeLabel,
+                                                tint = iconTint
+                                            )
                                         }
                                     },
                                     menuContent = { menuState ->
@@ -1426,10 +1404,11 @@ fun MainScreen(
                                     appbarContent = {
                                         IconButton(onClick = {
                                             VibeHaptics.lightTick(hapticView)
+                                            topBarSettingsTrigger++
                                             budgetSheetDestination = BudgetSheetDestination.SETTINGS
                                         }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Settings,
+                                            com.example.vibefinance.ui.components.SettingsGearMsIcon(
+                                                trigger = topBarSettingsTrigger,
                                                 contentDescription = settingsLabel
                                             )
                                         }
@@ -1799,6 +1778,20 @@ fun MainScreen(
                         val tabEntranceState = remember(targetTab) {
                             com.example.vibefinance.ui.common.ContentEntranceState()
                         }
+                        val pageTopVisibilityInset = if (overlayTopBar) paddingValues.calculateTopPadding() else 0.dp
+                        val pageBottomVisibilityInset: () -> Dp = {
+                            if (useRail) {
+                                navBarInsetsBottom
+                            } else {
+                                val barHeight = if (measuredBottomBarHeightPx > 0f) {
+                                    with(density) { measuredBottomBarHeightPx.toDp() }
+                                } else {
+                                    80.dp + navBarInsetsBottom
+                                }
+                                val glassLip = if (state.blurIntensity > 0f) SubtleGlass.bottomTransition / 2f else 0.dp
+                                (barHeight + glassLip - navBarOffsetY).coerceAtLeast(navBarInsetsBottom)
+                            }
+                        }
                         CompositionLocalProvider(
                             com.example.vibefinance.ui.common.LocalTabContentEntranceState provides tabEntranceState
                         ) {
@@ -1814,11 +1807,8 @@ fun MainScreen(
                                     modifier = Modifier.padding(horizontal = if (LocalConfiguration.current.screenWidthDp < 400) 12.dp else 16.dp),
                                     listState = dailyListState,
                                     topContentPadding = pageTopPadding,
-                                    topVisibilityInset = if (overlayTopBar) paddingValues.calculateTopPadding() else 0.dp,
-                                    bottomVisibilityInsetProvider = { (
-                                        if (useRail) navBarInsetsBottom else if (measuredBottomBarHeightPx > 0f) with(density) { measuredBottomBarHeightPx.toDp() }
-                                        else 100.dp
-                                    ).minus(if (useRail) 0.dp else navBarOffsetY).coerceAtLeast(navBarInsetsBottom) },
+                                    topVisibilityInset = pageTopVisibilityInset,
+                                    bottomVisibilityInsetProvider = pageBottomVisibilityInset,
                                     onViewAllClick = {
                                         historyAccountFilterId = null
                                         historyCategoryFilter = null
@@ -1853,11 +1843,8 @@ fun MainScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 listState = assetsListState,
                                 topContentPadding = pageTopPadding,
-                                topVisibilityInset = if (overlayTopBar) paddingValues.calculateTopPadding() else 0.dp,
-                                bottomVisibilityInsetProvider = { (
-                                    if (useRail) navBarInsetsBottom else if (measuredBottomBarHeightPx > 0f) with(density) { measuredBottomBarHeightPx.toDp() }
-                                    else 100.dp
-                                ).minus(if (useRail) 0.dp else navBarOffsetY).coerceAtLeast(navBarInsetsBottom) },
+                                topVisibilityInset = pageTopVisibilityInset,
+                                bottomVisibilityInsetProvider = pageBottomVisibilityInset,
                                 onViewAccountHistory = { accountId ->
                                     assetEditorState.closeOverview()
                                     historyAccountFilterId = accountId
@@ -1875,11 +1862,8 @@ fun MainScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 listState = recurringListState,
                                 topContentPadding = pageTopPadding,
-                                topVisibilityInset = if (overlayTopBar) paddingValues.calculateTopPadding() else 0.dp,
-                                bottomVisibilityInsetProvider = { (
-                                    if (useRail) navBarInsetsBottom else if (measuredBottomBarHeightPx > 0f) with(density) { measuredBottomBarHeightPx.toDp() }
-                                    else 100.dp
-                                ).minus(if (useRail) 0.dp else navBarOffsetY).coerceAtLeast(navBarInsetsBottom) },
+                                topVisibilityInset = pageTopVisibilityInset,
+                                bottomVisibilityInsetProvider = pageBottomVisibilityInset,
                                 showAddSheet = showAddRecurringSheet,
                                 onDismissAddSheet = { showAddRecurringSheet = false },
                                 editorState = subscriptionEditorState,
@@ -1895,11 +1879,8 @@ fun MainScreen(
                                 horizontalContentPadding = 16.dp,
                                 listState = historyListState,
                                 topContentPadding = pageTopPadding,
-                                topVisibilityInset = if (overlayTopBar) paddingValues.calculateTopPadding() else 0.dp,
-                                bottomVisibilityInsetProvider = { (
-                                    if (useRail) navBarInsetsBottom else if (measuredBottomBarHeightPx > 0f) with(density) { measuredBottomBarHeightPx.toDp() }
-                                    else 100.dp
-                                ).minus(if (useRail) 0.dp else navBarOffsetY).coerceAtLeast(navBarInsetsBottom) },
+                                topVisibilityInset = pageTopVisibilityInset,
+                                bottomVisibilityInsetProvider = pageBottomVisibilityInset,
                                 accountFilterId = historyAccountFilterId,
                                 onClearAccountFilter = { historyAccountFilterId = null },
                                 categoryFilter = historyCategoryFilter,
@@ -3101,37 +3082,106 @@ internal fun AddExpenseSheetContent(
         }
     }
     var isScanningReceipt by remember { mutableStateOf(false) }
-    var receiptPickerOpen by remember { mutableStateOf(false) }
+    var receiptCaptureOpening by remember { mutableStateOf(false) }
+    var showReceiptCaptureSheet by rememberSaveable { mutableStateOf(false) }
+    var receiptScanStatus by remember { mutableStateOf<ReceiptScanStatus?>(null) }
     val scannerMotion = rememberTapIconMotion(TapIconEffect.SCANNER)
 
-    val launchReceiptPicker = com.example.vibefinance.ui.common.rememberPreferredFilePicker("image/*") { uri ->
-        receiptPickerOpen = false
-        if (uri != null) {
-            isScanningReceipt = true
-            scope.launch {
-                val scanned = com.example.vibefinance.ai.ReceiptScannerEngine.scanReceipt(context, uri)
-                if (scanned != null) {
-                    if (scanned.totalAmount > 0.0) {
-                        typedAmount = String.format(Locale.US, "%.2f", scanned.totalAmount)
-                    }
-                    descriptionText = scanned.merchantName
-                    if (expenseCategories.contains(scanned.category)) {
-                        expenseCategoryText = scanned.category
-                    } else if (incomeCategories.contains(scanned.category)) {
-                        incomeCategoryText = scanned.category
-                    }
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.ui_main_receipt_success, scanned.totalAmount.toString(), scanned.merchantName),
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    Toast.makeText(context, context.getString(R.string.ui_main_receipt_failed), Toast.LENGTH_SHORT).show()
-                }
-                isScanningReceipt = false
-            }
+    LaunchedEffect(receiptScanStatus) {
+        if (receiptScanStatus is ReceiptScanStatus.Success || receiptScanStatus is ReceiptScanStatus.Error) {
+            kotlinx.coroutines.delay(3500L)
+            receiptScanStatus = null
         }
     }
+
+    val knownReceiptMerchants = remember(state.transactions) {
+        state.transactions
+            .asSequence()
+            .filter { !it.isBalanceAdjustment && it.toAccountId == null && it.description.isNotBlank() }
+            .map { it.description.trim() }
+            .distinct()
+            .take(200)
+            .toList()
+    }
+
+    val receiptCaptureController = rememberReceiptCaptureController(
+        onImageSelected = { uri, tempFile ->
+            isScanningReceipt = true
+            receiptScanStatus = ReceiptScanStatus.Scanning
+            scope.launch {
+                try {
+                    val scanned = com.example.vibefinance.ai.ReceiptScannerEngine.scanReceipt(
+                        context = context,
+                        imageUri = uri,
+                        defaultCurrencyCode = selectedCurrency,
+                        knownMerchants = knownReceiptMerchants,
+                        expenseCategories = expenseCategories.toList(),
+                        categoryMergeRules = state.categoryMergeRules,
+                    )
+                    if (scanned != null && (scanned.totalAmount > 0.0 || scanned.merchantName.isNotBlank())) {
+                        val matchedCurrency = CurrencyEngine.supportedCurrencies.firstOrNull {
+                            it.code.equals(scanned.currencyCode, ignoreCase = true)
+                        }
+                        if (matchedCurrency != null) {
+                            selectedCurrency = matchedCurrency.code
+                        }
+                        val resolvedCurrency = matchedCurrency?.code
+                            ?: scanned.currencyCode.ifBlank { selectedCurrency }
+                        if (scanned.totalAmount > 0.0) {
+                            typedAmount = com.example.vibefinance.data.InMemoryDatabase.formatEditableMoney(scanned.totalAmount)
+                            calculatorEvaluated = false
+                        }
+                        if (scanned.merchantName.isNotBlank()) {
+                            descriptionText = scanned.merchantName
+                        }
+                        val matchedExpense = expenseCategories.firstOrNull {
+                            it.equals(scanned.category, ignoreCase = true)
+                        }
+                        val matchedIncome = incomeCategories.firstOrNull {
+                            it.equals(scanned.category, ignoreCase = true)
+                        }
+                        if (matchedExpense != null) {
+                            expenseCategoryText = matchedExpense
+                        } else if (matchedIncome != null) {
+                            incomeCategoryText = matchedIncome
+                        }
+                        val displayAmount = if (scanned.totalAmount > 0.0) {
+                            formatScannedDisplayAmount(scanned.totalAmount, resolvedCurrency)
+                        } else {
+                            "—"
+                        }
+                        receiptScanStatus = ReceiptScanStatus.Success(
+                            currencyCode = resolvedCurrency,
+                            formattedAmount = displayAmount,
+                            merchantName = scanned.merchantName,
+                        )
+                        com.example.vibefinance.util.VibeHaptics.successConfirm(hapticView)
+                    } else {
+                        receiptScanStatus = ReceiptScanStatus.Error(
+                            context.getString(R.string.receipt_scan_failed_retry)
+                        )
+                        com.example.vibefinance.util.VibeHaptics.warningAlert(hapticView)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    receiptScanStatus = ReceiptScanStatus.Error(
+                        context.getString(R.string.receipt_scan_failed_retry)
+                    )
+                    com.example.vibefinance.util.VibeHaptics.warningAlert(hapticView)
+                } finally {
+                    com.example.vibefinance.ai.ReceiptImagePreprocessor.cleanupTempFile(tempFile)
+                    isScanningReceipt = false
+                }
+            }
+        },
+        onCameraLaunchError = {
+            receiptScanStatus = ReceiptScanStatus.Error(
+                context.getString(R.string.receipt_scan_camera_error)
+            )
+            com.example.vibefinance.util.VibeHaptics.warningAlert(hapticView)
+        },
+    )
 
     val expressionPreview = if (typedAmount.drop(1).any { it == '+' || it == '-' }) {
         calculationPreview?.setScale(2)?.toPlainString() ?: "—"
@@ -3573,24 +3623,42 @@ internal fun AddExpenseSheetContent(
                             singleLine = true,
                             trailingIcon = {
                                 IconButton(
-                                    enabled = !isScanningReceipt && !receiptPickerOpen && !scannerMotion.isRunning,
+                                    enabled = !isScanningReceipt && !receiptCaptureOpening && !showReceiptCaptureSheet && !scannerMotion.isRunning,
                                     onClick = {
                                         if (scannerMotion.start()) {
-                                            receiptPickerOpen = true
+                                            receiptCaptureOpening = true
                                             scope.launch {
-                                                scannerMotion.awaitIdle()
-                                                launchReceiptPicker()
+                                                try {
+                                                    scannerMotion.awaitIdle()
+                                                    showReceiptCaptureSheet = true
+                                                } finally {
+                                                    receiptCaptureOpening = false
+                                                }
                                             }
                                         }
                                     },
                                     modifier = Modifier.size(48.dp).testTag("ReceiptScannerAction")
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CameraAlt,
-                                        contentDescription = stringResource(R.string.quick_scan_receipt),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.then(scannerMotion.modifier).testTag("ReceiptScannerIcon")
-                                    )
+                                    if (isScanningReceipt) {
+                                        androidx.compose.material3.LoadingIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.CameraAlt,
+                                            contentDescription = stringResource(R.string.quick_scan_receipt),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .then(
+                                                    scannerMotion.shutterModifier(
+                                                        ink = MaterialTheme.colorScheme.primary,
+                                                        surface = MaterialTheme.colorScheme.surfaceContainerLow
+                                                    )
+                                                )
+                                                .testTag("ReceiptScannerIcon")
+                                        )
+                                    }
                                 }
                             },
                             colors = OutlinedTextFieldDefaults.colors(
@@ -3600,6 +3668,10 @@ internal fun AddExpenseSheetContent(
                                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
                             ),
                             modifier = Modifier.fillMaxWidth().testTag("EntryDescription")
+                        )
+                        ReceiptScanStatusPill(
+                            status = receiptScanStatus,
+                            onDismiss = { receiptScanStatus = null },
                         )
                         AnimatedVisibility(visible = transactionMode == TransactionMode.INCOME,
                             enter = repaymentEnter, exit = repaymentExit) {
@@ -4197,6 +4269,16 @@ internal fun AddExpenseSheetContent(
 
             }
         }
+    }
+
+    if (showReceiptCaptureSheet) {
+        ReceiptCaptureSheet(
+            hasCameraApp = receiptCaptureController.hasCameraApp,
+            isScanning = isScanningReceipt,
+            onTakePhoto = { receiptCaptureController.launchCamera() },
+            onChooseFromGallery = { receiptCaptureController.launchGallery() },
+            onDismiss = { showReceiptCaptureSheet = false },
+        )
     }
 
     if (showAccountPickerSheet) {

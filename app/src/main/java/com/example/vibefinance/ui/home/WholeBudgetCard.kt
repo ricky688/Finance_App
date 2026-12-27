@@ -88,30 +88,47 @@ fun WholeBudgetCard(
     }
     val elapsedFraction = if (daysCount > 0L) (elapsedDays.toFloat() / daysCount.toFloat()).coerceIn(0f, 1f) else 0f
     val motion = LocalExperience.current.motion
-    val progressAnim = remember { Animatable(if (motion == MotionLevel.MINIMAL) elapsedFraction else 0f) }
-    val pillEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val alreadyEntered = seen?.revealed?.get("daily-whole-budget-progress") == true
+    val progressAnim = remember(seen) {
+        Animatable(if (motion == MotionLevel.MINIMAL || alreadyEntered) elapsedFraction else 0f)
+    }
+    val pillEntrance = remember(seen) {
+        Animatable(if (motion == MotionLevel.MINIMAL || alreadyEntered) 1f else 0f)
+    }
     val dotHalo = remember { Animatable(0f) }
-    EntranceEffect(elapsedFraction, motion) {
+    EntranceEffect(elapsedFraction, motion, seen) {
         when (motion) {
             MotionLevel.MINIMAL -> {
                 progressAnim.snapTo(elapsedFraction)
                 pillEntrance.snapTo(1f)
                 dotHalo.snapTo(0f)
+                seen?.revealed?.set("daily-whole-budget-progress", true)
             }
             MotionLevel.REDUCED -> {
-                launch { pillEntrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
-                progressAnim.animateTo(elapsedFraction, tween(320, easing = FastOutSlowInEasing))
+                if (pillEntrance.value < 1f) {
+                    launch { pillEntrance.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
+                }
+                progressAnim.animateTo(elapsedFraction, tween(500, easing = FastOutSlowInEasing))
+                seen?.revealed?.set("daily-whole-budget-progress", true)
             }
             MotionLevel.FULL -> {
-                launch {
-                    delay(80L)
-                    pillEntrance.animateTo(1f, VibeMotion.defaultSpatial())
-                }
-                delay(110L)
-                progressAnim.animateTo(elapsedFraction, VibeMotion.defaultSpatial())
-                if (elapsedFraction > 0f) {
-                    dotHalo.snapTo(1f)
-                    dotHalo.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
+                val firstPlay = seen?.revealed?.get("daily-whole-budget-progress") != true && pillEntrance.value < 1f
+                if (firstPlay) {
+                    launch {
+                        delay(140L)
+                        pillEntrance.animateTo(1f, VibeMotion.slowSpatial())
+                    }
+                    delay(180L)
+                    progressAnim.animateTo(elapsedFraction, VibeMotion.slowSpatial())
+                    if (elapsedFraction > 0f) {
+                        dotHalo.snapTo(1f)
+                        dotHalo.animateTo(0f, tween(680, easing = FastOutSlowInEasing))
+                    }
+                    seen?.revealed?.set("daily-whole-budget-progress", true)
+                } else {
+                    pillEntrance.snapTo(1f)
+                    progressAnim.animateTo(elapsedFraction, VibeMotion.defaultSpatial())
                 }
             }
         }
@@ -163,10 +180,12 @@ fun WholeBudgetCard(
                         modifier = Modifier.graphicsLayer {
                             val p = pillEntrance.value
                             alpha = p.coerceIn(0f, 1f)
-                            val s = 0.86f + 0.14f * p
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - p) * 6.dp.toPx()
+                            if (motion == MotionLevel.FULL) {
+                                val s = 0.86f + 0.14f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - p) * 6.dp.toPx()
+                            }
                         }
                     ) {
                         Text(
@@ -274,10 +293,12 @@ fun WholeBudgetCard(
                         modifier = Modifier.graphicsLayer {
                             val p = pillEntrance.value
                             alpha = p.coerceIn(0f, 1f)
-                            val s = 0.86f + 0.14f * p
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - p) * 6.dp.toPx()
+                            if (motion == MotionLevel.FULL) {
+                                val s = 0.86f + 0.14f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - p) * 6.dp.toPx()
+                            }
                         }
                     ) {
                         Text(

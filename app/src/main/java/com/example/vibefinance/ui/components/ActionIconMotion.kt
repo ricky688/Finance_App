@@ -1,11 +1,14 @@
 package com.example.vibefinance.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import com.example.vibefinance.ui.preferences.LocalExperience
 import com.example.vibefinance.ui.preferences.MotionLevel
@@ -21,6 +24,7 @@ internal enum class TapIconEffect { RECALCULATE, SCANNER }
 internal class TapIconMotion {
     internal val rotation = Animatable(0f)
     internal val scale = Animatable(1f)
+    internal val shutter = Animatable(0f)
     internal var request by mutableIntStateOf(0)
     var isRunning by mutableStateOf(false)
         internal set
@@ -41,6 +45,12 @@ internal class TapIconMotion {
             scaleX = scale.value
             scaleY = scale.value
         }
+
+    fun shutterModifier(ink: Color, surface: Color): Modifier = Modifier.drawWithCache {
+        onDrawWithContent {
+            drawCameraShutterFrame(shutter.value, ink, surface)
+        }
+    }
 }
 
 @Composable
@@ -66,10 +76,8 @@ internal fun rememberTapIconMotion(effect: TapIconEffect): TapIconMotion {
                         }
                     }
                     TapIconEffect.SCANNER -> {
-                        state.scale.animateTo(0.88f, tween(55))
-                        state.scale.animateTo(1.15f, tween(75))
-                        state.scale.animateTo(1f, spring(dampingRatio = 0.75f,
-                            stiffness = 1600f, visibilityThreshold = 0.01f))
+                        state.shutter.snapTo(0f)
+                        state.shutter.animateTo(1f, tween(290, easing = LinearEasing))
                     }
                 }
             }
@@ -78,6 +86,7 @@ internal fun rememberTapIconMotion(effect: TapIconEffect): TapIconMotion {
             withContext(NonCancellable) {
                 state.rotation.snapTo(0f)
                 state.scale.snapTo(1f)
+                state.shutter.snapTo(0f)
                 state.isRunning = false
             }
         }

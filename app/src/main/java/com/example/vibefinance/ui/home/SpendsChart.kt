@@ -4,6 +4,7 @@ import com.example.vibefinance.ui.common.EntranceEffect
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.PaddingValues
@@ -98,37 +99,45 @@ fun SpendsChart(
     }
 
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
-    val hillProgress = remember {
-        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val revealKey = "daily-spends-chart-$entranceDelayMs"
+    val alreadyEntered = seen?.revealed?.get(revealKey) == true
+    val hillProgress = remember(seen, revealKey) {
+        Animatable(if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyEntered) 1f else 0f)
     }
-    val rideProgress = remember {
-        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
+    val rideProgress = remember(seen, revealKey) {
+        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL || alreadyEntered) 1f else 0f)
     }
     val haloPop = remember {
         Animatable(1f)
     }
-    EntranceEffect(motion, entranceDelayMs) {
+    EntranceEffect(motion, entranceDelayMs, seen) {
         when (motion) {
             com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> {
                 hillProgress.snapTo(1f)
                 rideProgress.snapTo(1f)
                 haloPop.snapTo(1f)
+                seen?.revealed?.set(revealKey, true)
             }
             com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> {
                 rideProgress.snapTo(1f)
                 haloPop.snapTo(1f)
-                hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.fastEffects())
+                if (hillProgress.value < 1f) {
+                    hillProgress.animateTo(1f, tween(durationMillis = 460, easing = FastOutSlowInEasing))
+                }
+                seen?.revealed?.set(revealKey, true)
             }
             com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
                 if (hillProgress.value >= 1f && rideProgress.value >= 1f) return@EntranceEffect
-                delay(60L + entranceDelayMs)
+                delay(90L + entranceDelayMs)
                 launch {
-                    hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.defaultSpatial())
+                    hillProgress.animateTo(1f, com.example.vibefinance.theme.VibeMotion.slowSpatial())
                 }
-                delay(180L)
-                rideProgress.animateTo(1f, tween(durationMillis = 620, easing = RideDecelerateEasing))
-                haloPop.animateTo(1.38f, com.example.vibefinance.theme.VibeMotion.fastSpatial())
+                delay(260L)
+                rideProgress.animateTo(1f, tween(durationMillis = 760, easing = RideDecelerateEasing))
+                haloPop.animateTo(1.42f, com.example.vibefinance.theme.VibeMotion.defaultSpatial())
                 haloPop.animateTo(1f, com.example.vibefinance.theme.VibeMotion.defaultSpatial())
+                seen?.revealed?.set(revealKey, true)
             }
         }
     }
@@ -195,9 +204,14 @@ fun SpendsChart(
             }
         }
 
+        val hillScaleY = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+            hillP.coerceAtLeast(0.001f)
+        } else {
+            1f
+        }
         // Phase 1: Pop the hill upward from the bottom edge without distorting the circular marker.
         withTransform({
-            scale(scaleX = 1f, scaleY = hillP.coerceAtLeast(0.001f), pivot = Offset(width * 0.5f, height))
+            scale(scaleX = 1f, scaleY = hillScaleY, pivot = Offset(width * 0.5f, height))
         }) {
             drawPath(
                 path = trianglePath,
@@ -213,8 +227,12 @@ fun SpendsChart(
             val targetX = startOffset + widthWithPaddings * ((indexMarked - firstShowIndex) / size)
             val currentX = targetX * rideP
             val ridgeY = evalRidgeY(ridgePoints, currentX)
-            val currentY = height - (height - ridgeY) * hillP
-            val dotAlpha = (rideP / 0.12f).coerceIn(0f, 1f)
+            val currentY = height - (height - ridgeY) * hillScaleY
+            val dotAlpha = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                (rideP / 0.12f).coerceIn(0f, 1f)
+            } else {
+                hillP.coerceIn(0f, 1f)
+            }
             val haloScale = haloPop.value
 
             drawCircle(

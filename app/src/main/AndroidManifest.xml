@@ -34,6 +34,9 @@
             <data android:mimeType="image/*" />
         </intent>
         <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
             <action android:name="com.sec.android.app.myfiles.PICK_DATA" />
             <category android:name="android.intent.category.DEFAULT" />
         </intent>

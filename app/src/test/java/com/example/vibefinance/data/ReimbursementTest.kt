@@ -96,7 +96,7 @@ class ReimbursementTest {
         InMemoryDatabase.recordReimbursement(original, 30.0, bank, "return", "today")
         val budget = repository.getDailyAllowanceFlow().first()
         assertEquals(1030.0, budget.monthlyRemaining, 0.0)
-        assertEquals(103.0, budget.dailyRemaining, 0.0)
+        assertEquals(130.0, budget.dailyRemaining, 0.0)
         assertEquals(103.0, budget.tomorrowAllowance, 0.0)
         assertEquals(budget.dailyRemaining - before.dailyRemaining, before.reimbursementIncreaseToday(30.0, 10), 0.0)
         val records = InMemoryDatabase.transactions.value
@@ -107,7 +107,7 @@ class ReimbursementTest {
         assertEquals(0.0, requireNotNull(PeriodIncomeForecaster.estimate(millis(today), millis(today.plusDays(29)), listOf(original, oldCredit), today)).amount, 0.0)
     }
 
-    @Test fun nextDayRolloverSpreadsPastAndCurrentRepaymentsThroughPeriodEnd() = runTest {
+    @Test fun nextDayRolloverCreditsRepaymentsToReceivedDayAndRollsForward() = runTest {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         fun millis(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -123,16 +123,40 @@ class ReimbursementTest {
 
         val repository = BudgetRepository()
         val before = repository.getDailyAllowanceFlow().first()
-        assertEquals(150.0, before.dailyRemaining, 0.01)
+        assertEquals(200.0, before.dailyRemaining, 0.01)
         InMemoryDatabase.recordReimbursement(null, 230.0, bank, "", "current")
         val after = repository.getDailyAllowanceFlow().first()
         assertEquals(830.0, after.monthlyRemaining, 0.01)
-        assertEquals(196.0, after.dailyRemaining, 0.01)
-        assertEquals(156.0, after.tomorrowAllowance, 0.01)
+        assertEquals(430.0, after.dailyRemaining, 0.01)
+        assertEquals(100.0, after.tomorrowAllowance, 0.01)
 
         InMemoryDatabase.insertBudget(budget.copy(endDate = millis(today)))
         val lastDay = repository.getDailyAllowanceFlow().first()
-        assertEquals(260.0, lastDay.reimbursementDailyShare, 0.01)
+        assertEquals(230.0, lastDay.reimbursementDailyShare, 0.01)
+    }
+
+    @Test fun repaidExpenseMatchesOriginalDayBudgetInBothModes() = runTest {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        fun millis(day: LocalDate) = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val yesterday = millis(today.minusDays(1))
+        val end = millis(today.plusDays(8)) // 10-day period, base $100/day
+        val paidForFriend = expense(47.50, timestamp = yesterday + 1000)
+        InMemoryDatabase.recordReimbursement(paidForFriend, 48.00, bank, "MISS T** K* W**", "mcdonalds-payback", receivedAt = yesterday + 2000)
+        val repository = BudgetRepository()
+
+        // ADD_TO_NEXT_DAY: yesterday's -47.50 + 48.00 nets to +0.50 rolled forward into today (100 + 100.50 = 200.50)
+        InMemoryDatabase.insertBudget(BudgetEntity("ACTIVE_PERIOD", 1000.0, yesterday, end, RolloverMode.ADD_TO_NEXT_DAY))
+        val nextDay = repository.getDailyAllowanceFlow().first()
+        assertEquals(200.50, nextDay.dailyRemaining, 0.01)
+        assertEquals(1000.50, nextDay.monthlyRemaining, 0.01)
+
+        // DISTRIBUTE_EVENLY: same-day expense + repayment immediately restores that day's budget (+0.50 net)
+        val todayPaid = expense(47.50, timestamp = millis(today) + 1000)
+        InMemoryDatabase.recordReimbursement(todayPaid, 48.00, bank, "same-day payback", "same-day", receivedAt = millis(today) + 2000)
+        InMemoryDatabase.insertBudget(BudgetEntity("ACTIVE_PERIOD", 1000.0, millis(today), millis(today.plusDays(9)), RolloverMode.DISTRIBUTE_EVENLY))
+        val sameDay = repository.getDailyAllowanceFlow().first()
+        assertEquals(100.50, sameDay.dailyRemaining, 0.01)
     }
 
     @Test fun ongoingBudgetFlowUpdatesForLinkedReceiptAndItsBudgetClassification() = runTest {
@@ -150,7 +174,7 @@ class ReimbursementTest {
         val receiptId = InMemoryDatabase.recordReimbursement(parent, 300.0, bank, "", "current-period")
         val restored = updates.receive()
         assertEquals(1800.0, restored.monthlyRemaining, 0.01)
-        assertEquals(60.0, restored.dailyRemaining, 0.01)
+        assertEquals(350.0, restored.dailyRemaining, 0.01)
         val bankBalance = balance(bank)
 
         repo.updateTransaction(parent.copy(isExcludedFromDailyBudget = true), parent)

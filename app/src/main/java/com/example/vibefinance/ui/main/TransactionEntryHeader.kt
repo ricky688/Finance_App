@@ -186,17 +186,17 @@ internal fun TransactionEntryAmount(
 @OptIn(ExperimentalTextApi::class)
 private object AmountNumberFonts {
     private val fallback = FontFamily(
-        Font(R.font.roboto_flex_numbers_static, weight = FontWeight.Bold))
+        Font(R.font.google_sans_flex_bold, weight = FontWeight.Bold))
     private val variations by lazy {
         List(17) { frame ->
             val fraction = frame / 16f
             FontFamily(Font(
-                R.font.roboto_flex_numbers, weight = FontWeight.Bold,
+                R.font.google_sans_flex, weight = FontWeight.Bold,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(700),
+                    FontVariation.weight((700f + 120f * fraction).toInt()),
                     FontVariation.Setting("opsz", 42f),
-                    FontVariation.Setting("YTFI", 680f + 108f * fraction),
-                    FontVariation.Setting("GRAD", 25f * fraction)
+                    FontVariation.Setting("ROND", 45f + 55f * fraction),
+                    FontVariation.Setting("wdth", 98f + 6f * fraction)
                 )))
         }
     }

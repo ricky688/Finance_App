@@ -116,13 +116,18 @@ enum class DailyChartMode {
     DAILY
 }
 
+enum class DailyTrendFlow {
+    EXPENSE,
+    INCOME
+}
+
 @Composable
 fun DailySpendingLineChart(
     state: FinanceUiState,
     modifier: Modifier = Modifier,
     extraBarHeight: androidx.compose.ui.unit.Dp = 0.dp
 ) {
-    // 1. Gather daily spending for the last 7 days including today
+    // 1. Gather daily spending & genuine income for the last 7 days including today
     val today = LocalDate.now()
     val last7Days = remember(today) {
         (0..6).map { today.minusDays(it.toLong()) }.reversed()
@@ -131,26 +136,37 @@ fun DailySpendingLineChart(
     val spendingDays = remember(state.transactions, last7Days, zone) {
         spendingTrendDays(state.transactions, last7Days, zone)
     }
-    val dailySpending = remember(spendingDays) { spendingDays.map { it.date to it.daily } }
+    val incomeDays = remember(state.transactions, last7Days, zone) {
+        incomeTrendDays(state.transactions, last7Days, zone)
+    }
 
-    val cumulativeSpending = remember(dailySpending) {
+    // Flow Mode (Expense vs Income) & Aggregation Mode (Cumulative vs Single-Day)
+    var flowMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(DailyTrendFlow.EXPENSE) }
+    var chartMode by remember { mutableStateOf(DailyChartMode.CUMULATIVE) }
+    val isIncome = flowMode == DailyTrendFlow.INCOME
+
+    val dailySeries = remember(spendingDays, incomeDays, isIncome) {
+        if (isIncome) incomeDays.map { it.date to it.total }
+        else spendingDays.map { it.date to it.daily }
+    }
+
+    val cumulativeSeries = remember(dailySeries) {
         var cumSum = 0.0
-        dailySpending.map { (date, spending) ->
-            cumSum += spending
+        dailySeries.map { (date, value) ->
+            cumSum += value
             date to cumSum
         }
     }
 
-    // Chart Mode State: Cumulative vs Single-Day spending
-    var chartMode by remember { mutableStateOf(DailyChartMode.CUMULATIVE) }
+    val activeDataset = if (chartMode == DailyChartMode.CUMULATIVE) cumulativeSeries else dailySeries
 
-    val activeDataset = if (chartMode == DailyChartMode.CUMULATIVE) cumulativeSpending else dailySpending
-
-    val dailyBudgetGoal = state.budgetInfo?.dailyAllowance?.takeIf { it > 0.0 } ?: 0.0
-    val maxSpending = remember(activeDataset, spendingDays, chartMode, dailyBudgetGoal) {
+    val rawDailyBudgetGoal = state.budgetInfo?.dailyAllowance?.takeIf { it > 0.0 } ?: 0.0
+    val dailyBudgetGoal = if (isIncome) 0.0 else rawDailyBudgetGoal
+    val maxSpending = remember(activeDataset, spendingDays, chartMode, dailyBudgetGoal, isIncome) {
         val maxVal = if (chartMode == DailyChartMode.DAILY)
             maxOf(
-                spendingDays.maxOfOrNull { it.daily + it.nonDaily } ?: 0.0,
+                if (isIncome) activeDataset.maxOfOrNull { it.second } ?: 0.0
+                else spendingDays.maxOfOrNull { it.daily + it.nonDaily } ?: 0.0,
                 dailyBudgetGoal
             )
         else maxOf(
@@ -169,29 +185,29 @@ fun DailySpendingLineChart(
     val detailMotionSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
         snap<Float>() else MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     // Read the point states in Canvas so curve morphing invalidates drawing rather than the whole card.
-    val pointRatios = activeDataset.mapIndexed { index, (_, spending) ->
+    val pointRatios = activeDataset.mapIndexed { index, (_, value) ->
         animateFloatAsState(
-            targetValue = (spending / maxSpending).toFloat().coerceIn(0f, 1f),
+            targetValue = (value / maxSpending).toFloat().coerceIn(0f, 1f),
             animationSpec = chartMotionSpec,
             label = "spendingTrendPoint_$index",
         )
     }
     val nonDailyRatios = spendingDays.mapIndexed { index, day ->
         animateFloatAsState(
-            targetValue = if (chartMode == DailyChartMode.DAILY) (day.nonDaily / maxSpending).toFloat() else 0f,
+            targetValue = if (!isIncome && chartMode == DailyChartMode.DAILY) (day.nonDaily / maxSpending).toFloat() else 0f,
             animationSpec = chartMotionSpec,
             label = "spendingTrendNonDaily_$index",
         )
     }
     val dailyDetailAlpha = animateFloatAsState(
-        targetValue = if (chartMode == DailyChartMode.DAILY) 1f else 0f,
+        targetValue = if (!isIncome && chartMode == DailyChartMode.DAILY) 1f else 0f,
         animationSpec = detailMotionSpec,
         label = "spendingTrendDailyDetails",
     )
 
-    val avgDailySpending = remember(dailySpending) {
-        val sum = dailySpending.sumOf { it.second }
-        if (dailySpending.isNotEmpty()) sum / dailySpending.size else 0.0
+    val avgDailySpending = remember(dailySeries) {
+        val sum = dailySeries.sumOf { it.second }
+        if (dailySeries.isNotEmpty()) sum / dailySeries.size else 0.0
     }
 
     val averageRatio = animateFloatAsState(
@@ -208,26 +224,32 @@ fun DailySpendingLineChart(
     LaunchedEffect(selectedIndex) {
         selectedIndex?.let { lastFocusedSlot = it }
     }
-    val barEntered = remember {
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val alreadyEntered = seen?.revealed?.get("daily-spending-bars") == true
+    val barEntered = remember(seen) {
+        val initial = motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyEntered
         androidx.compose.runtime.mutableStateListOf(
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL,
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
+            initial, initial, initial, initial, initial, initial, initial
         )
     }
-    EntranceEffect(motion) {
-        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
-            for (i in 0..6) barEntered[i] = true
-        } else {
-            for (i in 0..6) {
-                if (!barEntered[i]) {
-                    kotlinx.coroutines.delay(if (i == 0) 60L else 45L)
-                    barEntered[i] = true
+    EntranceEffect(motion, seen) {
+        when (motion) {
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> {
+                for (i in 0..6) barEntered[i] = true
+                seen?.revealed?.set("daily-spending-bars", true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> {
+                for (i in 0..6) barEntered[i] = true
+                seen?.revealed?.set("daily-spending-bars", true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
+                for (i in 0..6) {
+                    if (!barEntered[i]) {
+                        kotlinx.coroutines.delay(if (i == 0) 90L else 75L)
+                        barEntered[i] = true
+                    }
                 }
+                seen?.revealed?.set("daily-spending-bars", true)
             }
         }
     }
@@ -239,8 +261,9 @@ fun DailySpendingLineChart(
     )
 
     val activeIndex = selectedIndex ?: 6 // fallback to today for unfocused summary readout
-    val activeItem = cumulativeSpending.getOrNull(activeIndex)
-    val activeDailyItem = dailySpending.getOrNull(activeIndex)
+    val activeItem = cumulativeSeries.getOrNull(activeIndex)
+    val activeDailyItem = dailySeries.getOrNull(activeIndex)
+    val activeIncomeDay = incomeDays.getOrNull(activeIndex)
 
     val haptic = rememberVibeHapticFeedback()
     var previousIdx by remember { mutableStateOf<Int?>(null) }
@@ -282,14 +305,23 @@ fun DailySpendingLineChart(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f, fill = false)) {
-                    Text(
-                        text = stringResource(R.string.chart_spending_trend),
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
+                    AnimatedContent(
+                        targetState = isIncome,
+                        transitionSpec = {
+                            fadeIn(com.example.vibefinance.theme.VibeMotion.fastEffects()) togetherWith
+                                fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects())
+                        },
+                        label = "trendCardTitleSwap"
+                    ) { incomeActive ->
+                        Text(
+                            text = stringResource(if (incomeActive) R.string.chart_income_trend else R.string.chart_spending_trend),
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.chart_last_7_days),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
@@ -381,7 +413,31 @@ fun DailySpendingLineChart(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Expense / Income flow switcher pill (M3E Connected Button Group)
+            com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup(
+                items = DailyTrendFlow.entries,
+                selectedIndex = if (isIncome) 1 else 0,
+                onItemSelected = { idx ->
+                    val nextFlow = DailyTrendFlow.entries[idx]
+                    if (flowMode != nextFlow) {
+                        flowMode = nextFlow
+                        selectedIndex = null
+                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    }
+                },
+                itemModifierProvider = { idx -> Modifier.testTag("SpendingTrendFlow_${DailyTrendFlow.entries[idx].name}") },
+                compact = true,
+                modifier = Modifier.width(156.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
+                activeContainerColor = if (isIncome) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                activeContentColor = if (isIncome) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary,
+                inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) { flow ->
+                stringResource(if (flow == DailyTrendFlow.INCOME) R.string.filter_income else R.string.filter_expense)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Google Health M3E Hero Value Row (Big Bold Tabular Numeral + Selected Day Context)
             if (activeItem != null && activeDailyItem != null) {
@@ -389,15 +445,20 @@ fun DailySpendingLineChart(
                 val formattedDate = activeItem.first.format(
                     DateTimeFormatter.ofPattern("EEE, d MMM", androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
                 )
+                val focusedIncomeCategory = activeIncomeDay?.topCategory
+                    ?.takeIf { isIncome && isFocused && chartMode == DailyChartMode.DAILY && activeIncomeDay.total > 0.0 }
+                    ?.let { getCategoryDisplayName(it) }
                 val contextLabel = when {
+                    focusedIncomeCategory != null -> "$focusedIncomeCategory · $formattedDate"
                     isFocused -> formattedDate
                     chartMode == DailyChartMode.CUMULATIVE -> "${stringResource(R.string.chart_mode_cumulative)} · $formattedDate"
                     else -> "${stringResource(R.string.date_today)} · $formattedDate"
                 }
-                val activeIsOver = dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY && activeDailyItem.second > dailyBudgetGoal
+                val activeIsOver = !isIncome && dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY && activeDailyItem.second > dailyBudgetGoal
                 val contextColor by animateColorAsState(
                     targetValue = when {
                         isFocused && activeIsOver -> MaterialTheme.colorScheme.error
+                        isFocused && isIncome -> MaterialTheme.colorScheme.tertiary
                         isFocused -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -451,11 +512,15 @@ fun DailySpendingLineChart(
                 animationSpec = chartMotionSpec,
                 label = "spendingTrendGoalRatio"
             )
-            val onTargetCount = remember(dailySpending, dailyBudgetGoal, avgDailySpending) {
-                val threshold = if (dailyBudgetGoal > 0.0) dailyBudgetGoal else avgDailySpending
-                if (threshold <= 0.0) 0 else dailySpending.count { it.second <= threshold }
+            val onTargetCount = remember(dailySeries, dailyBudgetGoal, avgDailySpending, isIncome) {
+                if (isIncome) {
+                    dailySeries.count { it.second > 0.0 }
+                } else {
+                    val threshold = if (dailyBudgetGoal > 0.0) dailyBudgetGoal else avgDailySpending
+                    if (threshold <= 0.0) 0 else dailySeries.count { it.second <= threshold }
+                }
             }
-            val total7d = remember(dailySpending) { dailySpending.sumOf { it.second } }
+            val total7d = remember(dailySeries) { dailySeries.sumOf { it.second } }
 
             val targetBaseChartHeight = if (maxSpending <= 50.0 && dailyBudgetGoal <= 0.0) 96.dp else 136.dp
             val baseChartHeight by animateDpAsState(
@@ -469,11 +534,14 @@ fun DailySpendingLineChart(
             val maxBarHeight = (chartHeight - barTopHeadroom).coerceAtLeast(48.dp)
             val chartColors = MaterialTheme.colorScheme
             val spotlightIdx = selectedIndex ?: lastFocusedSlot
-            val activeIsOverGoal = dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY &&
-                (dailySpending.getOrNull(spotlightIdx)?.second ?: 0.0) > dailyBudgetGoal
+            val activeIsOverGoal = !isIncome && dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY &&
+                (dailySeries.getOrNull(spotlightIdx)?.second ?: 0.0) > dailyBudgetGoal
             val spotlightColor by animateColorAsState(
-                targetValue = if (activeIsOverGoal) chartColors.errorContainer.copy(alpha = 0.45f)
-                else chartColors.secondaryContainer.copy(alpha = 0.45f),
+                targetValue = when {
+                    activeIsOverGoal -> chartColors.errorContainer.copy(alpha = 0.45f)
+                    isIncome -> chartColors.tertiaryContainer.copy(alpha = 0.45f)
+                    else -> chartColors.secondaryContainer.copy(alpha = 0.45f)
+                },
                 animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
                     snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
                 label = "columnSpotlightColor"
@@ -564,32 +632,39 @@ fun DailySpendingLineChart(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     activeDataset.forEachIndexed { idx, (date, amount) ->
-                        val dailyAmount = dailySpending.getOrNull(idx)?.second ?: 0.0
-                        val nonDailyAmount = if (chartMode == DailyChartMode.DAILY) spendingDays.getOrNull(idx)?.nonDaily ?: 0.0 else 0.0
+                        val dailyAmount = dailySeries.getOrNull(idx)?.second ?: 0.0
+                        val nonDailyAmount = if (!isIncome && chartMode == DailyChartMode.DAILY) spendingDays.getOrNull(idx)?.nonDaily ?: 0.0 else 0.0
                         val isToday = date == today
                         val isSelected = selectedIndex == idx
                         val ratio = pointRatios[idx].value.coerceIn(0f, 1f)
                         val nonDailyRatio = nonDailyRatios[idx].value.coerceIn(0f, 1f)
                         val threshold = if (dailyBudgetGoal > 0.0) dailyBudgetGoal else avgDailySpending
-                        val isOverGoal = dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY && dailyAmount > dailyBudgetGoal
-                        val showSeal = threshold > 0.0 && !isOverGoal && (
-                            (chartMode == DailyChartMode.DAILY && dailyAmount <= threshold) ||
-                                (chartMode == DailyChartMode.CUMULATIVE && amount <= threshold * 7.0)
-                            ) && !(isToday && dailyAmount == 0.0 && dailyBudgetGoal == 0.0)
-                        val shouldDisplaySeal = (showSeal && dailyBudgetGoal > 0.0) || (showSeal && idx < 6 && dailyAmount > 0.0)
+                        val isOverGoal = !isIncome && dailyBudgetGoal > 0.0 && chartMode == DailyChartMode.DAILY && dailyAmount > dailyBudgetGoal
+                        val showSeal = if (isIncome) {
+                            dailyAmount > 0.0
+                        } else {
+                            threshold > 0.0 && !isOverGoal && (
+                                (chartMode == DailyChartMode.DAILY && dailyAmount <= threshold) ||
+                                    (chartMode == DailyChartMode.CUMULATIVE && amount <= threshold * 7.0)
+                                ) && !(isToday && dailyAmount == 0.0 && dailyBudgetGoal == 0.0)
+                        }
+                        val shouldDisplaySeal = if (isIncome) showSeal else (showSeal && dailyBudgetGoal > 0.0) || (showSeal && idx < 6 && dailyAmount > 0.0)
 
                         // Strict Material 3 semantic color roles (zero ad-hoc lerp/hex):
-                        // primary/error = highest emphasis (selected or unfocused today)
-                        // primaryContainer/errorContainer = resting data bars
+                        // Expense -> primary/primaryContainer (+ error when over budget)
+                        // Income -> tertiary/tertiaryContainer
+                        val accentFill = if (isIncome) colors.tertiary else colors.primary
+                        val accentContainer = if (isIncome) colors.tertiaryContainer else colors.primaryContainer
+                        val onAccentFill = if (isIncome) colors.onTertiary else colors.onPrimary
                         val targetBarColor = when {
                             isOverGoal && isSelected -> colors.error
                             isOverGoal -> colors.errorContainer
-                            isSelected -> colors.primary
-                            isToday && !isFocused -> colors.primary
+                            isSelected -> accentFill
+                            isToday && !isFocused && (amount > 0.0 || !isIncome) -> accentFill
                             amount <= 0.0 && nonDailyAmount <= 0.0 -> colors.surfaceContainerHighest
-                            else -> colors.primaryContainer
+                            else -> accentContainer
                         }
-                        val barIsEmphasized = (isSelected || (isToday && !isFocused)) && !isOverGoal
+                        val barIsEmphasized = (isSelected || (isToday && !isFocused && (amount > 0.0 || !isIncome))) && !isOverGoal
                         val animatedBarColor by animateColorAsState(
                             targetValue = targetBarColor,
                             animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
@@ -599,11 +674,13 @@ fun DailySpendingLineChart(
                         val entered = barEntered.getOrElse(idx) { true }
                         val entranceScaleY by animateFloatAsState(
                             targetValue = if (entered) 1f else 0f,
-                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL)
-                                com.example.vibefinance.theme.VibeMotion.defaultSpatial()
-                            else if (motion == com.example.vibefinance.ui.preferences.MotionLevel.REDUCED)
-                                com.example.vibefinance.theme.VibeMotion.fastEffects()
-                            else snap(),
+                            animationSpec = when (motion) {
+                                com.example.vibefinance.ui.preferences.MotionLevel.FULL ->
+                                    com.example.vibefinance.theme.VibeMotion.slowSpatial()
+                                com.example.vibefinance.ui.preferences.MotionLevel.REDUCED ->
+                                    com.example.vibefinance.theme.VibeMotion.slowEffects()
+                                com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
+                            },
                             label = "barEntranceY_$idx"
                         )
                         val selectionScaleX by animateFloatAsState(
@@ -626,14 +703,24 @@ fun DailySpendingLineChart(
                         )
                         val sealVisibility by animateFloatAsState(
                             targetValue = if (entered && shouldDisplaySeal) 1f else 0f,
-                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
-                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            animationSpec = when (motion) {
+                                com.example.vibefinance.ui.preferences.MotionLevel.FULL ->
+                                    com.example.vibefinance.theme.VibeMotion.defaultSpatial()
+                                com.example.vibefinance.ui.preferences.MotionLevel.REDUCED ->
+                                    com.example.vibefinance.theme.VibeMotion.slowEffects()
+                                com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
+                            },
                             label = "sealVis_$idx"
                         )
                         val sealScale by animateFloatAsState(
                             targetValue = if (!entered) 0f else if (isSelected) 1.14f else 1f,
-                            animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
-                                snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                            animationSpec = when (motion) {
+                                com.example.vibefinance.ui.preferences.MotionLevel.FULL ->
+                                    com.example.vibefinance.theme.VibeMotion.defaultSpatial()
+                                com.example.vibefinance.ui.preferences.MotionLevel.REDUCED ->
+                                    com.example.vibefinance.theme.VibeMotion.slowEffects()
+                                com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
+                            },
                             label = "sealScale_$idx"
                         )
                         val sealMorphProgress by animateFloatAsState(
@@ -649,13 +736,13 @@ fun DailySpendingLineChart(
                             label = "sealRot_$idx"
                         )
                         val sealBg by animateColorAsState(
-                            targetValue = if (barIsEmphasized) colors.onPrimary else colors.primary,
+                            targetValue = if (barIsEmphasized) onAccentFill else accentFill,
                             animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
                                 snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
                             label = "sealBg_$idx"
                         )
                         val sealFg by animateColorAsState(
-                            targetValue = if (barIsEmphasized) colors.primary else colors.onPrimary,
+                            targetValue = if (barIsEmphasized) accentFill else onAccentFill,
                             animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
                                 snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
                             label = "sealFg_$idx"
@@ -690,7 +777,9 @@ fun DailySpendingLineChart(
                                     .graphicsLayer {
                                         alpha = barAlpha * entranceScaleY.coerceIn(0f, 1f)
                                         scaleX = selectionScaleX
-                                        scaleY = (entranceScaleY * selectionScaleY).coerceAtLeast(0.01f)
+                                        val effectiveEntranceScale =
+                                            if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) entranceScaleY else 1f
+                                        scaleY = (effectiveEntranceScale * selectionScaleY).coerceAtLeast(0.01f)
                                         transformOrigin = TransformOrigin(0.5f, 1f)
                                     }
                                     .clip(RoundedCornerShape(percent = 50))
@@ -844,53 +933,86 @@ fun DailySpendingLineChart(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val statusBg = if (dailyBudgetGoal > 0.0 && onTargetCount >= 5) {
-                    MaterialTheme.colorScheme.primaryContainer
+                if (isIncome) {
+                    val hasIncomeDays = onTargetCount > 0
+                    Surface(
+                        shape = CircleShape,
+                        color = if (hasIncomeDays) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Text(
+                            text = stringResource(R.string.trend_income_days_count, onTargetCount, 7),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasIncomeDays) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(
+                            text = stringResource(R.string.trend_income_total_7d_pill, String.format(Locale.US, "$%,.0f", total7d)),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(
+                            text = stringResource(R.string.trend_income_daily_avg_pill, String.format(Locale.US, "$%,.0f", avgDailySpending)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                val statusFg = if (dailyBudgetGoal > 0.0 && onTargetCount >= 5) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-                val statusLabel = if (dailyBudgetGoal > 0.0) {
-                    stringResource(R.string.trend_within_budget_count, onTargetCount, 7)
-                } else {
-                    stringResource(R.string.trend_daily_avg_pill, String.format(Locale.US, "$%,.0f", avgDailySpending))
-                }
-                Surface(shape = CircleShape, color = statusBg) {
-                    Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = statusFg,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Text(
-                        text = stringResource(R.string.trend_total_7d_pill, String.format(Locale.US, "$%,.0f", total7d)),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
-                val nonDailySelected = spendingDays.getOrNull(activeIndex)?.nonDaily ?: 0.0
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (nonDailySelected > 0.0) 1f else 0.7f)
-                ) {
-                    Text(
-                        text = stringResource(R.string.non_daily_expense_badge) + ": " +
-                            String.format(Locale.US, "$%,.2f", nonDailySelected),
-                        modifier = Modifier
-                            .testTag("SpendingTrendNonDailyValue")
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val statusBg = if (dailyBudgetGoal > 0.0 && onTargetCount >= 5) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val statusFg = if (dailyBudgetGoal > 0.0 && onTargetCount >= 5) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val statusLabel = if (dailyBudgetGoal > 0.0) {
+                        stringResource(R.string.trend_within_budget_count, onTargetCount, 7)
+                    } else {
+                        stringResource(R.string.trend_daily_avg_pill, String.format(Locale.US, "$%,.0f", avgDailySpending))
+                    }
+                    Surface(shape = CircleShape, color = statusBg) {
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = statusFg,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(
+                            text = stringResource(R.string.trend_total_7d_pill, String.format(Locale.US, "$%,.0f", total7d)),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    val nonDailySelected = spendingDays.getOrNull(activeIndex)?.nonDaily ?: 0.0
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (nonDailySelected > 0.0) 1f else 0.7f)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.non_daily_expense_badge) + ": " +
+                                String.format(Locale.US, "$%,.2f", nonDailySelected),
+                            modifier = Modifier
+                                .testTag("SpendingTrendNonDailyValue")
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

@@ -110,36 +110,35 @@ internal fun WearPendingScreen(
         priority = OneHandedGesturePriority.Clickable
     )
 
-    AppScaffold {
-        ScreenScaffold(
-            scrollState = listState,
-            scrollIndicator = { ScrollIndicator(listState) },
-            edgeButton = {
-                if (selectedAccount != null) {
-                    EdgeButton(
-                        onClick = confirmPrimary,
-                        enabled = !busy,
-                        modifier = Modifier
-                            .testTag(if (item.canConfirmIncome) "ConfirmIncomeBtn" else "ConfirmExpenseBtn")
-                            .then(
-                                if (!busy) {
-                                    Modifier.oneHandedGesture(
-                                        gestureConfiguration = pinchConfig,
-                                        onGestureLabel = primaryLabel,
-                                        onGesture = { confirmPrimary() }
-                                    )
-                                } else Modifier
-                            )
-                    ) {
-                        Text(
-                            text = if (busy) stringResource(R.string.pending_waiting_phone) else primaryLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+    ScreenScaffold(
+        scrollState = listState,
+        scrollIndicator = { ScrollIndicator(listState) },
+        edgeButton = {
+            if (selectedAccount != null) {
+                EdgeButton(
+                    onClick = confirmPrimary,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .testTag(if (item.canConfirmIncome) "ConfirmIncomeBtn" else "ConfirmExpenseBtn")
+                        .then(
+                            if (!busy) {
+                                Modifier.oneHandedGesture(
+                                    gestureConfiguration = pinchConfig,
+                                    onGestureLabel = primaryLabel,
+                                    onGesture = { confirmPrimary() }
+                                )
+                            } else Modifier
                         )
-                    }
+                ) {
+                    Text(
+                        text = if (busy) stringResource(R.string.pending_waiting_phone) else primaryLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        ) { padding ->
+        }
+    ) { padding ->
             TransformingLazyColumn(
                 state = listState,
                 contentPadding = padding,
@@ -329,7 +328,6 @@ internal fun WearPendingScreen(
                 }
             }
         }
-    }
 
     val curvedStyle = ConfirmationDialogDefaults.curvedTextStyle
     val phoneCurvedStyle = OpenOnPhoneDialogDefaults.curvedTextStyle

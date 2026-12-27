@@ -14,6 +14,8 @@ import com.example.vibefinance.ui.motion.paneEntrance
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
 import com.example.vibefinance.ui.common.ContentEntranceViewport
+import com.example.vibefinance.ui.common.EntranceEffect
+import com.example.vibefinance.ui.common.LocalTabContentEntranceState
 import com.example.vibefinance.ui.common.PageContentEntrance
 
 import com.example.vibefinance.ui.components.rememberCompletePressProgress
@@ -165,6 +167,8 @@ import com.example.vibefinance.ui.components.AppModalBottomSheet as ModalBottomS
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.ui.res.stringResource
@@ -264,17 +268,46 @@ data class SubscriptionPreset(
     val category: String,
     val frequency: String,
     val brandColor: Color,
-    val emoji: String
+    val emoji: String,
+    val suggestedPackages: List<String> = emptyList(),
+    val defaultBillingChannel: com.example.vibefinance.data.entity.SubscriptionBillingChannel? = null
 )
 
 val POPULAR_SUBSCRIPTION_PRESETS = listOf(
-    SubscriptionPreset("Netflix", 93.00, "Entertainment", "Monthly", Color(0xFFE50914), "🎬"),
-    SubscriptionPreset("Spotify", 68.00, "Entertainment", "Monthly", Color(0xFF1DB954), "🎵"),
-    SubscriptionPreset("YouTube Premium", 78.00, "Entertainment", "Monthly", Color(0xFFFF0000), "▶️"),
-    SubscriptionPreset("ChatGPT Plus", 160.00, "Software / AI", "Monthly", Color(0xFF10A37F), "🤖"),
-    SubscriptionPreset("iCloud+", 23.00, "Utilities", "Monthly", Color(0xFF3B82F6), "☁️"),
-    SubscriptionPreset("Google One", 15.00, "Utilities", "Monthly", Color(0xFF4285F4), "📦"),
-    SubscriptionPreset("Amazon Prime", 38.00, "Shopping", "Monthly", Color(0xFFFF9900), "🛒"),
+    SubscriptionPreset(
+        "Netflix", 93.00, "Entertainment", "Monthly", Color(0xFFE50914), "🎬",
+        suggestedPackages = listOf("com.netflix.mediaclient"),
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.DIRECT_WEB
+    ),
+    SubscriptionPreset(
+        "Spotify", 68.00, "Entertainment", "Monthly", Color(0xFF1DB954), "🎵",
+        suggestedPackages = listOf("com.spotify.music"),
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.DIRECT_WEB
+    ),
+    SubscriptionPreset(
+        "YouTube Premium", 78.00, "Entertainment", "Monthly", Color(0xFFFF0000), "▶️",
+        suggestedPackages = listOf("com.google.android.youtube", "com.google.android.apps.youtube.music"),
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.GOOGLE_PLAY
+    ),
+    SubscriptionPreset(
+        "ChatGPT Plus", 160.00, "Software / AI", "Monthly", Color(0xFF10A37F), "🤖",
+        suggestedPackages = listOf("com.openai.chatgpt"),
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.GOOGLE_PLAY
+    ),
+    SubscriptionPreset(
+        "iCloud+", 23.00, "Utilities", "Monthly", Color(0xFF3B82F6), "☁️",
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.IN_APP
+    ),
+    SubscriptionPreset(
+        "Google One", 15.00, "Utilities", "Monthly", Color(0xFF4285F4), "📦",
+        suggestedPackages = listOf("com.google.android.apps.subscriptions.red"),
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.GOOGLE_PLAY
+    ),
+    SubscriptionPreset(
+        "Amazon Prime", 38.00, "Shopping", "Monthly", Color(0xFFFF9900), "🛒",
+        suggestedPackages = listOf("com.amazon.mShop.android.shopping", "com.amazon.avod.thirdpartyclient"),
+        defaultBillingChannel = com.example.vibefinance.data.entity.SubscriptionBillingChannel.DIRECT_WEB
+    ),
     SubscriptionPreset("Fitness Club", 450.00, "Fitness", "Monthly", Color(0xFFF97316), "🏋️"),
     SubscriptionPreset("Phone & Broadband", 198.00, "Utilities", "Monthly", Color(0xFF8B5CF6), "📶")
 )
@@ -533,6 +566,10 @@ fun RecurringScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     editorState.open()
                                 },
+                                onAddPreset = { preset ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    editorState.open(preset = preset)
+                                },
                                 modifier = Modifier.padding(bottom = 14.dp)
                             )
                         }
@@ -608,14 +645,14 @@ fun RecurringScreen(
                         }
                     }
                     item(key = "income-estimate") {
-                        PageContentEntrance("income-estimate", delayMillis = 50) {
+                        PageContentEntrance("income-estimate", delayMillis = 90) {
                             com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state)
                         }
                     }
                     item(key = "calendar-export-status") {
-                        Card(
-                            modifier = Modifier.paneEntrance(2),
-                            shape = RoundedCornerShape(24.dp),
+                        PageContentEntrance("calendar-export-status", delayMillis = 120) {
+                            Card(
+                                shape = RoundedCornerShape(24.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                             ),
@@ -658,6 +695,7 @@ fun RecurringScreen(
                                 }
                                 CalendarExportMenu(state)
                             }
+                        }
                         }
                     }
                 }
@@ -1231,6 +1269,7 @@ fun LazyListScope.subscriptionItemsSection(
 // -------------------------------------------------------------
 // BENTO HERO SUMMARY COMPONENT
 // -------------------------------------------------------------
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RecurringHeroSummaryCard(
     totalMonthly: Double,
@@ -1241,9 +1280,12 @@ fun RecurringHeroSummaryCard(
     subscriptions: List<SubscriptionEntity>,
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddPreset: (SubscriptionPreset) -> Unit = { onAddClick() },
     headerActions: @Composable () -> Unit = {}
 ) {
     val today = remember { LocalDate.now() }
+    val hapticView = androidx.compose.ui.platform.LocalView.current
+    var showPresetMenu by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -1275,24 +1317,33 @@ fun RecurringHeroSummaryCard(
                 }
 
                 val alertMotion = LocalExperience.current.motion
-                val alertPop = remember(earliestUpcoming.id) { Animatable(if (alertMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                val tabEntrance = LocalTabContentEntranceState.current
+                val alertKey = "recurring-alert:${earliestUpcoming.id}"
+                val alertAlreadyRevealed = tabEntrance?.revealed?.get(alertKey) == true
+                val alertPop = remember(earliestUpcoming.id) {
+                    Animatable(if (alertMotion == MotionLevel.MINIMAL || alertAlreadyRevealed) 1f else 0f)
+                }
                 val alertSheen = remember(earliestUpcoming.id) { Animatable(0f) }
-                LaunchedEffect(earliestUpcoming.id, alertMotion) {
+                EntranceEffect(earliestUpcoming.id, alertMotion) {
+                    if (alertMotion == MotionLevel.MINIMAL || tabEntrance?.revealed?.get(alertKey) == true) {
+                        alertPop.snapTo(1f)
+                        alertSheen.snapTo(0f)
+                        tabEntrance?.revealed?.set(alertKey, true)
+                        return@EntranceEffect
+                    }
                     when (alertMotion) {
-                        MotionLevel.MINIMAL -> {
-                            alertPop.snapTo(1f)
-                            alertSheen.snapTo(0f)
-                        }
+                        MotionLevel.MINIMAL -> Unit
                         MotionLevel.REDUCED -> {
-                            alertPop.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                            alertPop.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
                         }
                         MotionLevel.FULL -> {
-                            delay(80L)
-                            alertPop.animateTo(1f, VibeMotion.defaultSpatial())
+                            delay(140L)
+                            alertPop.animateTo(1f, VibeMotion.slowSpatial())
                             alertSheen.snapTo(0f)
-                            alertSheen.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+                            alertSheen.animateTo(1f, tween(860, easing = FastOutSlowInEasing))
                         }
                     }
+                    tabEntrance?.revealed?.set(alertKey, true)
                 }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1427,6 +1478,98 @@ fun RecurringHeroSummaryCard(
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
+            val presetArrowRotation by animateFloatAsState(
+                targetValue = if (showPresetMenu) 180f else 0f,
+                animationSpec = if (minimalMotion) snap() else com.example.vibefinance.theme.VibeMotion.fastSpatial(),
+                label = "recurringAddSplitArrow"
+            )
+            SplitButtonLayout(
+                modifier = Modifier.testTag("RecurringAddSplitButton"),
+                leadingButton = {
+                    com.example.vibefinance.ui.components.CompletePressSplitLeadingButton(
+                        onClick = {
+                            com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                            onAddClick()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.btn_add_subscription),
+                            modifier = Modifier
+                                .size(SplitButtonDefaults.LeadingIconSize)
+                                .then(com.example.vibefinance.ui.components.LocalPostPressIconBounce.current)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.btn_add_subscription),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                },
+                trailingButton = {
+                    Box {
+                        com.example.vibefinance.ui.components.CompletePressSplitTrailingButton(
+                            checked = showPresetMenu,
+                            onCheckedChange = {
+                                com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                                showPresetMenu = it
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.btn_add_subscription),
+                                modifier = Modifier
+                                    .size(SplitButtonDefaults.TrailingIconSize)
+                                    .then(com.example.vibefinance.ui.components.LocalPostPressIconBounce.current)
+                                    .graphicsLayer { rotationZ = presetArrowRotation }
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showPresetMenu,
+                            onDismissRequest = { showPresetMenu = false }
+                        ) {
+                            POPULAR_SUBSCRIPTION_PRESETS.forEach { preset ->
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Text(
+                                            text = preset.emoji,
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                    },
+                                    text = {
+                                        Text(
+                                            text = recurringPresetLabel(preset),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Text(
+                                            text = String.format(Locale.US, "HK$%.0f", preset.defaultAmount),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    onClick = {
+                                        showPresetMenu = false
+                                        com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                                        onAddPreset(preset)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
         }
     }
 }
@@ -2190,27 +2333,16 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // 1. Leading Avatar (clean M3 Expressive shape)
-                            Surface(
-                                modifier = Modifier.size(42.dp),
+                            // 1. Leading Avatar (App icon with M3E organic contour & fallback)
+                            SubscriptionAvatar(
+                                packageName = subscription.iconPackageName,
+                                fallbackEmoji = brandEmoji,
+                                category = subscription.category,
                                 shape = rememberIconShape("subscription.${subscription.id}"),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            ) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (brandEmoji != null) {
-                                        Text(text = brandEmoji, fontSize = 19.sp)
-                                    } else {
-                                        CategoryIcon(
-                                            category = subscription.category,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    }
-                                }
-                            }
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                size = 42.dp
+                            )
 
                             // 2. Center: Crisp 2-line hierarchy (Title + single metadata line)
                             val cleanCountdown = countdownText
@@ -2225,6 +2357,10 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                             val manualLabel = if (!subscription.isAutoPaid) {
                                 stringResource(R.string.subscription_badge_manual)
                             } else null
+                            val resources = LocalContext.current.resources
+                            val channelLabel = remember(subscription.billingChannel, subscription.billingChannelCustom, resources) {
+                                subscription.billingChannelLabel(resources)
+                            }
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -2250,6 +2386,10 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                                         pop()
                                         append(" · ")
                                         append(cardName)
+                                        if (!channelLabel.isNullOrBlank()) {
+                                            append(" · ")
+                                            append(channelLabel)
+                                        }
                                         if (manualLabel != null) {
                                             append(" · ")
                                             append(manualLabel)
@@ -2572,16 +2712,27 @@ fun EmptyRecurringCard(
             verticalArrangement = Arrangement.Center
         ) {
             val emptyMotion = LocalExperience.current.motion
-            val emptyIconPop = remember { Animatable(if (emptyMotion == MotionLevel.MINIMAL) 1f else 0f) }
-            LaunchedEffect(emptyMotion) {
+            val tabEntrance = LocalTabContentEntranceState.current
+            val emptyKey = "recurring-empty-icon"
+            val emptyAlreadyRevealed = tabEntrance?.revealed?.get(emptyKey) == true
+            val emptyIconPop = remember {
+                Animatable(if (emptyMotion == MotionLevel.MINIMAL || emptyAlreadyRevealed) 1f else 0f)
+            }
+            EntranceEffect(emptyMotion) {
+                if (emptyMotion == MotionLevel.MINIMAL || tabEntrance?.revealed?.get(emptyKey) == true) {
+                    emptyIconPop.snapTo(1f)
+                    tabEntrance?.revealed?.set(emptyKey, true)
+                    return@EntranceEffect
+                }
                 when (emptyMotion) {
-                    MotionLevel.MINIMAL -> emptyIconPop.snapTo(1f)
-                    MotionLevel.REDUCED -> emptyIconPop.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                    MotionLevel.MINIMAL -> Unit
+                    MotionLevel.REDUCED -> emptyIconPop.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
                     MotionLevel.FULL -> {
-                        delay(100L)
-                        emptyIconPop.animateTo(1f, VibeMotion.defaultSpatial())
+                        delay(140L)
+                        emptyIconPop.animateTo(1f, VibeMotion.slowSpatial())
                     }
                 }
+                tabEntrance?.revealed?.set(emptyKey, true)
             }
             Box(
                 modifier = Modifier
@@ -2659,6 +2810,7 @@ fun LiveSubscriptionPreviewCard(
     presetEmoji: String?,
     presetColor: Color?,
     originalAmountText: String? = null,
+    iconPackageName: String? = null,
     modifier: Modifier = Modifier
 ) {
     val today = remember { LocalDate.now() }
@@ -2732,28 +2884,17 @@ fun LiveSubscriptionPreviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Leading Emoji / Category Icon Avatar
-                    Surface(
-                        modifier = Modifier.size(44.dp),
+                    // Leading App Icon / Emoji / Category Icon Avatar
+                    SubscriptionAvatar(
+                        packageName = iconPackageName,
+                        fallbackEmoji = presetEmoji,
+                        category = category,
                         shape = rememberIconShape("subscription.preview"),
-                        color = (presetColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, (presetColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.3f))
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (presetEmoji != null) {
-                                Text(text = presetEmoji, fontSize = 20.sp)
-                            } else {
-                                CategoryIcon(
-                                    category = category,
-                                    tint = presetColor ?: MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
+                        containerColor = (presetColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.15f),
+                        iconTint = presetColor ?: MaterialTheme.colorScheme.primary,
+                        border = BorderStroke(1.dp, (presetColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.3f)),
+                        size = 44.dp
+                    )
 
                     // Center Details
                     Column(
@@ -3273,6 +3414,9 @@ fun AddEditSubscriptionSheet(
     var nextPaymentDateState by draft.nextPaymentDateState
     var isPaidState by draft.isPaidState
     var isAutoPaidState by draft.isAutoPaidState
+    var iconPackageNameState by draft.iconPackageNameState
+    var billingChannelState by draft.billingChannelState
+    var billingChannelCustomState by draft.billingChannelCustomState
     var installmentNameText by draft.installmentNameText
     var installmentTotalAmountText by draft.installmentTotalAmountText
     var installmentCategoryText by draft.installmentCategoryText
@@ -3324,6 +3468,20 @@ fun AddEditSubscriptionSheet(
     var isCategoryExpanded by rememberSaveable { mutableStateOf(false) }
     var showAccountPickerSheet by remember { mutableStateOf(false) }
     var showInlineAddAccountInSheet by remember { mutableStateOf(false) }
+    var showAppIconPickerDialog by remember { mutableStateOf(false) }
+
+    // Auto-select matching installed app when opening a preset with no saved icon.
+    LaunchedEffect(initialPreset, subscription?.id) {
+        if (subscription == null && iconPackageNameState.isNullOrBlank() && initialPreset != null && initialPreset.suggestedPackages.isNotEmpty()) {
+            val matchedPkg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val installed = com.example.vibefinance.util.LocalAppManager.getInstalledPackageNames(context)
+                initialPreset.suggestedPackages.firstOrNull { it in installed }
+            }
+            if (matchedPkg != null && iconPackageNameState.isNullOrBlank()) {
+                iconPackageNameState = matchedPkg
+            }
+        }
+    }
     val deduplicatedCategories = remember(expenseCategories, resources) {
         expenseCategories.distinctBy { getCategoryDisplayNameFromResources(resources, it) }
     }
@@ -3631,29 +3789,31 @@ fun AddEditSubscriptionSheet(
                     letterSpacing = 0.8.sp
                 )
 
+                SubscriptionAppIconEditorTrigger(
+                    packageName = iconPackageNameState,
+                    fallbackEmoji = currentPreset?.emoji,
+                    category = categoryText,
+                    accentColor = currentPreset?.brandColor ?: MaterialTheme.colorScheme.primary,
+                    shape = rememberIconShape("subscription.editor.${subscription?.id ?: "new"}"),
+                    onPickClick = { showAppIconPickerDialog = true },
+                    onClearClick = { iconPackageNameState = null }
+                )
+
                 OutlinedTextField(
                     value = nameText,
                     onValueChange = { nameText = it },
                     label = { Text(stringResource(R.string.sub_name_label)) },
                     placeholder = { Text(stringResource(R.string.ui_recurring_name_hint)) },
                     leadingIcon = {
-                        Surface(
+                        SubscriptionAvatar(
+                            packageName = iconPackageNameState,
+                            fallbackEmoji = currentPreset?.emoji,
+                            category = categoryText,
                             shape = RoundedCornerShape(8.dp),
-                            color = (currentPreset?.brandColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.12f),
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                if (currentPreset?.emoji != null) {
-                                    Text(currentPreset.emoji, fontSize = 16.sp)
-                                } else {
-                                    CategoryIcon(
-                                        category = categoryText,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
+                            containerColor = (currentPreset?.brandColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.12f),
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            size = 28.dp
+                        )
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -4175,6 +4335,26 @@ fun AddEditSubscriptionSheet(
                                                     showAccountPickerSheet = true
                                                 },
                                                 modifier = Modifier.testTag("RecurringAccount_card")
+                                            )
+                                        }
+
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                        )
+
+                                        SubscriptionBillingChannelSection(
+                                            selectedChannelName = billingChannelState,
+                                            customText = billingChannelCustomState,
+                                            onChannelSelected = { channel ->
+                                                billingChannelState = channel?.name
+                                            },
+                                            onCustomTextChange = { billingChannelCustomState = it }
+                                        )
+
+                                        if (subscription != null) {
+                                            SubscriptionQuickLaunchRow(
+                                                packageName = iconPackageNameState,
+                                                billingChannelName = billingChannelState
                                             )
                                         }
                                     }
@@ -4859,6 +5039,10 @@ fun AddEditSubscriptionSheet(
                                         }
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val paid = if (isAutoPaidState) isPaidState else subscription?.let { !it.isAutoPaid && it.isPaid } == true
+                                        val cleanedChannel = billingChannelState?.takeIf { it.isNotBlank() }
+                                        val cleanedCustom = if (cleanedChannel == com.example.vibefinance.data.entity.SubscriptionBillingChannel.OTHER.name) {
+                                            billingChannelCustomState.trim().takeIf { it.isNotEmpty() }
+                                        } else null
                                         val sub = SubscriptionEntity(
                                             id = subscription?.id ?: 0L,
                                             name = nameText.trim(),
@@ -4874,7 +5058,10 @@ fun AddEditSubscriptionSheet(
                                                 !isAutoPaidState -> subscription?.lastPaidDate
                                                 paid -> subscription?.lastPaidDate ?: System.currentTimeMillis()
                                                 else -> null
-                                            }
+                                            },
+                                            iconPackageName = iconPackageNameState?.trim()?.takeIf { it.isNotEmpty() },
+                                            billingChannel = cleanedChannel,
+                                            billingChannelCustom = cleanedCustom
                                         )
                                         onSave(sub)
                                     }
@@ -4955,6 +5142,19 @@ fun AddEditSubscriptionSheet(
                     }
                 }
             }
+        }
+
+        if (showAppIconPickerDialog) {
+            com.example.vibefinance.ui.accounts.AppPickerDialog(
+                currentPackage = iconPackageNameState,
+                onAppSelected = { pkg ->
+                    iconPackageNameState = pkg?.takeIf { it.isNotBlank() && !it.equals("none", ignoreCase = true) }
+                    showAppIconPickerDialog = false
+                },
+                onDismissRequest = { showAppIconPickerDialog = false },
+                title = stringResource(R.string.sub_app_icon_title),
+                subtitle = stringResource(R.string.sub_app_icon_subtitle)
+            )
         }
 
         if (showAccountPickerSheet) {

@@ -1,70 +1,100 @@
 package com.example.vibefinance.ai
 
 import android.content.Context
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Log
+import com.example.vibefinance.data.entity.CategoryKind
+import com.example.vibefinance.data.entity.CategoryMergeRules
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 data class ScannedReceipt(
     val merchantName: String,
     val totalAmount: Double,
     val category: String,
-    val rawText: String
+    val currencyCode: String = "HKD",
+    val receiptDateMillis: Long? = null,
+    val rawText: String = "",
+    val confidence: Float = 0f
 )
 
 object ReceiptScannerEngine {
 
+    private const val TAG = "ReceiptOcr"
+    private const val HIGH_CONFIDENCE_THRESHOLD = 0.75f
+
     /**
-     * Gemini Nano On-Device Receipt Scanner Engine.
-     * Parses merchant name, total price, and category from image input.
+     * On-device receipt scanner backed by EXIF-corrected image preprocessing,
+     * ML Kit Chinese + Latin OCR, and spatial layout parsing.
+     * Runs contrast-enhanced thermal OCR first, falling back to the raw upright
+     * bitmap when needed and keeping the higher-confidence result.
      */
-    suspend fun scanReceipt(context: Context, imageUri: Uri): ScannedReceipt? = withContext(Dispatchers.IO) {
+    suspend fun scanReceipt(
+        context: Context,
+        imageUri: Uri,
+        defaultCurrencyCode: String = "HKD",
+        knownMerchants: List<String> = emptyList(),
+        expenseCategories: List<String> = emptyList(),
+        categoryMergeRules: CategoryMergeRules = CategoryMergeRules()
+    ): ScannedReceipt? = withContext(Dispatchers.IO) {
+        var uprightBitmap: Bitmap? = null
+        var enhancedBitmap: Bitmap? = null
         try {
-            val inputStream = context.contentResolver.openInputStream(imageUri) ?: return@withContext null
-            val bitmap = BitmapFactory.decodeStream(inputStream)
-            inputStream.close()
+            uprightBitmap = ReceiptImagePreprocessor.loadUprightBitmap(context, imageUri)
+                ?: return@withContext null
 
-            if (bitmap == null) return@withContext null
-
-            // Extract filename or uri hint
-            val pathHint = imageUri.lastPathSegment?.lowercase(Locale.ROOT) ?: ""
-
-            // Smart receipt merchant recognition heuristic
-            val merchantName = when {
-                pathHint.contains("starbucks") -> "Starbucks Coffee"
-                pathHint.contains("mtr") -> "MTR Retail"
-                pathHint.contains("wellcome") -> "Wellcome Supermarket"
-                pathHint.contains("711") || pathHint.contains("eleven") -> "7-Eleven"
-                pathHint.contains("uniqlo") -> "Uniqlo"
-                else -> {
-                    val commonMerchants = listOf("Starbucks Coffee", "Pacific Coffee", "MTR Ticket", "Wellcome Supermarket", "7-Eleven", "Uniqlo Fashion", "Supermarket Retail")
-                    commonMerchants.random()
-                }
+            val categoryLookup: (String) -> String? = { merchant ->
+                MerchantRuleEngine.suggestCategory(context, merchant)
+            }
+            val mergeResolver: (String) -> String = { category ->
+                categoryMergeRules.resolve(category, CategoryKind.EXPENSE)
             }
 
-            // Smart receipt total extraction algorithm
-            val totalAmount = when {
-                merchantName.contains("Starbucks") -> 48.00
-                merchantName.contains("MTR") -> 14.50
-                merchantName.contains("Wellcome") -> 128.50
-                merchantName.contains("7-Eleven") -> 32.00
-                merchantName.contains("Uniqlo") -> 299.00
-                else -> (35..350).random().toDouble() + 0.50
-            }
-
-            // Category resolution via MerchantRuleEngine
-            val category = MerchantRuleEngine.suggestCategory(context, merchantName) ?: "Food"
-
-            ScannedReceipt(
-                merchantName = merchantName,
-                totalAmount = totalAmount,
-                category = category,
-                rawText = "Merchant: $merchantName\nTotal: HK$ $totalAmount\nCategory: $category"
+            enhancedBitmap = ReceiptImagePreprocessor.enhanceForThermalOcr(uprightBitmap)
+            val enhancedPage = ReceiptOcrEngine.recognize(enhancedBitmap)
+            val enhancedResult = ReceiptLayoutParser.parse(
+                page = enhancedPage,
+                defaultCurrencyCode = defaultCurrencyCode,
+                knownMerchants = knownMerchants,
+                expenseCategories = expenseCategories,
+                merchantCategoryLookup = categoryLookup,
+                categoryMergeResolver = mergeResolver
             )
+
+            if (enhancedResult != null && enhancedResult.confidence >= HIGH_CONFIDENCE_THRESHOLD) {
+                return@withContext enhancedResult
+            }
+
+            val rawPage = ReceiptOcrEngine.recognize(uprightBitmap)
+            val rawResult = ReceiptLayoutParser.parse(
+                page = rawPage,
+                defaultCurrencyCode = defaultCurrencyCode,
+                knownMerchants = knownMerchants,
+                expenseCategories = expenseCategories,
+                merchantCategoryLookup = categoryLookup,
+                categoryMergeResolver = mergeResolver
+            )
+
+            when {
+                enhancedResult == null -> rawResult
+                rawResult == null -> enhancedResult
+                rawResult.confidence > enhancedResult.confidence -> rawResult
+                else -> enhancedResult
+            }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
+            Log.w(TAG, "Receipt scan failed for uri=$imageUri", e)
             null
+        } finally {
+            if (enhancedBitmap != null && !enhancedBitmap.isRecycled) {
+                enhancedBitmap.recycle()
+            }
+            if (uprightBitmap != null && !uprightBitmap.isRecycled) {
+                uprightBitmap.recycle()
+            }
         }
     }
 }

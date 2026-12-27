@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,7 +32,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.vibefinance.theme.MotionTokens
 import com.example.vibefinance.theme.VibeMotion
+import com.example.vibefinance.ui.common.EntranceEffect
+import com.example.vibefinance.ui.common.LocalTabContentEntranceState
 import com.example.vibefinance.ui.preferences.LocalExperience
 import com.example.vibefinance.ui.preferences.MotionLevel
 import kotlin.math.atan2
@@ -195,7 +197,11 @@ internal fun ExpressiveDonutRing(
     modifier: Modifier = Modifier,
     centerContent: @Composable BoxScope.(innerHoleWidth: Dp) -> Unit,
 ) {
-    val minimalMotion = LocalExperience.current.motion == MotionLevel.MINIMAL
+    val motion = LocalExperience.current.motion
+    val minimalMotion = motion == MotionLevel.MINIMAL
+    val tabEntrance = LocalTabContentEntranceState.current
+    val revealKey = "expressive-donut-ring:$accessibilityDescription"
+    val alreadyRevealed = tabEntrance?.revealed?.get(revealKey) == true
     val isAnyFocused = selectedCategory != null
     val defaultColor = MaterialTheme.colorScheme.outlineVariant
     val trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
@@ -204,16 +210,27 @@ internal fun ExpressiveDonutRing(
     val focusedStrokeDp = if (donutSize >= 140.dp) 24.dp else 21.dp
     val dimmedStrokeDp = if (donutSize >= 140.dp) 13.dp else 11.dp
 
-    // One-shot clockwise reveal animation; settled immediately in MINIMAL motion.
-    val revealProgress = remember { Animatable(if (minimalMotion) 1f else 0f) }
-    LaunchedEffect(total > 0.0, minimalMotion) {
-        if (minimalMotion) {
+    // One-shot clockwise reveal animation gated by LocalEntranceGate (3/4 visibility);
+    // settled immediately in MINIMAL motion or after already playing during this tab visit.
+    val revealProgress = remember { Animatable(if (minimalMotion || alreadyRevealed) 1f else 0f) }
+    EntranceEffect(total > 0.0, motion) {
+        if (minimalMotion || tabEntrance?.revealed?.get(revealKey) == true) {
             revealProgress.snapTo(1f)
+            tabEntrance?.revealed?.set(revealKey, true)
         } else if (total > 0.0 && revealProgress.value < 1f) {
-            revealProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
-            )
+            if (motion == MotionLevel.REDUCED) {
+                revealProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                )
+            } else {
+                kotlinx.coroutines.delay(90L)
+                revealProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 900, easing = MotionTokens.EmphasizedDecelerate)
+                )
+            }
+            tabEntrance?.revealed?.set(revealKey, true)
         } else if (total <= 0.0) {
             revealProgress.snapTo(1f)
         }

@@ -2,7 +2,10 @@ package com.example.vibefinance.ui.settings
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,7 +125,20 @@ fun IconShapePickerDialog(
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(stringResource(R.string.appearance_icon_shape_title),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = "${IconShapeMode.roundedModes.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         },
         text = {
@@ -190,6 +206,11 @@ fun IconShapePickerDialog(
                     items(IconShapeMode.roundedModes, key = { it.name }) { mode ->
                         val selected = mode == currentShape
                         val label = mode.localizedTitle(isZh)
+                        val glyphScale = animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 1f,
+                            animationSpec = if (motion == MotionLevel.MINIMAL) snap() else VibeMotion.fastSpatial(),
+                            label = "shapeGlyphScale"
+                        ).value
                         Surface(
                             shape = MaterialCornerScale.largeIncreased,
                             color = if (selected) MaterialTheme.colorScheme.primaryContainer
@@ -204,6 +225,10 @@ fun IconShapePickerDialog(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Box(Modifier.size(38.dp)
+                                    .graphicsLayer {
+                                        scaleX = glyphScale
+                                        scaleY = glyphScale
+                                    }
                                     .background(if (selected) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.surfaceContainerLow, mode.shape)
                                     .border(2.dp, if (selected) MaterialTheme.colorScheme.primary

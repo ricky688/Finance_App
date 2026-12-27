@@ -607,7 +607,7 @@
     <string name="subscription_every_months">Every %1$d month(s)</string>
     <string name="subscription_every_years">Every %1$d year(s)</string>
     <string name="income_reimbursement_hint">Restore your budget without recording income. Linking an expense is optional.</string>
-    <string name="reimbursement_budget_preview">Spread over %1$d remaining days, including today. Today’s budget increases by %2$s.</string>
+    <string name="reimbursement_budget_preview">Added to that day’s budget. Today’s budget increases by %2$s.</string>
     <string name="btn_save_reimbursement">Save repayment</string>
     <string name="reimbursement_payment_account_required">Choose a receiving account or card other than Investment.</string>
     <string name="reimbursement_excluded_hint">The original expense is outside the daily budget, so this repayment will not restore the budget.</string>
@@ -770,4 +770,42 @@
     <string name="spending_map_top_locations">Top mapped spots</string>
     <string name="period_elapsed_format">Day %1$d / %2$d</string>
     <string name="budget_used_ratio_format">This period: %1$d%%</string>
+    <string name="sub_app_icon_title">App Icon</string>
+    <string name="sub_app_icon_subtitle">Choose an installed app icon for this subscription</string>
+    <string name="sub_app_icon_pick">Select app</string>
+    <string name="sub_app_icon_change">Change</string>
+    <string name="sub_app_icon_clear">Use default icon</string>
+    <string name="sub_billing_channel_label">Subscription way</string>
+    <string name="sub_channel_none">Not set</string>
+    <string name="sub_channel_google_play">Google Play</string>
+    <string name="sub_channel_in_app">App Store / In-App</string>
+    <string name="sub_channel_direct_web">Direct / Web</string>
+    <string name="sub_channel_carrier">Carrier / 3rd party</string>
+    <string name="sub_channel_other">Other</string>
+    <string name="sub_channel_custom_label">Custom subscription way</string>
+    <string name="sub_channel_custom_hint">e.g. Family sharing, employer perk</string>
+    <string name="sub_action_open_app">Open App</string>
+    <string name="sub_action_manage_play">Manage on Google Play</string>
+
+    <!-- Receipt Capture & On-Device OCR -->
+    <string name="receipt_capture_sheet_title">Scan Receipt</string>
+    <string name="receipt_capture_sheet_subtitle">Choose how to capture your receipt for on-device OCR</string>
+    <string name="receipt_capture_take_photo">Take photo with camera</string>
+    <string name="receipt_capture_take_photo_desc">Open your camera app to shoot a receipt</string>
+    <string name="receipt_capture_choose_gallery">Choose from gallery</string>
+    <string name="receipt_capture_choose_gallery_desc">Pick a saved photo or screenshot</string>
+    <string name="receipt_capture_no_camera">No camera app found · Choose from gallery instead</string>
+    <string name="receipt_scan_scanning">Scanning receipt…</string>
+    <string name="receipt_scan_success">%1$s %2$s · %3$s</string>
+    <string name="receipt_scan_success_no_merchant">Filled %1$s %2$s</string>
+    <string name="receipt_scan_failed_retry">Could not read receipt. Try a clearer, well-lit photo.</string>
+    <string name="receipt_scan_camera_error">Could not launch camera. Try choosing from gallery.</string>
+    <string name="receipt_scan_dismiss">Dismiss scan message</string>
+    <string name="chart_income_trend">Income Trend</string>
+    <string name="trend_income_days_count">%1$d/%2$d days logged</string>
+    <string name="trend_income_total_7d_pill">7d income: %1$s</string>
+    <string name="trend_income_daily_avg_pill">Daily avg: %1$s</string>
+    <string name="category_income_analytics_title">Income Breakdown</string>
+    <string name="analytics_total_income">Total Income</string>
+    <string name="category_analytics_no_income_period">No income logged in this period</string>
 </resources>

@@ -124,6 +124,8 @@ class BudgetScreenTest {
         rule.runOnIdle { scale = 1.5f; width = 168 }
         layout("DailyAmount")
         layout("PeriodAmount")
+        rule.onNodeWithTag("BudgetHeroList").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
         rule.onNodeWithTag("BudgetList").performScrollToNode(hasTestTag("RefreshBudget"))
         rule.onNodeWithTag("RefreshBudget").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
     }
@@ -131,6 +133,8 @@ class BudgetScreenTest {
     @Test fun offlineReadyBudgetRetainsAmountsAndAllowsRetry() {
         rule.setContent { MaterialTheme { BudgetScreen(CachedBudget(readySnapshot()), false, true, {}) } }
         rule.onNodeWithTag("DailyAmount").assertTextEquals("HK$ 120")
+        rule.onNodeWithTag("BudgetHeroList").performTouchInput { swipeLeft() }
+        rule.waitForIdle()
         rule.onNodeWithTag("BudgetList").performScrollToNode(hasTestTag("RefreshStatus"))
         rule.onNodeWithTag("RefreshStatus").assertIsDisplayed()
         rule.onNodeWithTag("RefreshBudget").performScrollTo().assertIsEnabled()

@@ -97,12 +97,12 @@ class BudgetRepository @Inject constructor() {
 
             val todayEntries = periodExpenses.filter { it.timestamp >= todayStart && it.timestamp < tomorrowStart }
             val pastExpensesSum = periodExpenses.filter { it.timestamp < todayStart }.sumOf { it.amount }
-            val pastNonReimbursementExpenses = periodExpenses.filter { !it.isReimbursement && it.timestamp < todayStart }.sumOf { it.amount }
             val todayExpensesSum = todayEntries.filterNot { it.isReimbursement }.sumOf { it.amount }
             val todayReimbursements = -todayEntries.filter { it.isReimbursement }.sumOf { it.amount }
-            
+
             val totalSpent = pastExpensesSum + todayExpensesSum - todayReimbursements
             val remainingBudget = (budget.totalBudgetAmount - totalSpent).coerceAtLeast(0.0)
+            val pastRemainingBeforeToday = (budget.totalBudgetAmount - pastExpensesSum).coerceAtLeast(0.0)
             val periodRemainingBeforeSpendingToday =
                 (budget.totalBudgetAmount - pastExpensesSum + todayReimbursements).coerceAtLeast(0.0)
 
@@ -112,28 +112,17 @@ class BudgetRepository @Inject constructor() {
                 .coerceIn(0L, totalDaysInPeriod.toLong()).toInt()
 
             val standardBaseDaily = if (totalDaysInPeriod > 0) budget.totalBudgetAmount / totalDaysInPeriod else 0.0
-            // The next-day rollover mode spreads each receipt from its recorded day to period end.
-            val reimbursementDailyShare = if (today in startLocal..endLocal) {
-                periodExpenses.sumOf { transaction ->
-                    if (transaction.isReimbursement && transaction.timestamp < tomorrowStart) {
-                        val receivedOn = Instant.ofEpochMilli(transaction.timestamp)
-                            .atZone(zone).toLocalDate()
-                        -transaction.amount / (ChronoUnit.DAYS.between(receivedOn, endLocal) + 1)
-                    } else {
-                        0.0
-                    }
-                }
-            } else {
-                0.0
-            }
+            // Reimbursements are credited in full to the day they are received (and naturally roll forward via pastExpensesSum).
+            val reimbursementDailyShare = if (today in startLocal..endLocal) todayReimbursements else 0.0
 
             // Exact Buckwheat Rollover Engine (cumulative multi-day rollover + period remaining safety cap)
-            val cumulativePastLeftover = (pastDaysCount * standardBaseDaily) - pastNonReimbursementExpenses
-            val distributeDailyPreview = (periodRemainingBeforeSpendingToday / daysLeft).coerceAtLeast(0.0)
+            val cumulativePastLeftover = (pastDaysCount * standardBaseDaily) - pastExpensesSum
+            val distributeDailyPreview = ((pastRemainingBeforeToday / daysLeft) + todayReimbursements)
+                .coerceIn(0.0, periodRemainingBeforeSpendingToday)
             val addToTodayDailyPreview = (if (cumulativePastLeftover >= 0.0) {
-                standardBaseDaily + cumulativePastLeftover + reimbursementDailyShare
+                standardBaseDaily + cumulativePastLeftover + todayReimbursements
             } else {
-                // Already overspent earlier in the period: distribute actual remaining pool evenly
+                // Already overspent earlier in the period: distribute remaining pool evenly and credit today's reimbursements
                 distributeDailyPreview
             }).coerceIn(0.0, periodRemainingBeforeSpendingToday)
 
@@ -147,7 +136,7 @@ class BudgetRepository @Inject constructor() {
             val futureDays = (daysLeft - 1).coerceAtLeast(1)
             val remainingAfterToday = remainingBudget
             val newDailyBudget = if (daysLeft > 1) remainingAfterToday / futureDays else remainingAfterToday
-            val baseTomorrow = standardBaseDaily + if (daysLeft > 1) reimbursementDailyShare else 0.0
+            val baseTomorrow = standardBaseDaily
             val addToNextDaysPreview = if (daysLeft > 1 && remainingAfterToday < futureDays * baseTomorrow) {
                 newDailyBudget
             } else {
@@ -241,6 +230,7 @@ data class DailyBudgetInfo(
     val incomeEstimatePeriods: Int = 0,
     val incomeEstimatePartialHistory: Boolean = false,
     val categoryBudgets: List<CategoryBudgetProgress> = emptyList(),
+    /** Full reimbursement amount credited on the current day (retained property name for compatibility). */
     val reimbursementDailyShare: Double = 0.0,
     val cumulativePastLeftover: Double = 0.0,
     val distributeDailyPreview: Double? = null,
@@ -251,8 +241,7 @@ data class DailyBudgetInfo(
         get() = totalMonthlyBudget - totalSpentThisMonth + (dailyAllowance - dailyRemaining)
 
     fun reimbursementIncreaseToday(amount: Double, remainingDays: Int): Double {
-        if (rolloverMode == RolloverMode.ADD_TO_NEXT_DAY) return amount / remainingDays
         val pool = periodRemainingBeforeSpendingToday
-        return ((pool + amount).coerceAtLeast(0.0) - pool.coerceAtLeast(0.0)) / remainingDays
+        return (pool + amount).coerceAtLeast(0.0) - pool.coerceAtLeast(0.0)
     }
 }

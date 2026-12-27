@@ -24,8 +24,8 @@ android {
         applicationId = "com.ricky688.vibefinance"
         minSdk = 24
         targetSdk = 36
-        versionCode = 273
-        versionName = "1.6.60"
+        versionCode = 282
+        versionName = "1.6.69"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
         manifestPlaceholders["githubDistribution"] = false
@@ -186,4 +186,8 @@ dependencies {
 
   // OpenStreetMap (OSM)
   implementation("org.maplibre.gl:android-sdk:13.7.1")
+
+  // On-device Receipt OCR (ML Kit Chinese + Latin bundled) & EXIF rotation
+  implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+  implementation("androidx.exifinterface:exifinterface:1.4.2")
 }

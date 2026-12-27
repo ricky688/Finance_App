@@ -101,7 +101,7 @@ object HeatmapCalculator {
         weeksCount: Int = 16
     ): HeatmapMatrix {
         val validTxs = transactions.filter {
-            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0
+            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && (it.amount > 0 || it.isReimbursement)
         }
 
         // Group spending & count by date
@@ -110,8 +110,11 @@ object HeatmapCalculator {
         validTxs.forEach { tx ->
             val date = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
             daySpentMap[date] = (daySpentMap[date] ?: 0.0) + tx.amount
-            dayTxCountMap[date] = (dayTxCountMap[date] ?: 0) + 1
+            if (!tx.isReimbursement) {
+                dayTxCountMap[date] = (dayTxCountMap[date] ?: 0) + 1
+            }
         }
+        daySpentMap.replaceAll { _, value -> value.coerceAtLeast(0.0) }
 
         // 16-week date grid ending on current week's Sunday
         val endOfCurrentWeek = today.plusDays((7 - today.dayOfWeek.value).toLong())
@@ -330,13 +333,19 @@ private fun HeroStreakCard(
     val glowColor = Color(0xFFF59E0B) // Amber Glow for Streaks
     val syncGreen = Color(0xFF10B981)
     val motion = LocalExperience.current.motion
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val streakAlreadyEntered = seen?.revealed?.get("daily-heatmap-streak") == true
     val flameTilt = remember { Animatable(0f) }
     val flameScale = remember { Animatable(1f) }
     val syncRipple = remember { Animatable(0f) }
-    val statsEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
-    val pillTwoEntrance = remember { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
+    val statsEntrance = remember(seen) {
+        Animatable(if (motion == MotionLevel.MINIMAL || streakAlreadyEntered) 1f else 0f)
+    }
+    val pillTwoEntrance = remember(seen) {
+        Animatable(if (motion == MotionLevel.MINIMAL || streakAlreadyEntered) 1f else 0f)
+    }
 
-    EntranceEffect(matrix.currentStreak, motion) {
+    EntranceEffect(motion, seen) {
         when (motion) {
             MotionLevel.MINIMAL -> {
                 statsEntrance.snapTo(1f)
@@ -344,38 +353,44 @@ private fun HeroStreakCard(
                 flameTilt.snapTo(0f)
                 flameScale.snapTo(1f)
                 syncRipple.snapTo(0f)
+                seen?.revealed?.set("daily-heatmap-streak", true)
             }
             MotionLevel.REDUCED -> {
-                launch { statsEntrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
-                delay(50L)
-                pillTwoEntrance.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+                if (statsEntrance.value < 1f) {
+                    launch { statsEntrance.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+                    delay(100L)
+                    pillTwoEntrance.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+                }
+                seen?.revealed?.set("daily-heatmap-streak", true)
             }
             MotionLevel.FULL -> {
+                if (statsEntrance.value >= 1f && pillTwoEntrance.value >= 1f) return@EntranceEffect
                 launch {
-                    delay(60L)
-                    statsEntrance.animateTo(1f, VibeMotion.defaultSpatial())
+                    delay(110L)
+                    statsEntrance.animateTo(1f, VibeMotion.slowSpatial())
                 }
                 launch {
-                    delay(140L)
-                    pillTwoEntrance.animateTo(1f, VibeMotion.defaultSpatial())
+                    delay(240L)
+                    pillTwoEntrance.animateTo(1f, VibeMotion.slowSpatial())
                 }
                 launch {
-                    delay(220L)
+                    delay(360L)
                     syncRipple.snapTo(0f)
-                    syncRipple.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+                    syncRipple.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
                     syncRipple.snapTo(0f)
                 }
                 if (matrix.currentStreak > 0) {
-                    delay(180L)
+                    delay(260L)
                     launch {
-                        flameScale.animateTo(1.22f, tween(130, easing = FastOutSlowInEasing))
-                        flameScale.animateTo(1f, VibeMotion.fastSpatial())
+                        flameScale.animateTo(1.24f, tween(180, easing = FastOutSlowInEasing))
+                        flameScale.animateTo(1f, VibeMotion.defaultSpatial())
                     }
-                    flameTilt.animateTo(-11f, tween(95, easing = FastOutSlowInEasing))
-                    flameTilt.animateTo(9f, tween(115, easing = FastOutSlowInEasing))
-                    flameTilt.animateTo(-4f, tween(95, easing = FastOutSlowInEasing))
-                    flameTilt.animateTo(0f, VibeMotion.fastSpatial())
+                    flameTilt.animateTo(-11f, tween(140, easing = FastOutSlowInEasing))
+                    flameTilt.animateTo(9f, tween(160, easing = FastOutSlowInEasing))
+                    flameTilt.animateTo(-4f, tween(130, easing = FastOutSlowInEasing))
+                    flameTilt.animateTo(0f, VibeMotion.defaultSpatial())
                 }
+                seen?.revealed?.set("daily-heatmap-streak", true)
             }
         }
     }
@@ -492,7 +507,7 @@ private fun HeroStreakCard(
                         modifier = Modifier.graphicsLayer {
                             val p = statsEntrance.value
                             alpha = p.coerceIn(0f, 1f)
-                            translationY = (1f - p) * 10.dp.toPx()
+                            translationY = if (motion == MotionLevel.FULL) (1f - p) * 12.dp.toPx() else 0f
                         }
                     )
                 }
@@ -508,10 +523,12 @@ private fun HeroStreakCard(
                         modifier = Modifier.graphicsLayer {
                             val p = statsEntrance.value
                             alpha = p.coerceIn(0f, 1f)
-                            val s = 0.9f + 0.1f * p
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - p) * 8.dp.toPx()
+                            if (motion == MotionLevel.FULL) {
+                                val s = 0.9f + 0.1f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - p) * 10.dp.toPx()
+                            }
                         }
                     ) {
                         Row(
@@ -541,10 +558,12 @@ private fun HeroStreakCard(
                         modifier = Modifier.graphicsLayer {
                             val p = pillTwoEntrance.value
                             alpha = p.coerceIn(0f, 1f)
-                            val s = 0.9f + 0.1f * p
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - p) * 8.dp.toPx()
+                            if (motion == MotionLevel.FULL) {
+                                val s = 0.9f + 0.1f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - p) * 10.dp.toPx()
+                            }
                         }
                     ) {
                         Row(
@@ -583,19 +602,34 @@ private fun HeatmapGridSection(
 ) {
     val scrollState = rememberScrollState()
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val gridAlreadyEntered = seen?.revealed?.get("daily-heatmap-grid") == true
     val weekCount = matrix.weeks.size
     val maxDiag = ((weekCount - 1).coerceAtLeast(0) + 6).coerceAtLeast(1)
-    val waveClock = remember(weekCount) {
-        Animatable(if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) 1f else 0f)
+    val waveClock = remember(weekCount, seen) {
+        Animatable(
+            if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || gridAlreadyEntered) 1f else 0f
+        )
     }
     val waveEasing = remember { CubicBezierEasing(0.34f, 1.32f, 0.64f, 1f) }
-    EntranceEffect(motion, weekCount) {
+    EntranceEffect(motion, weekCount, seen) {
         when (motion) {
-            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> waveClock.snapTo(1f)
-            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED ->
-                waveClock.animateTo(1f, tween(durationMillis = 280, easing = FastOutSlowInEasing))
-            com.example.vibefinance.ui.preferences.MotionLevel.FULL ->
-                waveClock.animateTo(1f, tween(durationMillis = 760, easing = LinearEasing))
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> {
+                waveClock.snapTo(1f)
+                seen?.revealed?.set("daily-heatmap-grid", true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> {
+                if (waveClock.value < 1f) {
+                    waveClock.animateTo(1f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
+                }
+                seen?.revealed?.set("daily-heatmap-grid", true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
+                if (waveClock.value < 1f) {
+                    waveClock.animateTo(1f, tween(durationMillis = 980, easing = LinearEasing))
+                }
+                seen?.revealed?.set("daily-heatmap-grid", true)
+            }
         }
     }
 
@@ -676,7 +710,7 @@ private fun HeatmapGridSection(
                             week.forEachIndexed { dayIdx, dayData ->
                                 val diagRatio = (weekIdx + dayIdx).toFloat() / maxDiag.toFloat()
                                 val tileWaveModifier = Modifier.graphicsLayer {
-                                    val span = 0.34f
+                                    val span = 0.38f
                                     val start = diagRatio * (1f - span)
                                     val p = waveClock.value
                                     val localT = ((p - start) / span).coerceIn(0f, 1f)
@@ -873,9 +907,9 @@ private fun InspectionCalloutCard(
 ) {
     val daySpent = remember(transactions, date) {
         transactions.filter {
-            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0 &&
+            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && (it.amount > 0 || it.isReimbursement) &&
                     Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == date
-        }.sumOf { it.amount }
+        }.sumOf { it.amount }.coerceAtLeast(0.0)
     }
 
     val txCount = remember(transactions, date) {

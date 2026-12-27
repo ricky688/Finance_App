@@ -23,8 +23,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -132,15 +136,18 @@ fun SemanticMsIcon(
     pressed: Boolean = false,
     trigger: Int = 0,
     playOnEnter: Boolean = false,
-    enterDelayMs: Long = 70L,
+    enterDelayMs: Long = 120L,
+    entranceKey: String? = null,
 ) {
     val motion = LocalExperience.current.motion
     val density = LocalDensity.current.density
+    val tabEntrance = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
     val vector = ImageVector.vectorResource(kind.msDrawableRes(filled = selected && kind == SemanticIconKind.WALLET))
     val scope = rememberCoroutineScope()
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    var entered by androidx.compose.runtime.saveable.rememberSaveable(kind) { mutableStateOf(false) }
+    val alreadySeenInTab = entranceKey != null && tabEntrance?.revealed?.get(entranceKey) == true
+    var entered by androidx.compose.runtime.saveable.rememberSaveable(kind, entranceKey) { mutableStateOf(alreadySeenInTab) }
     val mainP = remember(kind) {
         Animatable(if (playOnEnter && !entered && motion == MotionLevel.FULL && kind == SemanticIconKind.TRENDING_UP) 0f else 1f)
     }
@@ -169,107 +176,137 @@ fun SemanticMsIcon(
         label = "msIconPressTilt",
     )
 
-    suspend fun playChoreography(initialDelay: Long) {
-        val settle = spring<Float>(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)
+    suspend fun playChoreography(initialDelay: Long, isEntrance: Boolean = false) {
+        val pace = if (isEntrance) 1.6f else 1f
+        fun scaled(ms: Int): Int = (ms * pace).toInt()
+        fun scaledDelay(ms: Long): Long = (ms * pace).toLong()
+        val settle = if (isEntrance) {
+            VibeMotion.slowSpatial()
+        } else {
+            spring<Float>(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)
+        }
         if (initialDelay > 0L) delay(initialDelay)
         when (kind) {
             SemanticIconKind.SAVINGS -> coroutineScope {
                 launch {
                     mainP.snapTo(1f)
-                    mainP.animateTo(0.86f, tween(90, easing = EaseOutQuart))
-                    mainP.animateTo(1.06f, tween(110, easing = EaseOutQuart))
+                    mainP.animateTo(0.86f, tween(scaled(90), easing = EaseOutQuart))
+                    mainP.animateTo(1.06f, tween(scaled(110), easing = EaseOutQuart))
                     mainP.animateTo(1f, settle)
                 }
                 launch {
                     partA.snapTo(-1.8f)
-                    partA.animateTo(0.6f, tween(130, easing = EaseOutQuart))
+                    partA.animateTo(0.6f, tween(scaled(130), easing = EaseOutQuart))
                     partA.animateTo(0f, settle)
                 }
                 launch {
-                    delay(120L)
-                    auxScale.animateTo(0.22f, tween(70))
-                    auxScale.animateTo(1f, tween(110, easing = EaseOutQuart))
+                    delay(scaledDelay(120L))
+                    auxScale.animateTo(0.22f, tween(scaled(70)))
+                    auxScale.animateTo(1f, tween(scaled(110), easing = EaseOutQuart))
                 }
             }
             SemanticIconKind.BANK -> coroutineScope {
+                // Stage 2 physical storytelling: columns rise sequentially and push the roof up,
+                // then the roof drops back under gravity onto the columns.
                 listOf(partA, partB, partC).forEachIndexed { idx, anim ->
                     launch {
-                        anim.snapTo(0.25f)
-                        delay(idx * 45L)
-                        anim.animateTo(1.08f, tween(150, easing = EaseOutQuart))
+                        anim.snapTo(0.22f)
+                        delay(idx * scaledDelay(50L))
+                        anim.animateTo(1.12f, tween(scaled(150), easing = EaseOutQuart))
                         anim.animateTo(1f, settle)
                     }
                 }
                 launch {
-                    delay(80L)
-                    spin.snapTo(-3.2f)
-                    spin.animateTo(0.4f, tween(140, easing = EaseOutQuart))
+                    delay(scaledDelay(70L))
+                    spin.snapTo(0f)
+                    spin.animateTo(-2.4f, tween(scaled(150), easing = EaseOutQuart))
+                    delay(scaledDelay(45L))
+                    spin.animateTo(0.55f, tween(scaled(110), easing = EaseOutQuart))
                     spin.animateTo(0f, settle)
                 }
             }
             SemanticIconKind.WALLET -> coroutineScope {
                 launch {
-                    partA.animateTo(0.75f, tween(110, easing = EaseOutQuart))
+                    partA.animateTo(0.75f, tween(scaled(110), easing = EaseOutQuart))
                     partA.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
                 }
                 launch {
-                    delay(40L)
-                    partB.animateTo(2.4f, tween(140, easing = EaseOutQuart))
-                    partB.animateTo(-0.5f, tween(100))
+                    delay(scaledDelay(40L))
+                    partB.animateTo(2.4f, tween(scaled(140), easing = EaseOutQuart))
+                    partB.animateTo(-0.5f, tween(scaled(100)))
                     partB.animateTo(0f, settle)
                 }
                 launch {
-                    delay(100L)
-                    auxScale.animateTo(0.7f, tween(80))
-                    auxScale.animateTo(1.38f, tween(120))
+                    delay(scaledDelay(100L))
+                    auxScale.animateTo(0.7f, tween(scaled(80)))
+                    auxScale.animateTo(1.38f, tween(scaled(120)))
                     auxScale.animateTo(1f, settle)
                 }
             }
             SemanticIconKind.CREDIT_CARD -> coroutineScope {
+                // Stage 2 physical storytelling: contactless NFC tap tilt + expanding wave ripples.
                 launch {
-                    spin.snapTo(-11f)
-                    spin.animateTo(2.5f, tween(150, easing = EaseOutQuart))
+                    spin.snapTo(0f)
+                    spin.animateTo(-16f, tween(scaled(130), easing = EaseOutQuart))
+                    spin.animateTo(3f, tween(scaled(150), easing = EaseOutQuart))
                     spin.animateTo(0f, settle)
                 }
                 launch {
-                    partA.snapTo(-5.0f)
-                    partA.animateTo(1.0f, tween(220, easing = EaseOutQuart))
+                    partA.snapTo(-4.5f)
+                    partA.animateTo(0.8f, tween(scaled(220), easing = EaseOutQuart))
                     partA.animateTo(0f, settle)
+                }
+                launch {
+                    delay(scaledDelay(85L))
+                    partB.snapTo(0.01f)
+                    partB.animateTo(1f, tween(scaled(340), easing = LinearEasing))
+                    partB.snapTo(0f)
                 }
             }
             SemanticIconKind.TRENDING_UP -> coroutineScope {
                 mainP.snapTo(0f)
                 auxScale.snapTo(0.55f)
-                launch { mainP.animateTo(1f, tween(340, easing = LinearEasing)) }
+                launch { mainP.animateTo(1f, tween(scaled(340), easing = LinearEasing)) }
                 launch {
-                    delay(210L)
-                    auxScale.animateTo(1.28f, tween(120, easing = EaseOutQuart))
+                    delay(scaledDelay(210L))
+                    auxScale.animateTo(1.28f, tween(scaled(120), easing = EaseOutQuart))
                     auxScale.animateTo(1f, settle)
                 }
             }
             SemanticIconKind.HISTORY -> coroutineScope {
                 launch {
                     spin.snapTo(0f)
-                    spin.animateTo(-360f, tween(540, easing = OvershootSpin))
+                    spin.animateTo(-360f, tween(if (isEntrance) 640 else 540, easing = OvershootSpin))
                     spin.snapTo(0f)
                 }
                 launch {
                     partA.snapTo(0f)
-                    partA.animateTo(-52f, tween(160, easing = EaseOutQuart))
+                    partA.animateTo(-52f, tween(scaled(160), easing = EaseOutQuart))
                     partA.animateTo(0f, settle)
                 }
             }
             SemanticIconKind.EDIT -> coroutineScope {
+                // Stage 2 physical storytelling: pencil dips onto paper and writes two crisp strokes
+                // with a live ink trail before lifting smoothly back to rest.
                 launch {
                     spin.snapTo(0f)
-                    spin.animateTo(-14f, tween(90, easing = EaseOutQuart))
-                    spin.animateTo(6f, tween(100, easing = EaseOutQuart))
-                    spin.animateTo(-3f, tween(80, easing = EaseOutQuart))
+                    spin.animateTo(-18f, tween(scaled(80), easing = EaseOutQuart))
+                    spin.animateTo(-8f, tween(scaled(95), easing = EaseOutQuart))
+                    spin.animateTo(-16f, tween(scaled(95), easing = EaseOutQuart))
                     spin.animateTo(0f, settle)
                 }
                 launch {
-                    partA.animateTo(1.4f, tween(110, easing = EaseOutQuart))
+                    partA.snapTo(0f)
+                    partA.animateTo(2.4f, tween(scaled(115), easing = EaseOutQuart))
+                    partA.animateTo(0.9f, tween(scaled(75), easing = EaseOutQuart))
+                    partA.animateTo(3.0f, tween(scaled(105), easing = EaseOutQuart))
                     partA.animateTo(0f, settle)
+                }
+                launch {
+                    partB.snapTo(0f)
+                    partB.animateTo(1f, tween(scaled(240), easing = EaseOutQuart))
+                    delay(scaledDelay(70L))
+                    partB.animateTo(0f, tween(scaled(140), easing = EaseOutQuart))
                 }
             }
         }
@@ -285,16 +322,26 @@ fun SemanticMsIcon(
             auxScale.snapTo(1f); spin.snapTo(0f)
         }
     }
-    com.example.vibefinance.ui.common.EntranceEffect(kind, selected, trigger, motion, playOnEnter) {
+    com.example.vibefinance.ui.common.EntranceEffect(kind, selected, trigger, motion, playOnEnter, entranceKey, tabEntrance) {
         val enteringSelect = selected && !wasSelected
         val triggered = trigger != lastTrigger
-        val firstEnter = playOnEnter && !entered
+        val seenInTab = entranceKey != null && tabEntrance?.revealed?.get(entranceKey) == true
+        val firstEnter = playOnEnter && !entered && !seenInTab
         wasSelected = selected
         lastTrigger = trigger
-        if (playOnEnter) entered = true
+        if (playOnEnter) {
+            entered = true
+            if (entranceKey != null) tabEntrance?.revealed?.set(entranceKey, true)
+        }
         if (motion == MotionLevel.FULL && (enteringSelect || triggered || firstEnter)) {
             activeJob?.cancel()
-            activeJob = scope.launch { playChoreography(if (firstEnter) enterDelayMs else 0L) }
+            val isEntrance = firstEnter && !enteringSelect && !triggered
+            activeJob = scope.launch {
+                playChoreography(
+                    initialDelay = if (firstEnter) enterDelayMs else 0L,
+                    isEntrance = isEntrance,
+                )
+            }
         }
     }
 
@@ -363,16 +410,39 @@ fun SemanticMsIcon(
             SemanticIconKind.CREDIT_CARD -> if (layerCount >= 2) {
                 val frame = remember(vector) { msVectorLayer(vector, 0) }
                 val stripe = remember(vector) { msVectorLayer(vector, 1) }
-                Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value + pressTilt }) {
-                    Icon(frame, null, Modifier.fillMaxSize(), tint = tint)
-                    Box(Modifier.fillMaxSize().drawWithContent {
-                        clipRect(left = 80f / 960f * size.width, right = 880f / 960f * size.width) {
-                            this@drawWithContent.drawContent()
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    drawContent()
+                    val wave = partB.value
+                    if (wave > 0.01f && wave < 0.99f) {
+                        val origin = Offset(size.width * 0.84f, size.height * 0.18f)
+                        listOf(0f, 0.28f).forEach { offset ->
+                            val local = ((wave - offset) / 0.72f).coerceIn(0f, 1f)
+                            if (local > 0.01f && local < 0.99f) {
+                                val r = size.minDimension * (0.14f + 0.28f * local)
+                                drawArc(
+                                    color = tint.copy(alpha = (1f - local) * 0.85f),
+                                    startAngle = -75f,
+                                    sweepAngle = 70f,
+                                    useCenter = false,
+                                    topLeft = Offset(origin.x - r, origin.y - r),
+                                    size = Size(r * 2f, r * 2f),
+                                    style = Stroke(width = size.minDimension * 0.075f, cap = StrokeCap.Round)
+                                )
+                            }
                         }
-                    }) {
-                        Icon(stripe, null, Modifier.fillMaxSize().graphicsLayer {
-                            translationX = partA.value * density
-                        }, tint = tint)
+                    }
+                }) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin.value + pressTilt }) {
+                        Icon(frame, null, Modifier.fillMaxSize(), tint = tint)
+                        Box(Modifier.fillMaxSize().drawWithContent {
+                            clipRect(left = 80f / 960f * size.width, right = 880f / 960f * size.width) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }) {
+                            Icon(stripe, null, Modifier.fillMaxSize().graphicsLayer {
+                                translationX = partA.value * density
+                            }, tint = tint)
+                        }
                     }
                 }
             }
@@ -405,11 +475,28 @@ fun SemanticMsIcon(
                 }
             }
             SemanticIconKind.EDIT -> {
-                Icon(vector, null, Modifier.fillMaxSize().graphicsLayer {
-                    transformOrigin = TransformOrigin(140f / 960f, 820f / 960f)
-                    rotationZ = spin.value + pressTilt
-                    translationX = partA.value * density
-                }, tint = tint)
+                Box(Modifier.fillMaxSize().drawWithContent {
+                    val ink = partB.value.coerceIn(0f, 1f)
+                    if (ink > 0.02f) {
+                        val y = size.height * 0.88f
+                        val startX = size.width * 0.14f
+                        val endX = startX + size.width * 0.56f * ink
+                        drawLine(
+                            color = tint.copy(alpha = ink * 0.85f),
+                            start = Offset(startX, y),
+                            end = Offset(endX, y),
+                            strokeWidth = size.minDimension * 0.085f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    drawContent()
+                }) {
+                    Icon(vector, null, Modifier.fillMaxSize().graphicsLayer {
+                        transformOrigin = TransformOrigin(140f / 960f, 820f / 960f)
+                        rotationZ = spin.value + pressTilt
+                        translationX = partA.value * density
+                    }, tint = tint)
+                }
             }
         }
     }

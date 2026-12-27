@@ -479,27 +479,6 @@ internal fun TransactionDetailPage(
                         }
                     }
                 }
-                AnimatedVisibility(
-                    visible = !editing,
-                    enter = fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()) +
-                        scaleIn(com.example.vibefinance.theme.VibeMotion.fastSpatial(), initialScale = 0.6f),
-                    exit = fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
-                        scaleOut(com.example.vibefinance.theme.VibeMotion.fastSpatial(), targetScale = 0.6f)
-                ) {
-                    Row {
-                        IconButton(
-                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onEdit(currentTx) },
-                            modifier = Modifier.testTag("DetailEditButton")
-                        ) { Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.btn_edit)) }
-                        IconButton(
-                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); showDeleteConfirm = true },
-                            modifier = Modifier.testTag("DetailDeleteButton")
-                        ) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = stringResource(R.string.btn_delete),
-                                tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
             }
 
             AnimatedContent(
@@ -998,19 +977,19 @@ internal fun TransactionDetailPage(
                             ) {
                                 Column(
                                     Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
-                                        .padding(top = 8.dp, bottom = 24.dp),
+                                        .padding(top = 8.dp, bottom = 96.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) { heroSection(); locationSection() }
                                 Column(
                                     Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())
-                                        .padding(top = 8.dp, bottom = 24.dp),
+                                        .padding(top = 8.dp, bottom = 96.dp),
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) { infoSection() }
                             }
                         } else {
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                    .padding(horizontal = contentHorizontalPadding).padding(top = 8.dp, bottom = 24.dp),
+                                    .padding(horizontal = contentHorizontalPadding).padding(top = 8.dp, bottom = 96.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) { heroSection(); locationSection(); infoSection() }
                         }
@@ -1019,31 +998,100 @@ internal fun TransactionDetailPage(
             }
         }
 
-        // Edit mode: M3 Expressive floating toolbar with Cancel / Save.
-        AnimatedVisibility(
-            visible = editing && editUi != null,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-            enter = fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()) +
-                slideInVertically(com.example.vibefinance.theme.VibeMotion.defaultSpatial()) { it },
-            exit = fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
-                slideOutVertically(com.example.vibefinance.theme.VibeMotion.defaultSpatial()) { it }
+        // Unified M3 Expressive 1.5.0 Floating Toolbar: seamlessly transitions between View and Edit actions.
+        val isEditingMode = editing && editUi != null
+        val canQuickSplitOrReimburse = isExpense && !isReimbursement && !currentTx.isBalanceAdjustment &&
+            currentTx.timestamp <= System.currentTimeMillis()
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp)
         ) {
-            val ui = editUi
-            HorizontalFloatingToolbar(expanded = true, modifier = Modifier.testTag("TransactionEditToolbar")) {
-                CompletePressTextButton(
-                    enabled = ui?.busy != true,
-                    onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onCancelEdit() },
-                    shapes = AppButtonDefaults.shapes()
-                ) { Text(stringResource(R.string.btn_cancel)) }
-                Spacer(Modifier.width(8.dp))
-                CompletePressButton(
-                    enabled = ui?.canSave == true,
-                    onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); ui?.save?.invoke() },
-                    shapes = AppButtonDefaults.shapes(),
-                    modifier = Modifier.testTag("EditTransactionSave")
-                ) {
-                    if (ui?.busy == true) LoadingIndicator(Modifier.size(24.dp))
-                    else Text(stringResource(R.string.btn_save))
+            AnimatedContent(
+                targetState = isEditingMode,
+                transitionSpec = {
+                    (fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()) +
+                        scaleIn(com.example.vibefinance.theme.VibeMotion.fastSpatial(), initialScale = 0.92f))
+                        .togetherWith(
+                            fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()) +
+                                scaleOut(com.example.vibefinance.theme.VibeMotion.fastEffects(), targetScale = 0.92f)
+                        )
+                },
+                label = "transactionFloatingToolbarMode"
+            ) { inEdit ->
+                if (inEdit) {
+                    val ui = editUi
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                        modifier = Modifier.testTag("TransactionEditToolbar")
+                    ) {
+                        CompletePressTextButton(
+                            enabled = ui?.busy != true,
+                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onCancelEdit() },
+                            shapes = AppButtonDefaults.shapes()
+                        ) { Text(stringResource(R.string.btn_cancel)) }
+                        Spacer(Modifier.width(8.dp))
+                        CompletePressButton(
+                            enabled = ui?.canSave == true,
+                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); ui?.save?.invoke() },
+                            shapes = AppButtonDefaults.shapes(),
+                            modifier = Modifier.testTag("EditTransactionSave")
+                        ) {
+                            if (ui?.busy == true) LoadingIndicator(Modifier.size(24.dp))
+                            else Text(stringResource(R.string.btn_save))
+                        }
+                    }
+                } else {
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+                        modifier = Modifier.testTag("TransactionViewToolbar")
+                    ) {
+                        IconButton(
+                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); showDeleteConfirm = true },
+                            modifier = Modifier.testTag("DetailDeleteButton")
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = stringResource(R.string.btn_delete),
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        if (canQuickSplitOrReimburse) {
+                            IconButton(
+                                onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); showSplitSheet = true }
+                            ) {
+                                Icon(
+                                    Icons.Default.GroupAdd,
+                                    contentDescription = stringResource(R.string.split_bill_action),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (onRecordReimbursement != null) {
+                                IconButton(
+                                    onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); showQuickMoneyBack = true }
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.AssignmentReturn,
+                                        contentDescription = stringResource(R.string.reimbursement_short_action),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        CompletePressButton(
+                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onEdit(currentTx) },
+                            shapes = AppButtonDefaults.shapes(),
+                            modifier = Modifier.testTag("DetailEditButton")
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.btn_edit), fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }

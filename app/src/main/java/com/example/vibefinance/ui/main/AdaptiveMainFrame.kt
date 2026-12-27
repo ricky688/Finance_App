@@ -396,15 +396,7 @@ private fun RailUtilities(
 ) {
     val view = LocalView.current
     val colors = MaterialTheme.colorScheme
-    val motion = LocalExperience.current.motion
-    val scope = rememberCoroutineScope()
-    val privacyBlink = remember { Animatable(1f) }
-    val settingsRotation = remember { Animatable(0f) }
-    val themeRotation by animateFloatAsState(
-        targetValue = if (dark) 180f else 0f,
-        animationSpec = if (motion == MotionLevel.MINIMAL) snap() else VibeMotion.defaultSpatial(),
-        label = "railThemeRotation"
-    )
+    var settingsTrigger by remember { mutableIntStateOf(0) }
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = colors.surfaceContainer,
@@ -415,28 +407,20 @@ private fun RailUtilities(
                 val label = stringResource(if (hidden) R.string.privacy_show_amounts else R.string.privacy_hide_amounts)
                 RailUtility("RailTogglePrivacy", label, {
                     VibeHaptics.selection(view)
-                    if (motion == MotionLevel.FULL) {
-                        scope.launch {
-                            privacyBlink.animateTo(0.25f, VibeMotion.fastSpatial())
-                            privacyBlink.animateTo(1f, VibeMotion.defaultSpatial())
-                        }
-                    }
                     onPrivacy()
                 }, active = hidden) {
-                    Icon(
-                        ImageVector.vectorResource(if (hidden) R.drawable.ms_visibility_off_outlined else R.drawable.ms_visibility_outlined),
-                        label,
-                        modifier = Modifier.graphicsLayer { scaleY = privacyBlink.value }
+                    com.example.vibefinance.ui.components.PrivacyVisibilityMsIcon(
+                        hidden = hidden,
+                        contentDescription = label
                     )
                 }
             }
             if (onTheme != null) {
                 val label = stringResource(if (dark) R.string.theme_light else R.string.theme_dark)
                 RailUtility("RailToggleTheme", label, { VibeHaptics.selection(view); onTheme() }) {
-                    Icon(
-                        ImageVector.vectorResource(if (dark) R.drawable.ms_light_mode_outlined else R.drawable.ms_dark_mode_outlined),
-                        label,
-                        modifier = Modifier.graphicsLayer { rotationZ = themeRotation }
+                    com.example.vibefinance.ui.components.ThemeModeMsIcon(
+                        isDark = dark,
+                        contentDescription = label
                     )
                 }
             }
@@ -451,17 +435,13 @@ private fun RailUtilities(
             }
             val label = stringResource(R.string.settings_title)
             RailUtility("RailSettings", label, {
-                if (motion == MotionLevel.FULL) {
-                    scope.launch {
-                        settingsRotation.animateTo(settingsRotation.value + 45f, VibeMotion.fastSpatial())
-                    }
-                }
+                VibeHaptics.lightTick(view)
+                settingsTrigger++
                 onSettings()
             }) {
-                Icon(
-                    ImageVector.vectorResource(R.drawable.ms_settings_outlined),
-                    label,
-                    modifier = Modifier.graphicsLayer { rotationZ = settingsRotation.value }
+                com.example.vibefinance.ui.components.SettingsGearMsIcon(
+                    trigger = settingsTrigger,
+                    contentDescription = label
                 )
             }
         }

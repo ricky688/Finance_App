@@ -21,7 +21,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class IconShapeModeTest {
     @Test
-    fun catalogUsesOnlyTheRequestedOfficialLibraryShapes() {
+    fun catalogIncludesAll35OfficialMaterialShapes() {
         val expected = listOf(
             MaterialShapes.Circle, MaterialShapes.Square, MaterialShapes.Slanted,
             MaterialShapes.Arch, MaterialShapes.SemiCircle, MaterialShapes.Oval, MaterialShapes.Pill,
@@ -31,14 +31,14 @@ class IconShapeModeTest {
             MaterialShapes.Cookie4Sided, MaterialShapes.Cookie6Sided, MaterialShapes.Cookie7Sided,
             MaterialShapes.Cookie9Sided, MaterialShapes.Cookie12Sided,
             MaterialShapes.Clover4Leaf, MaterialShapes.Clover8Leaf,
-            MaterialShapes.Ghostish, MaterialShapes.Bun
+            MaterialShapes.Burst, MaterialShapes.SoftBurst,
+            MaterialShapes.Boom, MaterialShapes.SoftBoom,
+            MaterialShapes.Flower, MaterialShapes.Puffy, MaterialShapes.PuffyDiamond,
+            MaterialShapes.Ghostish, MaterialShapes.PixelCircle, MaterialShapes.PixelTriangle,
+            MaterialShapes.Bun, MaterialShapes.Heart
         )
+        assertEquals(35, expected.size)
         assertEquals(expected, IconShapeMode.roundedModes.map { it.materialShape })
-        val excluded = listOf(MaterialShapes.Burst, MaterialShapes.SoftBurst, MaterialShapes.Boom,
-            MaterialShapes.SoftBoom, MaterialShapes.Flower, MaterialShapes.Puffy,
-            MaterialShapes.PuffyDiamond, MaterialShapes.PixelCircle, MaterialShapes.PixelTriangle,
-            MaterialShapes.Heart)
-        assertTrue(expected.none { it in excluded })
     }
 
     @Test
@@ -51,11 +51,11 @@ class IconShapeModeTest {
             "ROUNDED_HEXAGON" to IconShapeMode.CLAMSHELL,
             "EGG" to IconShapeMode.OVAL,
             "SHIELD" to IconShapeMode.ARCH,
-            "STAR" to IconShapeMode.COOKIE_4,
-            "FLOWER" to IconShapeMode.COOKIE_4,
-            "PUFFY" to IconShapeMode.COOKIE_4,
-            "PUFFY_DIAMOND" to IconShapeMode.COOKIE_4,
-            "HEART" to IconShapeMode.COOKIE_4
+            "STAR" to IconShapeMode.SOFT_BURST,
+            "FLOWER" to IconShapeMode.FLOWER,
+            "PUFFY" to IconShapeMode.PUFFY,
+            "PUFFY_DIAMOND" to IconShapeMode.PUFFY_DIAMOND,
+            "HEART" to IconShapeMode.HEART
         )
         migration.forEach { (old, new) -> assertEquals(new, IconShapeMode.fromStoredName(old)) }
         IconShapeMode.entries.forEach { assertEquals(it, IconShapeMode.fromStoredName(it.name)) }

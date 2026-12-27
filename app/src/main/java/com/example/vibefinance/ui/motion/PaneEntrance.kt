@@ -24,15 +24,15 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val ENTER_STEP_MS = 45L
+private const val ENTER_STEP_MS = 60L
 private const val EXIT_STEP_MS = 15L
 private const val SECTION_EXIT_MS = 110L
 private const val SURFACE_EXIT_MS = 70L
 
 /**
  * Staggered content entrance and exit for an add/edit page shown on the right side of a large
- * screen. Sections ([paneEntrance]) rise 24dp and fade in one after another; closing plays the
- * reverse stagger (last section first), rising upward 24dp while fading, then the page surface fades.
+ * screen. Sections ([paneEntrance]) rise 28dp and fade in one after another; closing plays the
+ * reverse stagger (last section first), rising upward 28dp while fading, then the page surface fades.
  */
 @Stable
 class PaneEntranceState internal constructor(
@@ -72,9 +72,9 @@ class PaneEntranceState internal constructor(
 val LocalPaneEntrance = staticCompositionLocalOf<PaneEntranceState?> { null }
 
 /**
- * One section of a staggered pane: enters at `index x 45ms` rising upward from +24dp -> 0dp,
- * and on close leaves quickly in reverse order (last section first, 15ms apart), moving upward
- * 24dp (0dp -> -24dp) with fast effects while fading. Runs on the GPU layer only.
+ * One section of a staggered pane: enters at `index x 60ms` rising upward from +28dp -> 0dp with
+ * unhurried M3E slow springs, and on close leaves quickly in reverse order (last section first,
+ * 15ms apart), moving upward 28dp (0dp -> -28dp) with fast effects while fading. Runs on the GPU layer only.
  */
 @Composable
 fun Modifier.paneEntrance(index: Int): Modifier {
@@ -84,7 +84,7 @@ fun Modifier.paneEntrance(index: Int): Modifier {
     val alreadySettled = minimal || index in state.played
     val alphaAnim = remember { Animatable(if (alreadySettled) 1f else 0f) }
     val offsetFraction = remember { Animatable(if (alreadySettled) 0f else 1f) }
-    val travel = with(LocalDensity.current) { 24.dp.toPx() }
+    val travel = with(LocalDensity.current) { 28.dp.toPx() }
     LaunchedEffect(state.exiting) {
         if (minimal) return@LaunchedEffect
         if (state.exiting) {
@@ -94,11 +94,11 @@ fun Modifier.paneEntrance(index: Int): Modifier {
                 launch { offsetFraction.animateTo(-1f, VibeMotion.fastEffects()) }
             }
         } else if (alphaAnim.value < 1f || offsetFraction.value != 0f) {
-            if (index !in state.played) delay(index * ENTER_STEP_MS)
+            if (index > 0 && index !in state.played) delay(index * ENTER_STEP_MS)
             state.played += index
             coroutineScope {
-                launch { alphaAnim.animateTo(1f, VibeMotion.defaultSpatial()) }
-                launch { offsetFraction.animateTo(0f, VibeMotion.defaultSpatial()) }
+                launch { alphaAnim.animateTo(1f, VibeMotion.slowEffects()) }
+                launch { offsetFraction.animateTo(0f, VibeMotion.slowSpatial()) }
             }
         }
     }
@@ -133,7 +133,7 @@ fun StaggeredPane(
             delay(state.sectionsExitMs)
             surface.animateTo(0f, VibeMotion.fastEffects())
         } else {
-            surface.animateTo(1f, VibeMotion.fastEffects())
+            surface.animateTo(1f, VibeMotion.slowEffects())
         }
     }
     if (!enabled) {

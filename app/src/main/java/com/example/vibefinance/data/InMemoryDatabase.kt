@@ -33,6 +33,8 @@ object InMemoryDatabase {
     val transactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
     val budgets = MutableStateFlow<List<BudgetEntity>>(emptyList())
     val subscriptions = MutableStateFlow<List<SubscriptionEntity>>(emptyList())
+    private val budgetUpdatedAt = mutableMapOf<String, Long>()
+    private val subscriptionUpdatedAt = mutableMapOf<Long, Long>()
     val categoryMergeRules = MutableStateFlow(CategoryMergeRules())
     val discountShops = MutableStateFlow<List<DiscountShop>>(emptyList())
     val notificationTemplates = MutableStateFlow<List<NotificationTemplate>>(emptyList())
@@ -272,6 +274,8 @@ object InMemoryDatabase {
         transactions.value = emptyList()
         budgets.value = emptyList()
         subscriptions.value = emptyList()
+        budgetUpdatedAt.clear()
+        subscriptionUpdatedAt.clear()
         discountShops.value = emptyList()
         cashbackRules.value = emptyMap()
         categoryLimits.value = emptyMap()
@@ -324,6 +328,7 @@ object InMemoryDatabase {
                     if (it.id == expected.id) it.copy(nextPaymentDate = advanced, isPaid = false) else it
                 }
                 subscriptions.value = nextSubscriptions
+                subscriptionUpdatedAt[expected.id] = now
                 persistToDisk()
                 return@synchronized true
             }
@@ -345,6 +350,7 @@ object InMemoryDatabase {
         val id = nextSubscriptionId++
         val newSub = categoryMergeRules.value.normalize(sub.copy(id = id))
         subscriptions.update { it + newSub }
+        subscriptionUpdatedAt[id] = System.currentTimeMillis()
         persistToDisk()
         id
     }
@@ -355,6 +361,7 @@ object InMemoryDatabase {
         subscriptions.update { list ->
             list.map { if (it.id == sub.id) normalized else it }
         }
+        subscriptionUpdatedAt[sub.id] = System.currentTimeMillis()
         persistToDisk()
     }
 
@@ -362,6 +369,7 @@ object InMemoryDatabase {
         subscriptions.update { list ->
             list.filter { it.id != sub.id }
         }
+        subscriptionUpdatedAt.remove(sub.id)
         persistToDisk()
     }
 
@@ -386,6 +394,7 @@ object InMemoryDatabase {
             timestamp = now, accountId = account.id, description = "Subscription: ${expected.name}",
             groupId = "subscription_renewal:${expected.id}:$nextTransactionId", sourceWasCreditCard = account.type == AccountType.CC)
         val schedule = subscriptions.value.map { if (it.id == expected.id) updated else it }
+        subscriptionUpdatedAt[expected.id] = now
         publishTransactionBatch(emptyList(), listOf(charge), transactions.value + charge, now, nextTransactionId + 1, schedule)
     }
 
@@ -442,6 +451,7 @@ object InMemoryDatabase {
             }
         }
 
+        subscriptionUpdatedAt[subscriptionId] = now
         persistToDisk(
             accountsSnapshot = nextAccounts,
             transactionsSnapshot = nextTxs,
@@ -1326,6 +1336,7 @@ object InMemoryDatabase {
                 list + budget
             }
         }
+        budgetUpdatedAt[budget.id] = System.currentTimeMillis()
         persistToDisk()
     }
 
@@ -1337,6 +1348,7 @@ object InMemoryDatabase {
             require(current.startDate == startDate && current.endDate == endDate) { "Budget period has changed" }
             val updated = current.copy(categoryBudgetsJson = BudgetEntity.encodeCategoryBudgets(limits))
             val replacement = budgets.value.map { if (it.id == current.id) updated else it }
+            budgetUpdatedAt[current.id] = System.currentTimeMillis()
             persistToDisk(budgetsSnapshot = replacement, throwOnFailure = true)
             budgets.value = replacement
         }
@@ -1346,6 +1358,7 @@ object InMemoryDatabase {
         val current = budgets.value.single { it.id == "ACTIVE_PERIOD" }
         require(current.startDate == startDate && current.endDate == endDate) { "Budget period has changed" }
         val replacement = budgets.value.map { if (it.id == current.id) it.copy(estimatedIncome = amount) else it }
+        budgetUpdatedAt[current.id] = System.currentTimeMillis()
         persistToDisk(budgetsSnapshot = replacement, throwOnFailure = true)
         budgets.value = replacement
     }
@@ -1502,6 +1515,7 @@ object InMemoryDatabase {
                 if (b.categoryBudgetsJson != "{}") {
                     obj.put("categoryBudgetsJson", b.categoryBudgetsJson)
                 }
+                budgetUpdatedAt[b.id]?.takeIf { it > 0L }?.let { obj.put("updatedAt", it) }
                 budgetsArr.put(obj)
             }
             root.put("budgets", budgetsArr)
@@ -1521,6 +1535,10 @@ object InMemoryDatabase {
                 obj.put("isPaid", s.isPaid)
                 obj.put("isAutoPaid", s.isAutoPaid)
                 s.lastPaidDate?.let { obj.put("lastPaidDate", it) }
+                s.iconPackageName?.takeIf { it.isNotBlank() }?.let { obj.put("iconPackageName", it) }
+                s.billingChannel?.takeIf { it.isNotBlank() }?.let { obj.put("billingChannel", it) }
+                s.billingChannelCustom?.takeIf { it.isNotBlank() }?.let { obj.put("billingChannelCustom", it) }
+                subscriptionUpdatedAt[s.id]?.takeIf { it > 0L }?.let { obj.put("updatedAt", it) }
                 subsArr.put(obj)
             }
             root.put("subscriptions", subsArr)
@@ -1611,6 +1629,8 @@ object InMemoryDatabase {
         transactionDeletions = emptyMap()
         budgets.value = emptyList()
         subscriptions.value = emptyList()
+        budgetUpdatedAt.clear()
+        subscriptionUpdatedAt.clear()
         discountShops.value = emptyList()
         notificationTemplates.value = emptyList()
         categoryLimits.value = emptyMap()
@@ -1758,13 +1778,16 @@ object InMemoryDatabase {
             if (root.has("budgets")) {
                 val arr = root.getJSONArray("budgets")
                 val list = mutableListOf<BudgetEntity>()
+                budgetUpdatedAt.clear()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     val rolloverStr = obj.optString("rolloverMode", RolloverMode.DISTRIBUTE_EVENLY.name)
                     val rollover = runCatching { RolloverMode.valueOf(rolloverStr) }.getOrDefault(RolloverMode.DISTRIBUTE_EVENLY)
+                    val budgetId = obj.getString("id")
+                    obj.optLong("updatedAt", 0L).takeIf { it > 0L }?.let { budgetUpdatedAt[budgetId] = it }
                     list.add(
                         BudgetEntity(
-                            id = obj.getString("id"),
+                            id = budgetId,
                             totalBudgetAmount = obj.getDouble("totalBudgetAmount"),
                             startDate = obj.getLong("startDate"),
                             endDate = obj.getLong("endDate"),
@@ -1781,11 +1804,14 @@ object InMemoryDatabase {
             if (root.has("subscriptions")) {
                 val arr = root.getJSONArray("subscriptions")
                 val list = mutableListOf<SubscriptionEntity>()
+                subscriptionUpdatedAt.clear()
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
+                    val subId = obj.getLong("id")
+                    obj.optLong("updatedAt", 0L).takeIf { it > 0L }?.let { subscriptionUpdatedAt[subId] = it }
                     list.add(
                         SubscriptionEntity(
-                            id = obj.getLong("id"),
+                            id = subId,
                             name = obj.getString("name"),
                             amount = obj.getDouble("amount"),
                             category = obj.getString("category"),
@@ -1795,7 +1821,10 @@ object InMemoryDatabase {
                             accountId = obj.getLong("accountId"),
                             isPaid = obj.optBoolean("isPaid", false),
                             lastPaidDate = if (obj.has("lastPaidDate") && !obj.isNull("lastPaidDate")) obj.getLong("lastPaidDate") else null,
-                            isAutoPaid = obj.optBoolean("isAutoPaid", true)
+                            isAutoPaid = obj.optBoolean("isAutoPaid", true),
+                            iconPackageName = obj.optString("iconPackageName", "").takeIf { it.isNotBlank() && !obj.isNull("iconPackageName") },
+                            billingChannel = obj.optString("billingChannel", "").takeIf { it.isNotBlank() && !obj.isNull("billingChannel") },
+                            billingChannelCustom = obj.optString("billingChannelCustom", "").takeIf { it.isNotBlank() && !obj.isNull("billingChannelCustom") }
                         )
                     )
                 }

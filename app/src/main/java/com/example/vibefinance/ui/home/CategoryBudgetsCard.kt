@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PieChart
+import com.example.vibefinance.ui.components.drawPieWedgeSliceFrame
 import androidx.compose.material3.*
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
@@ -120,11 +121,18 @@ fun CategoryBudgetsCard(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
+                            val pieInk = MaterialTheme.colorScheme.onPrimaryContainer
                             Icon(
                                 imageVector = Icons.Default.PieChart,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp)
+                                tint = pieInk,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .dailyIconEntrance("daily-category-pie") { progress ->
+                                        onDrawWithContent {
+                                            drawPieWedgeSliceFrame(progress.value, pieInk)
+                                        }
+                                    }
                             )
                         }
                     }
@@ -197,11 +205,18 @@ fun CategoryBudgetsCard(
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
+                                    val pieInk = MaterialTheme.colorScheme.onPrimaryContainer
                                     Icon(
                                         imageVector = Icons.Default.PieChart,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = pieInk,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .dailyIconEntrance("daily-category-pie") { progress ->
+                                                onDrawWithContent {
+                                                    drawPieWedgeSliceFrame(progress.value, pieInk)
+                                                }
+                                            }
                                     )
                                 }
                             }
@@ -242,17 +257,28 @@ fun CategoryBudgetsCard(
                     }
                 }
 
-                val full = LocalExperience.current.motion == MotionLevel.FULL
+                val motion = LocalExperience.current.motion
+                val full = motion == MotionLevel.FULL
+                val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
                 Column(
                     modifier = if (full) Modifier.animateContentSize(VibeMotion.defaultSpatial()) else Modifier,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     categoryBudgets.forEachIndexed { index, progress ->
                         key(progress.symbol) {
-                            var entered by remember { mutableStateOf(!full) }
-                            EntranceEffect(full) {
-                                if (full && !entered) kotlinx.coroutines.delay(40L + 45L * index)
-                                entered = true
+                            val rowKey = "daily-category-budget-row-${progress.symbol.name}"
+                            val alreadyEntered = seen?.revealed?.get(rowKey) == true
+                            var entered by remember(seen, rowKey) {
+                                mutableStateOf(motion == MotionLevel.MINIMAL || alreadyEntered)
+                            }
+                            EntranceEffect(motion, seen) {
+                                if (!entered) {
+                                    if (motion == MotionLevel.FULL) {
+                                        kotlinx.coroutines.delay(100L + 85L * index)
+                                    }
+                                    entered = true
+                                }
+                                seen?.revealed?.set(rowKey, true)
                             }
                             CategoryBudgetRow(progress = progress, entered = entered)
                         }
@@ -271,8 +297,8 @@ private fun CategoryBudgetRow(
 ) {
     val motion = LocalExperience.current.motion
     val progressSpec = when (motion) {
-        MotionLevel.FULL -> VibeMotion.defaultSpatial<Float>()
-        MotionLevel.REDUCED -> VibeMotion.fastEffects<Float>()
+        MotionLevel.FULL -> VibeMotion.slowSpatial<Float>()
+        MotionLevel.REDUCED -> VibeMotion.slowEffects<Float>()
         MotionLevel.MINIMAL -> snap<Float>()
     }
     val rowEntrance by animateFloatAsState(
@@ -312,7 +338,7 @@ private fun CategoryBudgetRow(
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = rowEntrance.coerceIn(0f, 1f)
-                translationY = (1f - rowEntrance) * 10.dp.toPx()
+                translationY = if (motion == MotionLevel.FULL) (1f - rowEntrance) * 14.dp.toPx() else 0f
             }
     ) {
         Row(

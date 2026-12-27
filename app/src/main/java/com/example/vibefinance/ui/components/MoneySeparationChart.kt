@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import com.example.vibefinance.ui.common.EntranceEffect
+import com.example.vibefinance.ui.common.LocalTabContentEntranceState
 import com.example.vibefinance.ui.preferences.PrivacyText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -181,34 +183,54 @@ fun MoneySeparationChart(
 
     val assetSegments = segments.filter { it.percentage > 0f }
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val tabEntrance = LocalTabContentEntranceState.current
+    val allocationKey = "assets-money-separation"
+    val alreadyRevealed = tabEntrance?.revealed?.get(allocationKey) == true
     val segEntered = remember(assetSegments.size) {
         MutableList(assetSegments.size) {
-            motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL
+            motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyRevealed
         }.toMutableStateList()
     }
     var debtEntered by remember {
-        mutableStateOf(motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL)
+        mutableStateOf(motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyRevealed)
     }
-    LaunchedEffect(motion, assetSegments.size) {
-        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+    var investmentEntered by remember {
+        mutableStateOf(motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyRevealed)
+    }
+    EntranceEffect(motion, assetSegments.size) {
+        if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL ||
+            tabEntrance?.revealed?.get(allocationKey) == true
+        ) {
             for (i in segEntered.indices) segEntered[i] = true
             debtEntered = true
+            investmentEntered = true
+            tabEntrance?.revealed?.set(allocationKey, true)
+        } else if (motion == com.example.vibefinance.ui.preferences.MotionLevel.REDUCED) {
+            for (i in segEntered.indices) segEntered[i] = true
+            debtEntered = true
+            investmentEntered = true
+            tabEntrance?.revealed?.set(allocationKey, true)
         } else {
             for (i in segEntered.indices) {
                 if (!segEntered[i]) {
-                    kotlinx.coroutines.delay(if (i == 0) 40L else 40L)
+                    kotlinx.coroutines.delay(if (i == 0) 90L else 110L)
                     segEntered[i] = true
                 }
             }
             if (!debtEntered) {
-                kotlinx.coroutines.delay(45L)
+                kotlinx.coroutines.delay(110L)
                 debtEntered = true
             }
+            if (!investmentEntered) {
+                kotlinx.coroutines.delay(100L)
+                investmentEntered = true
+            }
+            tabEntrance?.revealed?.set(allocationKey, true)
         }
     }
     val entranceSpec = when (motion) {
-        com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial<Float>()
-        com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects<Float>()
+        com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.slowSpatial<Float>()
+        com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> tween<Float>(480, easing = FastOutSlowInEasing)
         com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap<Float>()
     }
 
@@ -251,7 +273,7 @@ fun MoneySeparationChart(
                                 kind = SemanticIconKind.BANK,
                                 tint = MaterialTheme.colorScheme.primary,
                                 playOnEnter = true,
-                                enterDelayMs = 80L,
+                                enterDelayMs = 140L,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -383,11 +405,17 @@ fun MoneySeparationChart(
                             .height(segmentHeight)
                             .graphicsLayer {
                                 val e = segmentEntrance
-                                val eScale = 0.85f + 0.15f * e
+                                val eScale = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                                    0.85f + 0.15f * e
+                                } else {
+                                    1f
+                                }
                                 alpha = e.coerceIn(0f, 1f)
                                 scaleX = segmentScale * eScale
                                 scaleY = segmentScale * eScale
-                                translationY = (1f - e) * 8.dp.toPx()
+                                if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                                    translationY = (1f - e) * 10.dp.toPx()
+                                }
                             }
                             .clip(CircleShape)
                             .background(seg.color.copy(alpha = segmentAlpha))
@@ -484,9 +512,11 @@ fun MoneySeparationChart(
                             modifier = Modifier.testTag("InvestmentDistributionAmount"))
                     }
                     val fraction by animateFloatAsState(
-                        targetValue = (investmentTotal.coerceAtLeast(0.0) /
-                            maxOf(totalAssets, investmentTotal, 1.0)).toFloat().coerceIn(0f, 1f),
-                        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                        targetValue = if (investmentEntered) {
+                            (investmentTotal.coerceAtLeast(0.0) /
+                                maxOf(totalAssets, investmentTotal, 1.0)).toFloat().coerceIn(0f, 1f)
+                        } else 0f,
+                        animationSpec = entranceSpec,
                         label = "investmentBarFraction",
                     )
                     Box(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape)
@@ -646,13 +676,36 @@ fun InteractiveDonutChart(
         list
     }
 
-    val animProgress = remember { Animatable(0f) }
-    LaunchedEffect(accounts) {
-        animProgress.snapTo(0f)
-        animProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing)
-        )
+    val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val tabEntrance = LocalTabContentEntranceState.current
+    val donutKey = "assets-portfolio-donut"
+    val alreadyRevealed = tabEntrance?.revealed?.get(donutKey) == true
+    val animProgress = remember {
+        Animatable(if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyRevealed) 1f else 0f)
+    }
+    EntranceEffect(motion) {
+        if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL ||
+            tabEntrance?.revealed?.get(donutKey) == true
+        ) {
+            animProgress.snapTo(1f)
+            tabEntrance?.revealed?.set(donutKey, true)
+        } else if (motion == com.example.vibefinance.ui.preferences.MotionLevel.REDUCED) {
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+            )
+            tabEntrance?.revealed?.set(donutKey, true)
+        } else {
+            kotlinx.coroutines.delay(90L)
+            animProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = 900,
+                    easing = com.example.vibefinance.theme.MotionTokens.EmphasizedDecelerate
+                )
+            )
+            tabEntrance?.revealed?.set(donutKey, true)
+        }
     }
 
     var selectedIndex by remember { mutableStateOf<Int?>(null) }

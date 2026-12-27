@@ -1,137 +1,279 @@
 package com.example.vibefinance.theme
 
+import android.os.Build
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.example.vibefinance.R
 
-// Google Fonts with system fallback configurations to ensure robust compilation
-val Inter = FontFamily.SansSerif
-val InterFontFamily = Inter
-val JetBrainsMono = FontFamily.Monospace
-val JetBrainsMonoFontFamily = JetBrainsMono
+@OptIn(ExperimentalTextApi::class)
+private fun buildGoogleSansFlexBodyFamily(): FontFamily =
+    if (Build.VERSION.SDK_INT >= 26) {
+        FontFamily(
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Normal,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(400),
+                    FontVariation.Setting("opsz", 16f),
+                    FontVariation.Setting("ROND", 35f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Medium,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(500),
+                    FontVariation.Setting("opsz", 18f),
+                    FontVariation.Setting("ROND", 45f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.SemiBold,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(600),
+                    FontVariation.Setting("opsz", 24f),
+                    FontVariation.Setting("ROND", 55f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Bold,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(700),
+                    FontVariation.Setting("opsz", 28f),
+                    FontVariation.Setting("ROND", 60f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.ExtraBold,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(800),
+                    FontVariation.Setting("opsz", 36f),
+                    FontVariation.Setting("ROND", 65f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Black,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(900),
+                    FontVariation.Setting("opsz", 42f),
+                    FontVariation.Setting("ROND", 70f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            )
+        )
+    } else {
+        FontFamily(
+            Font(R.font.google_sans_flex_regular, weight = FontWeight.Normal),
+            Font(R.font.google_sans_flex_regular, weight = FontWeight.Medium),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.SemiBold),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.Bold),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.ExtraBold),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.Black)
+        )
+    }
+
+@OptIn(ExperimentalTextApi::class)
+private fun buildGoogleSansFlexDisplayFamily(): FontFamily =
+    if (Build.VERSION.SDK_INT >= 26) {
+        FontFamily(
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Medium,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(550),
+                    FontVariation.Setting("opsz", 24f),
+                    FontVariation.Setting("ROND", 60f),
+                    FontVariation.Setting("wdth", 98f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Bold,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(750),
+                    FontVariation.Setting("opsz", 40f),
+                    FontVariation.Setting("ROND", 70f),
+                    FontVariation.Setting("wdth", 98f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.ExtraBold,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(850),
+                    FontVariation.Setting("opsz", 44f),
+                    FontVariation.Setting("ROND", 75f),
+                    FontVariation.Setting("wdth", 98f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.Black,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(900),
+                    FontVariation.Setting("opsz", 48f),
+                    FontVariation.Setting("ROND", 80f),
+                    FontVariation.Setting("wdth", 98f)
+                )
+            )
+        )
+    } else {
+        FontFamily(
+            Font(R.font.google_sans_flex_regular, weight = FontWeight.Medium),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.Bold),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.ExtraBold),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.Black)
+        )
+    }
+
+val GoogleSansFlexFontFamily: FontFamily = buildGoogleSansFlexBodyFamily()
+val GoogleSansFlexDisplayFontFamily: FontFamily = buildGoogleSansFlexDisplayFamily()
+
+// Preserve legacy token names mapped onto Google Sans Flex so existing call sites upgrade automatically.
+val Inter = GoogleSansFlexFontFamily
+val InterFontFamily = GoogleSansFlexFontFamily
+val JetBrainsMono = GoogleSansFlexDisplayFontFamily
+val JetBrainsMonoFontFamily = GoogleSansFlexDisplayFontFamily
 
 val Typography = Typography(
-    // displayLarge (42sp, JetBrains Mono, Bold)
+    // displayLarge (42sp, Google Sans Flex Display, Bold, tabular numerals)
     displayLarge = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = GoogleSansFlexDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 42.sp,
         lineHeight = 52.sp,
-        letterSpacing = (-0.02).sp
+        letterSpacing = (-0.5).sp,
+        fontFeatureSettings = "tnum"
     ),
-    // displayMedium (32sp, JetBrains Mono, Bold)
+    // displayMedium (32sp, Google Sans Flex Display, Bold, tabular numerals)
     displayMedium = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = GoogleSansFlexDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
-        letterSpacing = (-0.02).sp
+        letterSpacing = (-0.25).sp,
+        fontFeatureSettings = "tnum"
     ),
-    // displaySmall (28sp, JetBrains Mono, Bold)
+    // displaySmall (28sp, Google Sans Flex Display, Bold, tabular numerals)
     displaySmall = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = GoogleSansFlexDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.15).sp,
+        fontFeatureSettings = "tnum"
     ),
-    // headlineLarge (32sp, Inter, SemiBold)
+    // headlineLarge (32sp, Google Sans Flex, SemiBold)
     headlineLarge = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
         letterSpacing = 0.sp
     ),
-    // headlineMedium (24sp, Inter, SemiBold)
+    // headlineMedium (24sp, Google Sans Flex, SemiBold)
     headlineMedium = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
         letterSpacing = 0.sp
     ),
-    // headlineSmall (20sp, Inter, SemiBold)
+    // headlineSmall (20sp, Google Sans Flex, SemiBold)
     headlineSmall = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 28.sp,
         letterSpacing = 0.sp
     ),
-    // titleLarge (20sp, Inter, Medium)
+    // titleLarge (20sp, Google Sans Flex, Medium)
     titleLarge = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 20.sp,
         lineHeight = 28.sp,
         letterSpacing = 0.sp
     ),
-    // titleMedium (16sp, Inter, Medium)
+    // titleMedium (16sp, Google Sans Flex, Medium)
     titleMedium = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.15.sp
+        letterSpacing = 0.1.sp
     ),
-    // titleSmall (14sp, Inter, Medium)
+    // titleSmall (14sp, Google Sans Flex, Medium)
     titleSmall = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp
     ),
-    // bodyLarge (16sp, Inter, Normal)
+    // bodyLarge (16sp, Google Sans Flex, Normal)
     bodyLarge = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.25.sp
     ),
-    // bodyMedium (14sp, Inter, Normal)
+    // bodyMedium (14sp, Google Sans Flex, Normal)
     bodyMedium = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.2.sp
     ),
-    // bodySmall (12sp, Inter, Normal)
+    // bodySmall (12sp, Google Sans Flex, Normal)
     bodySmall = TextStyle(
-        fontFamily = InterFontFamily,
+        fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.3.sp
+    ),
+    // labelLarge (14sp, Google Sans Flex, Medium)
+    labelLarge = TextStyle(
+        fontFamily = GoogleSansFlexFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.1.sp
+    ),
+    // labelMedium (12sp, Google Sans Flex, Medium)
+    labelMedium = TextStyle(
+        fontFamily = GoogleSansFlexFontFamily,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.4.sp
     ),
-    // labelLarge (14sp, Inter, Medium)
-    labelLarge = TextStyle(
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
-    ),
-    // labelMedium (12sp, Inter, Medium)
-    labelMedium = TextStyle(
-        fontFamily = InterFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.5.sp
-    ),
-    // labelSmall (12sp, JetBrains Mono, Medium)
+    // labelSmall (12sp, Google Sans Flex Display, Medium, tabular numerals)
     labelSmall = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = GoogleSansFlexDisplayFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.05.sp
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum"
     )
 )
 

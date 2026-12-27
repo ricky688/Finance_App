@@ -605,7 +605,7 @@
     <string name="subscription_every_months">每 %1$d 個月</string>
     <string name="subscription_every_years">每 %1$d 年</string>
     <string name="income_reimbursement_hint">回補預算而不計一般收入，可選擇是否連結原支出。</string>
-    <string name="reimbursement_budget_preview">分攤至本期剩餘 %1$d 天（含今天）。今日預算增加 %2$s。</string>
+    <string name="reimbursement_budget_preview">直接計入當日預算。今日預算增加 %2$s。</string>
     <string name="btn_save_reimbursement">儲存還錢記錄</string>
     <string name="reimbursement_payment_account_required">請選擇非投資的收款帳戶或卡片。</string>
     <string name="reimbursement_excluded_hint">原支出不計入每日預算，此次還錢亦不會回補預算。</string>
@@ -747,4 +747,42 @@
     <string name="reimbursement_net_cost">淨支出 $%1$,.2f</string>
     <string name="reimbursement_over_recovered">多收回 $%1$,.2f</string>
     <string name="reimbursement_summary_line">已收回 $%1$,.2f / $%2$,.2f（%3$d 筆）</string>
+    <string name="sub_app_icon_title">App 圖示</string>
+    <string name="sub_app_icon_subtitle">選擇已安裝的 App 作為此訂閱的圖示</string>
+    <string name="sub_app_icon_pick">選擇 App</string>
+    <string name="sub_app_icon_change">更換</string>
+    <string name="sub_app_icon_clear">使用預設圖示</string>
+    <string name="sub_billing_channel_label">訂閱方式</string>
+    <string name="sub_channel_none">未設定</string>
+    <string name="sub_channel_google_play">Google Play</string>
+    <string name="sub_channel_in_app">App Store／內購</string>
+    <string name="sub_channel_direct_web">官網／直接刷卡</string>
+    <string name="sub_channel_carrier">電信／第三方帳單</string>
+    <string name="sub_channel_other">其他</string>
+    <string name="sub_channel_custom_label">自訂訂閱方式</string>
+    <string name="sub_channel_custom_hint">例如：家庭方案、公司補助</string>
+    <string name="sub_action_open_app">開啟 App</string>
+    <string name="sub_action_manage_play">前往 Google Play 管理</string>
+
+    <!-- Receipt Capture & On-Device OCR -->
+    <string name="receipt_capture_sheet_title">掃描收據</string>
+    <string name="receipt_capture_sheet_subtitle">選擇拍照或從相簿匯入收據，完全在本機辨識</string>
+    <string name="receipt_capture_take_photo">使用相機拍照</string>
+    <string name="receipt_capture_take_photo_desc">開啟系統相機拍攝紙本收據</string>
+    <string name="receipt_capture_choose_gallery">從相簿選擇</string>
+    <string name="receipt_capture_choose_gallery_desc">選取已儲存的收據照片或截圖</string>
+    <string name="receipt_capture_no_camera">找不到相機應用程式 · 請改從相簿選擇</string>
+    <string name="receipt_scan_scanning">正在辨識收據…</string>
+    <string name="receipt_scan_success">%1$s %2$s · %3$s</string>
+    <string name="receipt_scan_success_no_merchant">已填入 %1$s %2$s</string>
+    <string name="receipt_scan_failed_retry">無法辨識收據，請嘗試光線充足且更清晰的照片。</string>
+    <string name="receipt_scan_camera_error">無法啟動相機，請改從相簿選擇。</string>
+    <string name="receipt_scan_dismiss">關閉辨識提示</string>
+    <string name="chart_income_trend">收入趨勢</string>
+    <string name="trend_income_days_count">%1$d/%2$d 日有入帳</string>
+    <string name="trend_income_total_7d_pill">7日收入 %1$s</string>
+    <string name="trend_income_daily_avg_pill">日均 %1$s</string>
+    <string name="category_income_analytics_title">類別收入分析</string>
+    <string name="analytics_total_income">總收入</string>
+    <string name="category_analytics_no_income_period">此期間暫無收入紀錄</string>
 </resources>

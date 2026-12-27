@@ -1,19 +1,29 @@
 package com.example.vibefinance.ui.common
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.graphics.Color
@@ -259,12 +269,165 @@ class PageContentEntranceTest {
     }
 
     @Test
+    fun moduleBelowThreeQuartersVisible_waitsUntilThreeQuartersInViewportAndSettlesOnce() {
+        val state = ContentEntranceState()
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        var version by mutableIntStateOf(0)
+        var densityPxPerDp = 1f
+        lateinit var scrollState: androidx.compose.foundation.ScrollState
+        lateinit var scrollScope: CoroutineScope
+        host {
+            densityPxPerDp = LocalDensity.current.density
+            scrollState = rememberScrollState()
+            scrollScope = rememberCoroutineScope()
+            CompositionLocalProvider(LocalTabContentEntranceState provides state) {
+                ContentEntranceViewport(
+                    Modifier.width(360.dp).height(400.dp),
+                    tagPrefix = "ThresholdArrival",
+                ) {
+                    Column(
+                        Modifier.fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .testTag("ThresholdScroll"),
+                    ) {
+                        Spacer(Modifier.height(320.dp))
+                        PageContentEntrance("module") {
+                            EntranceEffect(Unit) { starts.incrementAndGet() }
+                            Box(Modifier.fillMaxWidth().height(160.dp).background(Color.White)) {
+                                if (version >= 0) Spacer(Modifier.height(1.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(500.dp))
+                    }
+                }
+            }
+        }
+        fun scrollToDp(dp: Float) {
+            rule.runOnIdle {
+                scrollScope.launch { scrollState.scrollTo((dp * densityPxPerDp).roundToInt()) }
+            }
+            rule.mainClock.advanceTimeBy(48)
+            rule.waitForIdle()
+        }
+        // Initially 80dp of 160dp is visible (50% < 75%): entrance and gate must stay closed.
+        rule.mainClock.advanceTimeBy(1_200)
+        assertTrue(
+            "A module at 50% visible must remain unrevealed",
+            brightness(rule.onNodeWithTag("ThresholdArrival:module").captureToImage()) < 2f,
+        )
+        assertEquals(0, starts.get())
+        assertTrue(state.revealed["module"] != true)
+
+        // Scroll to 112dp of 160dp visible (70% < 75%): still must not trigger.
+        scrollToDp(32f)
+        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue(
+            "A module at 70% visible must still remain unrevealed",
+            brightness(rule.onNodeWithTag("ThresholdArrival:module").captureToImage()) < 2f,
+        )
+        assertEquals(0, starts.get())
+        assertTrue(state.revealed["module"] != true)
+
+        // Scroll past 3/4 visibility (128dp of 160dp = 80% >= 75%): triggers once and settles.
+        scrollToDp(48f)
+        assertArrival("ThresholdArrival:module")
+        assertEquals(1, starts.get())
+        assertTrue(state.revealed["module"] == true)
+
+        // Financial data update and scroll-back must never replay the entrance.
+        assertSettledAfterUpdate("ThresholdArrival:module") { version++ }
+        val settledBrightness = brightness(rule.onNodeWithTag("ThresholdArrival:module").captureToImage())
+        scrollToDp(0f)
+        scrollToDp(48f)
+        assertTrue(
+            "Scrolling back must not replay a settled entrance",
+            abs(settledBrightness - brightness(rule.onNodeWithTag("ThresholdArrival:module").captureToImage())) < 6f,
+        )
+        assertEquals(1, starts.get())
+    }
+
+    @Test
+    fun tallModuleExceedingViewportHeight_triggersOnceThreeQuartersOfViewportCovered() {
+        val state = ContentEntranceState()
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        var densityPxPerDp = 1f
+        lateinit var scrollState: androidx.compose.foundation.ScrollState
+        lateinit var scrollScope: CoroutineScope
+        host {
+            densityPxPerDp = LocalDensity.current.density
+            scrollState = rememberScrollState()
+            scrollScope = rememberCoroutineScope()
+            CompositionLocalProvider(LocalTabContentEntranceState provides state) {
+                ContentEntranceViewport(
+                    Modifier.width(360.dp).height(320.dp),
+                    tagPrefix = "TallArrival",
+                ) {
+                    Column(
+                        Modifier.fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .testTag("TallScroll"),
+                    ) {
+                        Spacer(Modifier.height(160.dp))
+                        PageContentEntrance("tall") {
+                            EntranceEffect(Unit) { starts.incrementAndGet() }
+                            Box(Modifier.fillMaxWidth().height(520.dp).background(Color.White))
+                        }
+                        Spacer(Modifier.height(200.dp))
+                    }
+                }
+            }
+        }
+        fun scrollToDp(dp: Float) {
+            rule.runOnIdle {
+                scrollScope.launch { scrollState.scrollTo((dp * densityPxPerDp).roundToInt()) }
+            }
+            rule.mainClock.advanceTimeBy(48)
+            rule.waitForIdle()
+        }
+        // Tall module (520dp) in 320dp viewport: 160dp visible (50% of viewport < 75%).
+        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue(
+            "Tall module covering 50% of viewport must remain unrevealed",
+            brightness(rule.onNodeWithTag("TallArrival:tall").captureToImage()) < 2f,
+        )
+        assertEquals(0, starts.get())
+
+        // 220dp visible (68.75% of viewport < 75%): still unrevealed.
+        scrollToDp(60f)
+        rule.mainClock.advanceTimeBy(1_000)
+        assertTrue(
+            "Tall module covering 68.75% of viewport must remain unrevealed",
+            brightness(rule.onNodeWithTag("TallArrival:tall").captureToImage()) < 2f,
+        )
+        assertEquals(0, starts.get())
+
+        // 260dp visible (81.25% of viewport >= 75%): triggers cleanly without deadlocking.
+        scrollToDp(100f)
+        assertArrival("TallArrival:tall")
+        assertEquals(1, starts.get())
+        assertTrue(state.revealed["tall"] == true)
+    }
+
+    @Test
     fun recurring_emptyStateHasNoOneTapServiceSuggestions_andOrdinaryAddStillOpensForm() {
-        rule.setContent { MaterialTheme { RecurringScreen(FinanceUiState(isLoading = false), {}) } }
+        var openAdd by mutableStateOf(false)
+        rule.setContent {
+            MaterialTheme {
+                RecurringScreen(
+                    state = FinanceUiState(isLoading = false),
+                    onIntent = {},
+                    showAddSheet = openAdd,
+                    onDismissAddSheet = { openAdd = false },
+                )
+            }
+        }
         rule.onNodeWithTag("RecurringList")
             .performScrollToNode(hasTestTag("RecurringArrival:empty"))
         rule.onNodeWithText(context.getString(R.string.ui_recurring_quick_presets)).assertDoesNotExist()
-        rule.onNodeWithText(context.getString(R.string.btn_add_subscription)).performClick()
+        rule.onNodeWithText(context.getString(R.string.btn_add_subscription)).assertDoesNotExist()
+        // EmptyRecurringCard intentionally omits a duplicate inline Add button (showEmptyAddButton = false);
+        // the ordinary Recurring add control in MainScreen (FAB / rail) opens the editor via showAddSheet.
+        rule.runOnIdle { openAdd = true }
         rule.waitUntil(5_000) {
             rule.onAllNodes(hasText(context.getString(R.string.sub_name_label)) and hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
         }
@@ -290,7 +453,7 @@ class PageContentEntranceTest {
             "AssetsArrival:summary", "RecurringArrival:summary" -> 0
             "HistoryArrival:analytics" -> 1
             "AssetsArrival:account:12" -> 16 // summary, filter, title, mode, group, then 12th account
-            "RecurringArrival:subscription:12" -> 15 // summary, chart, controls, group, then 12th bill
+            "RecurringArrival:subscription:12" -> 14 // summary, controls, heading, then 12th bill
             "HistoryArrival:transaction:12" -> 14 // period, analytics, date, then 12th expense
             else -> error("No fixture index for $tag")
         }
@@ -312,7 +475,7 @@ class PageContentEntranceTest {
         val initialBody = contentIds()
         val bounds = node.fetchSemanticsNode().boundsInRoot
         val initial = brightness(node.captureToImage())
-        rule.mainClock.advanceTimeBy(112)
+        rule.mainClock.advanceTimeBy(220)
         val middle = brightness(node.captureToImage())
         rule.mainClock.advanceTimeBy(1_000)
         val complete = brightness(node.captureToImage())

@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import com.example.vibefinance.ui.components.AppButtonDefaults
 
 import com.example.vibefinance.ui.common.ContentEntranceViewport
+import com.example.vibefinance.ui.common.EntranceEffect
+import com.example.vibefinance.ui.common.LocalTabContentEntranceState
 import com.example.vibefinance.ui.common.PageContentEntrance
 import com.example.vibefinance.ui.common.horizontalFadingEdge
 
@@ -591,7 +593,7 @@ fun AssetCardItem(
                             kind = iconKind,
                             tint = cardInk.copy(alpha = 0.85f),
                             playOnEnter = true,
-                            enterDelayMs = 80L,
+                            enterDelayMs = 140L,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -987,6 +989,7 @@ fun AccountsScreen(
 
             // 3. Expressive Header & Add Asset Button
             item {
+                PageContentEntrance("assets-header") {
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     Row(
                         modifier = Modifier
@@ -1087,6 +1090,7 @@ fun AccountsScreen(
                             }
                         )
                     }
+                }
                 }
             }
 
@@ -1367,7 +1371,7 @@ fun AccountsScreen(
                                         kind = SemanticIconKind.BANK,
                                         tint = MaterialTheme.colorScheme.primary,
                                         playOnEnter = true,
-                                        enterDelayMs = 80L,
+                                        enterDelayMs = 140L,
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
@@ -1451,7 +1455,7 @@ fun AccountsScreen(
                                             kind = groupIconKind,
                                             tint = MaterialTheme.colorScheme.primary,
                                             playOnEnter = true,
-                                            enterDelayMs = 70L,
+                                            enterDelayMs = 120L,
                                             modifier = Modifier.size(19.dp)
                                         )
                                         Text(
@@ -1634,6 +1638,7 @@ fun AccountsScreen(
                     ContentEntranceViewport(
                         Modifier.fillMaxSize().testTag("AssetsPortfolioPane"),
                         topVisibilityInset = topVisibilityInset,
+                        bottomVisibilityInset = bottomVisibilityInset,
                         bottomVisibilityInsetProvider = bottomVisibilityInsetProvider,
                         tagPrefix = "PortfolioArrival"
                     ) {
@@ -1657,7 +1662,7 @@ fun AccountsScreen(
                                     )
                                 }
                             }
-                            PageContentEntrance("portfolio-summary", delayMillis = 45,
+                            PageContentEntrance("portfolio-summary", delayMillis = 90,
                                 modifier = Modifier.widthIn(max = 680.dp)) {
                                 PortfolioSummary(state)
                             }
@@ -1854,13 +1859,13 @@ fun CardProtocolLogo(protocol: String?, modifier: Modifier = Modifier) {
     if (protocol == null || protocol.lowercase(Locale.US) == "none") return
     val motion = LocalExperience.current.motion
     val logoAnim = remember(protocol) { Animatable(if (motion == MotionLevel.MINIMAL) 1f else 0f) }
-    LaunchedEffect(protocol, motion) {
+    EntranceEffect(protocol, motion) {
         when (motion) {
             MotionLevel.MINIMAL -> logoAnim.snapTo(1f)
-            MotionLevel.REDUCED -> logoAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            MotionLevel.REDUCED -> logoAnim.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
             MotionLevel.FULL -> {
-                delay(120L)
-                logoAnim.animateTo(1f, VibeMotion.defaultSpatial())
+                delay(160L)
+                logoAnim.animateTo(1f, VibeMotion.slowSpatial())
             }
         }
     }
@@ -2667,6 +2672,8 @@ fun AppPickerDialog(
     currentPackage: String?,
     onAppSelected: (String?) -> Unit,
     onDismissRequest: () -> Unit,
+    title: String? = null,
+    subtitle: String? = null,
     loadApps: suspend (Context) -> List<InstalledAppInfo> = LocalAppManager::loadInstalledApps,
     loadIcon: suspend (Context, String) -> Bitmap? = ::loadAccountAppIcon
 ) {
@@ -2707,12 +2714,12 @@ fun AppPickerDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = stringResource(com.example.vibefinance.R.string.assets_linked_app_dialog_title),
+                    text = title ?: stringResource(com.example.vibefinance.R.string.assets_linked_app_dialog_title),
                     fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = stringResource(com.example.vibefinance.R.string.assets_linked_app_long_press_tip),
+                    text = subtitle ?: stringResource(com.example.vibefinance.R.string.assets_linked_app_long_press_tip),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -3162,14 +3169,17 @@ internal fun CompactAccountRow(
                         } else {
                             stringResource(R.string.cycle_due_in, dueDay, days)
                         }
+                        val tabEntrance = LocalTabContentEntranceState.current
+                        val pulseKey = "asset-due-pulse:${account.id}"
                         val pulse = remember { Animatable(1f) }
-                        LaunchedEffect(days, motion) {
-                            if (days <= 3 && motion == MotionLevel.FULL) {
-                                delay(220L)
+                        EntranceEffect(days, motion) {
+                            if (days <= 3 && motion == MotionLevel.FULL && tabEntrance?.revealed?.get(pulseKey) != true) {
+                                delay(260L)
                                 repeat(2) {
-                                    pulse.animateTo(1.12f, tween(160, easing = FastOutSlowInEasing))
-                                    pulse.animateTo(1f, VibeMotion.fastSpatial())
+                                    pulse.animateTo(1.12f, tween(240, easing = FastOutSlowInEasing))
+                                    pulse.animateTo(1f, VibeMotion.defaultSpatial())
                                 }
+                                tabEntrance?.revealed?.set(pulseKey, true)
                             } else {
                                 pulse.snapTo(1f)
                             }
@@ -3769,16 +3779,25 @@ fun ExpressiveAccountListItem(
                             }
                         } else {
                             val clamped = utilizationRatio.coerceIn(0f, 1f)
-                            val ringProgress = remember { Animatable(if (motion == MotionLevel.MINIMAL) clamped else 0f) }
-                            LaunchedEffect(clamped, motion) {
+                            val tabEntrance = LocalTabContentEntranceState.current
+                            val ringKey = "asset-ring:${account.id}"
+                            val ringAlreadyRevealed = tabEntrance?.revealed?.get(ringKey) == true
+                            val ringProgress = remember {
+                                Animatable(if (motion == MotionLevel.MINIMAL || ringAlreadyRevealed) clamped else 0f)
+                            }
+                            EntranceEffect(clamped, motion) {
                                 when (motion) {
                                     MotionLevel.MINIMAL -> ringProgress.snapTo(clamped)
-                                    MotionLevel.REDUCED -> ringProgress.animateTo(clamped, VibeMotion.defaultEffects())
+                                    MotionLevel.REDUCED -> ringProgress.animateTo(clamped, tween(480, easing = FastOutSlowInEasing))
                                     MotionLevel.FULL -> {
-                                        delay(80L)
-                                        ringProgress.animateTo(clamped, VibeMotion.defaultSpatial())
+                                        if (tabEntrance?.revealed?.get(ringKey) != true) delay(150L)
+                                        ringProgress.animateTo(
+                                            clamped,
+                                            tween(780, easing = MotionTokens.EmphasizedDecelerate)
+                                        )
                                     }
                                 }
+                                tabEntrance?.revealed?.set(ringKey, true)
                             }
                             val ringColor = when {
                                 clamped >= 0.8f -> if (isDark || hasCustomTheme) Color(0xFFFFB3AD) else MaterialTheme.colorScheme.error
@@ -4259,33 +4278,45 @@ private fun PortfolioSummary(state: FinanceUiState) {
                 Spacer(modifier = Modifier.height(16.dp))
 
                 val summaryMotion = LocalExperience.current.motion
-                val assetTileAnim = remember { Animatable(if (summaryMotion == MotionLevel.MINIMAL) 1f else 0f) }
-                val debtTileAnim = remember { Animatable(if (summaryMotion == MotionLevel.MINIMAL) 1f else 0f) }
+                val tabEntrance = LocalTabContentEntranceState.current
+                val tilesKey = "assets-portfolio-tiles"
+                val tilesAlreadyRevealed = tabEntrance?.revealed?.get(tilesKey) == true
+                val assetTileAnim = remember {
+                    Animatable(if (summaryMotion == MotionLevel.MINIMAL || tilesAlreadyRevealed) 1f else 0f)
+                }
+                val debtTileAnim = remember {
+                    Animatable(if (summaryMotion == MotionLevel.MINIMAL || tilesAlreadyRevealed) 1f else 0f)
+                }
                 val debtGlow = remember { Animatable(0f) }
-                LaunchedEffect(summaryMotion, totalDebt > 0) {
+                EntranceEffect(summaryMotion, totalDebt > 0) {
+                    if (summaryMotion == MotionLevel.MINIMAL || tabEntrance?.revealed?.get(tilesKey) == true) {
+                        assetTileAnim.snapTo(1f)
+                        debtTileAnim.snapTo(1f)
+                        debtGlow.snapTo(0f)
+                        tabEntrance?.revealed?.set(tilesKey, true)
+                        return@EntranceEffect
+                    }
                     when (summaryMotion) {
-                        MotionLevel.MINIMAL -> {
-                            assetTileAnim.snapTo(1f)
-                            debtTileAnim.snapTo(1f)
-                            debtGlow.snapTo(0f)
-                        }
+                        MotionLevel.MINIMAL -> Unit
                         MotionLevel.REDUCED -> {
-                            launch { assetTileAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
-                            delay(40L)
-                            debtTileAnim.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                            launch { assetTileAnim.animateTo(1f, tween(460, easing = FastOutSlowInEasing)) }
+                            delay(90L)
+                            debtTileAnim.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+                            tabEntrance?.revealed?.set(tilesKey, true)
                         }
                         MotionLevel.FULL -> {
                             launch {
-                                delay(90L)
-                                assetTileAnim.animateTo(1f, VibeMotion.defaultSpatial())
+                                delay(120L)
+                                assetTileAnim.animateTo(1f, VibeMotion.slowSpatial())
                             }
                             launch {
-                                delay(145L)
-                                debtTileAnim.animateTo(1f, VibeMotion.defaultSpatial())
+                                delay(220L)
+                                debtTileAnim.animateTo(1f, VibeMotion.slowSpatial())
                                 if (totalDebt > 0) {
                                     debtGlow.snapTo(1f)
-                                    debtGlow.animateTo(0f, tween(680, easing = FastOutSlowInEasing))
+                                    debtGlow.animateTo(0f, tween(840, easing = FastOutSlowInEasing))
                                 }
+                                tabEntrance?.revealed?.set(tilesKey, true)
                             }
                         }
                     }
@@ -4363,7 +4394,9 @@ private fun PortfolioSummary(state: FinanceUiState) {
 
                 Spacer(Modifier.height(16.dp))
                 if (state.hideAmounts || LocalExperience.current.hideAmounts) return@Column
-                com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state)
+                PageContentEntrance("income-estimate", delayMillis = 90) {
+                    com.example.vibefinance.ui.components.PeriodIncomeEstimateCard(state)
+                }
 
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 16.dp),
@@ -4372,7 +4405,7 @@ private fun PortfolioSummary(state: FinanceUiState) {
                 )
 
                 // Money Separation Chart & Proportional Allocation Bar
-                PageContentEntrance("allocation-chart", delayMillis = 90) {
+                PageContentEntrance("allocation-chart", delayMillis = 120) {
                     MoneySeparationChart(
                         accounts = state.accounts
                     )

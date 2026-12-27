@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -38,6 +39,22 @@ internal fun BudgetWalletBadge() {
     }
 }
 
+/**
+ * Shared wallet-flap & dropping-coins physics used by both `BudgetWalletBadge` (Daily Hero)
+ * and `BottomNavigationIcon` (`TabItem.ACCOUNTS`).
+ */
+internal fun ContentDrawScope.drawWalletCoinFrame(time: Float, ink: Color, paper: Color) {
+    if (time >= 1f) {
+        drawContent()
+    } else {
+        clipRect {
+            scale(size.width / 24f, size.height / 24f, Offset.Zero) {
+                drawWallet(time * 1200f, ink, paper)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun BudgetWalletIcon(ink: Color, paper: Color) {
     Icon(
@@ -47,16 +64,7 @@ internal fun BudgetWalletIcon(ink: Color, paper: Color) {
         modifier = Modifier.size(18.dp).testTag("DailyBudgetWallet")
             .dailyIconEntrance("daily-budget-wallet") { progress ->
                 onDrawWithContent {
-                    val time = progress.value
-                    if (time >= 1f) {
-                        drawContent()
-                    } else {
-                        clipRect {
-                            scale(size.width / 24f, size.height / 24f, Offset.Zero) {
-                                drawWallet(time * 1200f, ink, paper)
-                            }
-                        }
-                    }
+                    drawWalletCoinFrame(progress.value, ink, paper)
                 }
             }
     )

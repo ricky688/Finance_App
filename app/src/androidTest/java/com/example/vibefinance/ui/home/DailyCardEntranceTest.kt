@@ -4,9 +4,14 @@ import android.os.SystemClock
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -73,9 +78,9 @@ class DailyCardEntranceTest {
         val walletId = wallet.fetchSemanticsNode().id
         val heroSlot = hero.fetchSemanticsNode().boundsInRoot
         val initial = brightness(capture("hero-start", hero))
-        rule.mainClock.advanceTimeBy(112)
+        rule.mainClock.advanceTimeBy(208)
         val arriving = brightness(capture("hero-mid", hero))
-        rule.mainClock.advanceTimeBy(1_000)
+        rule.mainClock.advanceTimeBy(1_200)
         val settled = brightness(capture("hero-complete", hero))
         assertTrue("Initially visible cards must fade in over multiple frames", arriving > initial + 5f)
         assertTrue("The entrance must finish at full opacity", settled > arriving + 5f)
@@ -102,12 +107,26 @@ class DailyCardEntranceTest {
                 list.fetchSemanticsNode().positionInRoot.y - viewportHeight * 0.1f
             scrollBy(distance)
         }
+        // Only reveal ~40% of the below-the-fold card (<3/4 threshold): it must stay hidden.
+        val listBounds = list.fetchSemanticsNode().boundsInRoot
+        val lowestFullHeight = lowest.fetchSemanticsNode().size.height.toFloat()
+        val partialDistance = lowest.fetchSemanticsNode().positionInRoot.y -
+            (listBounds.bottom - lowestFullHeight * 0.4f)
+        if (partialDistance > 0f && lowestFullHeight > 0f) {
+            scrollBy(partialDistance)
+            awaitStagger()
+            rule.mainClock.advanceTimeBy(320)
+            val partialBrightness = brightness(capture("lowest-partial", lowest))
+            assertTrue("Card under 3/4 visibility must not start entering (brightness=$partialBrightness)",
+                partialBrightness < initial + 12f)
+        }
         showLowest()
+        awaitStagger()
         val lowestSlot = lowest.fetchSemanticsNode().size
         val justVisible = brightness(capture("lowest-start", lowest))
-        rule.mainClock.advanceTimeBy(112)
+        rule.mainClock.advanceTimeBy(208)
         val scrollingIn = brightness(capture("lowest-mid", lowest))
-        rule.mainClock.advanceTimeBy(1_000)
+        rule.mainClock.advanceTimeBy(1_200)
         val fullyVisible = brightness(capture("lowest-complete", lowest))
         assertTrue("An offscreen bento child must start only when scrolled into view", scrollingIn > justVisible + 4f)
         assertTrue("The scrolled card must complete its fade", fullyVisible > scrollingIn + 4f)
@@ -184,7 +203,7 @@ class DailyCardEntranceTest {
         }
         val first = rule.onNodeWithTag("DailyCategoryAnalyticsItem_Group1")
         fun top() = first.fetchSemanticsNode().boundsInRoot.top
-        rule.mainClock.advanceTimeBy(1000)
+        rule.mainClock.advanceTimeBy(1_200)
         val start = top()
         rule.runOnIdle { rows = initial.drop(1) + initial.first().copy(amount = 1.0) }
         rule.mainClock.advanceTimeBy(80)
@@ -229,10 +248,10 @@ class DailyCardEntranceTest {
         rule.mainClock.advanceTimeBy(48)
         val bounds = card.fetchSemanticsNode().boundsInRoot
         val start = colouredPixels()
-        rule.mainClock.advanceTimeBy(160)
+        rule.mainClock.advanceTimeBy(240)
         val middle = colouredPixels()
         capture("category-mid", card)
-        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.advanceTimeBy(1_000)
         val end = colouredPixels()
         capture("category-complete", card)
         assertTrue("Sweep pixel counts $start, $middle, $end", start < middle && middle < end)
@@ -241,6 +260,60 @@ class DailyCardEntranceTest {
         rule.onNodeWithTag("DailyCategoryAnalyticsItem_Groceries").performClick()
         rule.mainClock.advanceTimeBy(600)
         capture("category-small-selected", card)
+    }
+
+    @Test
+    fun categoryChartWaitsForThreeQuartersVisibilityBeforeSweeping() {
+        rule.mainClock.autoAdvance = false
+        val now = System.currentTimeMillis()
+        val rows = listOf("Food" to 805.0, "Shopping" to 448.0, "Transport" to 108.0,
+            "Entertainment" to 88.0, "Groceries" to 76.0).mapIndexed { index, (name, value) ->
+            TransactionEntity(id = index + 1L, amount = value, category = name, accountId = 1, timestamp = now)
+        }
+        rule.setContent {
+            MaterialTheme {
+                Box(
+                    Modifier
+                        .width(360.dp)
+                        .height(420.dp)
+                        .clipToBounds()
+                        .testTag("CategoryViewport")
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Column {
+                        // Push card so ~200dp (~43% of card) is visible (<75%) while the donut ring itself is in view.
+                        Spacer(Modifier.height(220.dp))
+                        CategoryDonutChart(FinanceUiState(isLoading = false, transactions = rows))
+                        Spacer(Modifier.height(120.dp))
+                    }
+                }
+            }
+        }
+        val viewport = rule.onNodeWithTag("CategoryViewport")
+        val card = rule.onNodeWithTag("DailyCategoryAnalyticsCard")
+        val ring = rule.onNodeWithTag("DailyCategoryDonutRing", useUnmergedTree = true)
+        fun colouredPixels(): Int {
+            val pixels = ring.captureToImage().toPixelMap()
+            var count = 0
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val c = pixels[x, y]
+                if (maxOf(c.red, c.blue, c.green) - minOf(c.red, c.blue, c.green) > .22f) count++
+            }
+            return count
+        }
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals("Donut ring must not start sweeping when card is under 3/4 visible", 0, colouredPixels())
+
+        val scrollAmount = card.fetchSemanticsNode().positionInRoot.y - viewport.fetchSemanticsNode().positionInRoot.y
+        viewport.performSemanticsAction(SemanticsActions.ScrollBy) { action -> action(0f, scrollAmount) }
+        rule.mainClock.advanceTimeBy(48)
+        val afterVisibleStart = colouredPixels()
+        rule.mainClock.advanceTimeBy(240)
+        val middle = colouredPixels()
+        rule.mainClock.advanceTimeBy(1_000)
+        val end = colouredPixels()
+        assertTrue("Donut should sweep smoothly once >=3/4 visible: $afterVisibleStart, $middle, $end",
+            afterVisibleStart < middle && middle < end)
     }
 
     @Test
@@ -372,7 +445,7 @@ class DailyCardEntranceTest {
     private fun awaitStagger() {
         // Coroutine delays use real time; the actual fade/translation use the controlled clock.
         val start = SystemClock.elapsedRealtime()
-        rule.waitUntil(5_000) { SystemClock.elapsedRealtime() - start >= 140 }
+        rule.waitUntil(5_000) { SystemClock.elapsedRealtime() - start >= 260 }
     }
 
     private fun capture(name: String, node: SemanticsNodeInteraction): ImageBitmap {

@@ -3,15 +3,20 @@ package com.example.vibefinance.ui.main
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -22,7 +27,12 @@ import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.example.vibefinance.ui.components.drawCalendarFlipStampFrame
+import com.example.vibefinance.ui.components.drawRecurringFlipRollFrame
+import com.example.vibefinance.ui.home.drawReceiptPaperFrame
+import com.example.vibefinance.ui.home.drawWalletCoinFrame
 import com.example.vibefinance.ui.preferences.LocalExperience
 import com.example.vibefinance.ui.preferences.MotionLevel
 import kotlinx.coroutines.Job
@@ -48,6 +58,7 @@ internal fun BottomNavigationIcon(
     val accentScale = remember { Animatable(1f) }
     val walletFlapX = remember { Animatable(0f) }
     val historyX = remember { List(3) { Animatable(0f) } }
+    val physicalProgress = remember { Animatable(1f) }
     val columnsY = remember { List(3) { Animatable(0f) } }
     val roofY = remember { Animatable(0f) }
     val baseY = remember { Animatable(0f) }
@@ -62,6 +73,7 @@ internal fun BottomNavigationIcon(
             columnsY.forEach { it.snapTo(0f) }
             roofY.snapTo(0f); baseY.snapTo(0f)
             historyX.forEach { it.snapTo(0f) }
+            physicalProgress.snapTo(1f)
         }
     }
     LaunchedEffect(selected, trigger, motion) {
@@ -76,40 +88,21 @@ internal fun BottomNavigationIcon(
             activeJob = animationScope.launch {
                 val settle = spring<Float>(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow)
                 when (tab) {
-                    TabItem.HOME -> coroutineScope {
-                        launch {
-                            scale.animateTo(if (isLayeredMs) 0.94f else 0.92f, tween(70))
-                            scale.animateTo(if (isLayeredMs) 1.05f else 1.15f, tween(100))
+                    TabItem.HOME -> {
+                        if (isLayeredMs) {
+                            physicalProgress.snapTo(0f)
+                            physicalProgress.animateTo(1f, tween(780, easing = LinearEasing))
+                        } else {
+                            scale.animateTo(0.92f, tween(70))
+                            scale.animateTo(1.15f, tween(100))
                             scale.animateTo(1f, settle)
                         }
-                        if (isLayeredMs) {
-                            launch {
-                                delay(40L)
-                                accentScale.animateTo(0.60f, tween(80))
-                                accentScale.animateTo(1.38f, tween(120))
-                                accentScale.animateTo(1f, settle)
-                            }
-                        }
                     }
-                    TabItem.ACCOUNTS -> coroutineScope {
+                    TabItem.ACCOUNTS -> {
                         if (isLayeredMs) {
-                            launch {
-                                roofY.animateTo(0.75f, tween(110, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
-                                roofY.animateTo(0f, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow))
-                            }
-                            launch {
-                                delay(40L)
-                                walletFlapX.animateTo(2.4f, tween(140, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)))
-                                walletFlapX.animateTo(-0.5f, tween(100))
-                                walletFlapX.animateTo(0f, settle)
-                            }
-                            launch {
-                                delay(100L)
-                                accentScale.animateTo(0.70f, tween(80))
-                                accentScale.animateTo(1.38f, tween(120))
-                                accentScale.animateTo(1f, settle)
-                            }
-                        } else {
+                            physicalProgress.snapTo(0f)
+                            physicalProgress.animateTo(1f, tween(980, easing = LinearEasing))
+                        } else coroutineScope {
                             listOf(roofY, baseY).forEachIndexed { index, offset ->
                                 launch {
                                     delay(index * 250L)
@@ -127,22 +120,32 @@ internal fun BottomNavigationIcon(
                         }
                     }
                     TabItem.RECURRING -> {
-                        val start = rotation.value % 360f
-                        rotation.snapTo(start)
-                        val target = if (start > 180f) 720f else 360f
-                        rotation.animateTo(target, tween(600, easing = CubicBezierEasing(0.48f, 0.19f, 0.05f, 1.03f)))
-                        rotation.snapTo(0f)
+                        if (isLayeredMs) {
+                            physicalProgress.snapTo(0f)
+                            physicalProgress.animateTo(1f, tween(840, easing = LinearEasing))
+                        } else {
+                            val start = rotation.value % 360f
+                            rotation.snapTo(start)
+                            val target = if (start > 180f) 720f else 360f
+                            rotation.animateTo(target, tween(600, easing = CubicBezierEasing(0.48f, 0.19f, 0.05f, 1.03f)))
+                            rotation.snapTo(0f)
+                        }
                     }
-                    TabItem.HISTORY -> coroutineScope {
-                        val rowCount = if (isLayeredMs) 2 else 3
-                        val travel = if (isLayeredMs) 12f else 24f
-                        for (row in 0 until rowCount) {
-                            launch {
-                                delay(row * 100L)
-                                val easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
-                                historyX[row].animateTo(travel, tween(180, easing = easing))
-                                historyX[row].snapTo(-travel)
-                                historyX[row].animateTo(0f, tween(240, easing = easing))
+                    TabItem.HISTORY -> {
+                        if (isLayeredMs) {
+                            // Unified with Total Expenses (`ReceiptPaperEntrance`): drop, roll lower edge up, and settle.
+                            physicalProgress.snapTo(0f)
+                            physicalProgress.animateTo(1f, tween(920, easing = LinearEasing))
+                        } else coroutineScope {
+                            val travel = 24f
+                            for (row in 0 until 3) {
+                                launch {
+                                    delay(row * 100L)
+                                    val easing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+                                    historyX[row].animateTo(travel, tween(180, easing = easing))
+                                    historyX[row].snapTo(-travel)
+                                    historyX[row].animateTo(0f, tween(240, easing = easing))
+                                }
                             }
                         }
                     }
@@ -157,42 +160,37 @@ internal fun BottomNavigationIcon(
             label = "Bottom navigation icon fill",
         ) { vector ->
             val isLayeredMs = vector.viewportWidth == 960f
-            if (tab == TabItem.RECURRING) {
+            val iconInk = LocalContentColor.current
+            val iconSurface = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+            if (tab == TabItem.RECURRING && isLayeredMs) {
+                Icon(
+                    vector,
+                    contentDescription = title,
+                    modifier = Modifier.size(24.dp).drawWithCache {
+                        onDrawWithContent {
+                            drawRecurringFlipRollFrame(physicalProgress.value, iconInk, iconSurface)
+                        }
+                    }
+                )
+            } else if (tab == TabItem.RECURRING) {
                 val fixed = remember(vector) { autoModeLayer(vector, arrows = false) }
                 val arrows = remember(vector) { autoModeLayer(vector, arrows = true) }
-                val arrowPivot = if (isLayeredMs) {
-                    TransformOrigin(760f / 960f, 760f / 960f)
-                } else {
-                    TransformOrigin.Center
-                }
+                val arrowPivot = TransformOrigin.Center
                 Icon(fixed, contentDescription = title, modifier = Modifier.size(24.dp))
                 Icon(arrows, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
                     transformOrigin = arrowPivot
                     rotationZ = rotation.value
                 })
             } else if (tab == TabItem.ACCOUNTS && isLayeredMs) {
-                val body = remember(vector) { vectorLayer(vector, 0) }
-                val flap = remember(vector) { vectorLayer(vector, 1) }
-                val hasSnap = remember(vector) { vectorLayerCount(vector) >= 3 }
-                val snap = remember(vector, hasSnap) { if (hasSnap) vectorLayer(vector, 2) else null }
-                Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
-                    Icon(body, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
-                        translationY = roofY.value * density
-                    })
-                    Icon(flap, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
-                        translationX = walletFlapX.value * density
-                        translationY = roofY.value * density * 0.5f
-                    })
-                    if (snap != null) {
-                        Icon(snap, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
-                            translationX = walletFlapX.value * density
-                            translationY = roofY.value * density * 0.5f
-                            transformOrigin = TransformOrigin(640f / 960f, 480f / 960f)
-                            scaleX = accentScale.value
-                            scaleY = accentScale.value
-                        })
+                Icon(
+                    vector,
+                    contentDescription = title,
+                    modifier = Modifier.size(24.dp).drawWithCache {
+                        onDrawWithContent {
+                            drawWalletCoinFrame(physicalProgress.value, iconInk, iconSurface)
+                        }
                     }
-                }
+                )
             } else if (tab == TabItem.ACCOUNTS) {
                 Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
                     listOf(roofY, baseY).forEachIndexed { index, offset ->
@@ -217,24 +215,17 @@ internal fun BottomNavigationIcon(
                     }
                 }
             } else if (tab == TabItem.HISTORY && isLayeredMs) {
-                val paper = remember(vector) { vectorLayer(vector, 0) }
-                val row1 = remember(vector) { vectorLayer(vector, 1) }
-                val row2 = remember(vector) { vectorLayer(vector, 2) }
-                Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
-                    Icon(paper, contentDescription = null, modifier = Modifier.size(24.dp))
-                    listOf(row1 to historyX[0], row2 to historyX[1]).forEach { (rowVec, offset) ->
-                        Box(Modifier.matchParentSize().drawWithContent {
-                            clipRect(
-                                left = 320f / 960f * size.width,
-                                right = 740f / 960f * size.width
-                            ) { this@drawWithContent.drawContent() }
-                        }) {
-                            Icon(rowVec, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
-                                translationX = offset.value * density
-                            })
+                Icon(
+                    vector,
+                    contentDescription = title,
+                    modifier = Modifier.size(24.dp).drawWithCache {
+                        val paper = Path()
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        onDrawWithContent {
+                            drawReceiptPaperFrame(paper, physicalProgress.value, iconInk, rtl)
                         }
                     }
-                }
+                )
             } else if (tab == TabItem.HISTORY) {
                 Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
                     // Slice the original vector between rows, without redrawing its bullets or lines.
@@ -252,19 +243,15 @@ internal fun BottomNavigationIcon(
                     }
                 }
             } else if (tab == TabItem.HOME && isLayeredMs) {
-                val body = remember(vector) { vectorLayer(vector, 0) }
-                val dot = remember(vector) { vectorLayer(vector, 1) }
-                Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
-                    Icon(body, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
-                        scaleX = scale.value
-                        scaleY = scale.value
-                    })
-                    Icon(dot, contentDescription = null, modifier = Modifier.size(24.dp).graphicsLayer {
-                        transformOrigin = TransformOrigin(360f / 960f, 560f / 960f)
-                        scaleX = accentScale.value * scale.value
-                        scaleY = accentScale.value * scale.value
-                    })
-                }
+                Icon(
+                    vector,
+                    contentDescription = title,
+                    modifier = Modifier.size(24.dp).drawWithCache {
+                        onDrawWithContent {
+                            drawCalendarFlipStampFrame(physicalProgress.value, iconInk, iconSurface)
+                        }
+                    }
+                )
             } else {
                 Icon(vector, contentDescription = title,
                     modifier = Modifier.size(24.dp).graphicsLayer {

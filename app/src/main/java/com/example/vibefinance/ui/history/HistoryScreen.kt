@@ -768,6 +768,7 @@ fun HistoryScreen(
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(searchHeaderScroll).testTag("HistoryRecordViewport")
                     .verticalFadingEdge(topFadeHeight = selectionEdge, bottomFadeHeight = 0.dp)) {
+                ContentEntranceViewport(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize()
                         .then(
@@ -820,7 +821,7 @@ fun HistoryScreen(
 
             // --- 📊 CATEGORY BREAKDOWN & CSV EXPORT CARD (phone/single-pane) ---
             if (!historyDualPane) item {
-                PageContentEntrance("analytics") {
+                PageContentEntrance("analytics", delayMillis = 75) {
                     analyticsCardContent(Modifier.padding(bottom = 12.dp))
                 }
             }
@@ -1195,6 +1196,7 @@ fun HistoryScreen(
                     item(key = "history-batch-toolbar-space") {
                         androidx.compose.animation.AnimatedVisibility(multiSelect) { Spacer(Modifier.height(88.dp)) }
                     }
+                }
                 }
                 // Multi-select: M3E floating toolbar at the bottom instead of a top dock.
                 androidx.compose.animation.AnimatedVisibility(

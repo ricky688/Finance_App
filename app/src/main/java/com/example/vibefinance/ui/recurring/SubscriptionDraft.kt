@@ -21,6 +21,9 @@ class SubscriptionDraft internal constructor(
     val nextPaymentDateState: MutableState<Long>,
     val isPaidState: MutableState<Boolean>,
     val isAutoPaidState: MutableState<Boolean>,
+    val iconPackageNameState: MutableState<String?>,
+    val billingChannelState: MutableState<String?>,
+    val billingChannelCustomState: MutableState<String>,
     val installmentNameText: MutableState<String>,
     val installmentTotalAmountText: MutableState<String>,
     val installmentCategoryText: MutableState<String>,
@@ -82,6 +85,15 @@ internal fun rememberSubscriptionFields(
     val isAutoPaidState = rememberSaveable {
         mutableStateOf(subscription?.isAutoPaid ?: true)
     }
+    val iconPackageNameState = rememberSaveable {
+        mutableStateOf(subscription?.iconPackageName)
+    }
+    val billingChannelState = rememberSaveable {
+        mutableStateOf(subscription?.billingChannel ?: initialPreset?.defaultBillingChannel?.name)
+    }
+    val billingChannelCustomState = rememberSaveable {
+        mutableStateOf(subscription?.billingChannelCustom.orEmpty())
+    }
 
     // --- Installment Form State ---
     val installmentNameText = rememberSaveable { mutableStateOf("") }
@@ -104,6 +116,7 @@ internal fun rememberSubscriptionFields(
         SubscriptionDraft(
             selectedCurrency, selectedSheetTab, nameText, amountText, categoryText, intervalText,
             frequencyText, accountIdText, nextPaymentDateState, isPaidState, isAutoPaidState,
+            iconPackageNameState, billingChannelState, billingChannelCustomState,
             installmentNameText, installmentTotalAmountText, installmentCategoryText, installmentMonths,
             installmentAccountId, installmentFirstDueDate
         )

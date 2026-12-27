@@ -85,8 +85,7 @@ private class MorphingSealShape(private val morph: Morph, private val progress: 
 }
 
 /**
- * Official Material Shape Library silhouettes, in the reference's order.
- * Burst through Puffy diamond and the two pixel shapes are intentionally excluded.
+ * Complete 35 official Material 3 Expressive Shape Library silhouettes (material3 1.5.0).
  * All contour geometry comes from androidx.compose.material3.MaterialShapes.
  */
 enum class IconShapeMode(
@@ -118,8 +117,18 @@ enum class IconShapeMode(
     COOKIE_12("十二瓣餅乾", "柔和十二瓣花邊", "12-sided cookie", "Soft twelve-lobed edge"),
     CLOVER_4("四葉草", "四片圓潤花瓣", "4-leaf clover", "Four rounded petals"),
     CLOVER_8("八葉草", "八片圓潤花瓣", "8-leaf clover", "Eight rounded petals"),
+    BURST("放射星芒", "銳利放射星芒輪廓", "Burst", "Radiant spiky star contour"),
+    SOFT_BURST("柔和星芒", "圓潤柔邊星芒輪廓", "Soft burst", "Softly rounded starburst"),
+    BOOM("爆炸星形", "張力幾何星形輪廓", "Boom", "Energetic geometric burst"),
+    SOFT_BOOM("柔和爆炸", "圓潤柔角星形輪廓", "Soft boom", "Playful rounded burst"),
+    FLOWER("花朵", "多瓣綻放花朵輪廓", "Flower", "Blooming multi-petal flower"),
+    PUFFY("雲朵", "蓬鬆柔軟雲朵輪廓", "Puffy", "Soft billowing cloud contour"),
+    PUFFY_DIAMOND("蓬鬆菱形", "圓潤蓬鬆菱形輪廓", "Puffy diamond", "Soft puffy diamond contour"),
     GHOST("幽靈", "圓頂波浪底部", "Ghost-ish", "Rounded top with a wavy base"),
+    PIXEL_CIRCLE("像素圓形", "復古像素階梯圓形", "Pixel circle", "Retro stepped pixel circle"),
+    PIXEL_TRIANGLE("像素三角形", "復古像素階梯三角", "Pixel triangle", "Retro stepped pixel triangle"),
     BUN("麵包", "圓潤波浪輪廓", "Bun", "Rounded wavy contour"),
+    HEART("愛心", "柔和圓潤愛心輪廓", "Heart", "Soft expressive heart contour"),
     RANDOM("隨機圓角", "每個圖示使用不同圓潤形狀", "Random rounded", "A different rounded shape for each icon");
 
     val title: String get() = titleZh
@@ -152,8 +161,18 @@ enum class IconShapeMode(
             COOKIE_12 -> MaterialShapes.Cookie12Sided
             CLOVER_4 -> MaterialShapes.Clover4Leaf
             CLOVER_8 -> MaterialShapes.Clover8Leaf
+            BURST -> MaterialShapes.Burst
+            SOFT_BURST -> MaterialShapes.SoftBurst
+            BOOM -> MaterialShapes.Boom
+            SOFT_BOOM -> MaterialShapes.SoftBoom
+            FLOWER -> MaterialShapes.Flower
+            PUFFY -> MaterialShapes.Puffy
+            PUFFY_DIAMOND -> MaterialShapes.PuffyDiamond
             GHOST -> MaterialShapes.Ghostish
+            PIXEL_CIRCLE -> MaterialShapes.PixelCircle
+            PIXEL_TRIANGLE -> MaterialShapes.PixelTriangle
             BUN -> MaterialShapes.Bun
+            HEART -> MaterialShapes.Heart
         }
     }
 
@@ -162,7 +181,7 @@ enum class IconShapeMode(
     companion object {
         val roundedModes: List<IconShapeMode> = entries.filter { it != RANDOM }
 
-        /** Keep settings saved by earlier app versions valid without reintroducing excluded shapes. */
+        /** Keep settings saved by earlier app versions valid across all 35 MaterialShapes. */
         fun fromStoredName(name: String?): IconShapeMode = entries.firstOrNull { it.name == name }
             ?: when (name) {
                 "SQUIRCLE", "ROUNDED_SQUARE" -> SQUARE
@@ -170,8 +189,8 @@ enum class IconShapeMode(
                 "ROUNDED_HEXAGON" -> CLAMSHELL
                 "EGG" -> OVAL
                 "SHIELD" -> ARCH
-                "HEART" -> COOKIE_4
-                else -> COOKIE_4 // Includes legacy Clover and all removed decorative shapes.
+                "STAR" -> SOFT_BURST
+                else -> COOKIE_4 // Includes legacy Clover and unknown names.
             }
 
         /** Deterministic pseudo-random assignment survives redraws, scrolling and restarts. */

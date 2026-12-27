@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
@@ -18,43 +19,55 @@ import com.example.vibefinance.theme.MotionTokens
 import kotlin.math.PI
 import kotlin.math.sin
 
+/**
+ * Shared receipt-paper fall-and-roll choreography used by both Total Expenses (`DailyExpenseReceipt`)
+ * and the Navigation Bar History tab (`BottomNavigationIcon` `TabItem.HISTORY`).
+ */
+internal fun ContentDrawScope.drawReceiptPaperFrame(
+    paper: Path,
+    time: Float,
+    tint: Color,
+    rtl: Boolean,
+) {
+    if (time >= 1f) {
+        drawContent()
+        return
+    }
+    // A drifting sheet accelerates into contact. Its trailing edge catches up
+    // as the foot rolls over the printed lines and springs back down.
+    val fall = (time / .4f).coerceAtMost(1f)
+    val drift = sin(2 * PI * fall).toFloat() * (1f - fall)
+    val roll = MotionTokens.Standard.transform(((time - .37f) / .26f).coerceIn(0f, 1f))
+    val release = MotionTokens.FancyTransitionEasing.transform(((time - .63f) / .37f).coerceIn(0f, 1f))
+    val curl = roll * (1f - release)
+    // Foreshorten the tilted sheet as it flutters down into the icon viewport.
+    val tilt = MotionTokens.Standard.transform(fall)
+    val height = .48f + .52f * tilt
+    val dy = -12.5f * (1f - fall * (.45f + .55f * fall))
+    val angle = 24f * drift - 6f * curl
+    val pivot = Offset(13.5f, 13f)
+    paper.receiptOutline(roll, curl)
+    clipRect {
+        translate(if (rtl) size.width else 0f) {
+            scale((if (rtl) -1f else 1f) * size.width / 24f, size.height / 24f, Offset.Zero) {
+                translate(2f * drift, dy) {
+                    scale(1f, height, Offset.Zero) {
+                        rotate(angle, pivot) { drawPath(paper, tint) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Drop the paper, roll its lower edge upward, then settle into the original ReceiptLong vector. */
 @Composable
 internal fun Modifier.receiptPaperEntrance(tint: Color): Modifier =
     dailyIconEntrance("daily-expense-icon") { progress ->
         val paper = Path()
         val rtl = layoutDirection == LayoutDirection.Rtl
-        val pivot = Offset(13.5f, 13f)
         onDrawWithContent {
-            val time = progress.value
-            if (time >= 1f) {
-                drawContent()
-                return@onDrawWithContent
-            }
-            // A drifting sheet accelerates into contact. Its trailing edge catches up
-            // as the foot rolls over the printed lines and springs back down.
-            val fall = (time / .4f).coerceAtMost(1f)
-            val drift = sin(2 * PI * fall).toFloat() * (1f - fall)
-            val roll = MotionTokens.Standard.transform(((time - .37f) / .26f).coerceIn(0f, 1f))
-            val release = MotionTokens.FancyTransitionEasing.transform(((time - .63f) / .37f).coerceIn(0f, 1f))
-            val curl = roll * (1f - release)
-            // Foreshorten the tilted sheet as it flutters down into the 18dp viewport.
-            val tilt = MotionTokens.Standard.transform(fall)
-            val height = .48f + .52f * tilt
-            val dy = -12.5f * (1f - fall * (.45f + .55f * fall))
-            val angle = 24f * drift - 6f * curl
-            paper.receiptOutline(roll, curl)
-            clipRect {
-                translate(if (rtl) size.width else 0f) {
-                    scale((if (rtl) -1f else 1f) * size.width / 24f, size.height / 24f, Offset.Zero) {
-                        translate(2f * drift, dy) {
-                            scale(1f, height, Offset.Zero) {
-                                rotate(angle, pivot) { drawPath(paper, tint) }
-                            }
-                        }
-                    }
-                }
-            }
+            drawReceiptPaperFrame(paper, progress.value, tint, rtl)
         }
     }
 

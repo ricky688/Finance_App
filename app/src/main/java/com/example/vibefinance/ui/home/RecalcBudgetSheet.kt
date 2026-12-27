@@ -210,8 +210,7 @@ fun RecalcBudgetSheet(
         } else {
             dailyDistribute
         }).coerceIn(0.0, periodRemainingBeforeToday)
-    val dailyNextDays = budgetInfo.addToNextDaysPreview
-        ?: (baseDaily + if (daysLeft > 1) budgetInfo.reimbursementDailyShare else 0.0)
+    val dailyNextDays = budgetInfo.addToNextDaysPreview ?: baseDaily
 
     // Color tokens adaptation for Light & Dark mode
     val sheetContainerColor = if (isDark) Color(0xFF16181D) else Color(0xFFFAFAFD)

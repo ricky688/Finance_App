@@ -684,8 +684,10 @@ fun HomeScreen(
 
                             if (pendingCalendar.isNotEmpty() && !isEditMode && !isDualColumn) {
                                 item(key = "pending-calendar") {
-                                    com.example.vibefinance.ui.calendar.PendingCalendarCashflowCard(
-                                        pendingCalendar, state.accounts, onIntent)
+                                    com.example.vibefinance.ui.common.PageContentEntrance("pending-calendar") {
+                                        com.example.vibefinance.ui.calendar.PendingCalendarCashflowCard(
+                                            pendingCalendar, state.accounts, onIntent)
+                                    }
                                 }
                             }
                             if (isDualColumn) {
@@ -745,8 +747,10 @@ fun HomeScreen(
                                             }
 
                                             if (pendingCalendar.isNotEmpty() && !isEditMode) {
-                                                com.example.vibefinance.ui.calendar.PendingCalendarCashflowCard(
-                                                    pendingCalendar, state.accounts, onIntent)
+                                                com.example.vibefinance.ui.common.PageContentEntrance("pending-calendar") {
+                                                    com.example.vibefinance.ui.calendar.PendingCalendarCashflowCard(
+                                                        pendingCalendar, state.accounts, onIntent)
+                                                }
                                             }
                                             leftKeys.forEachIndexed { index, cardKey ->
                                                 DailyBentoCardWrapper(
@@ -809,7 +813,7 @@ fun HomeScreen(
                                             verticalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
                                             if (useRail) {
-                                                com.example.vibefinance.ui.common.PageContentEntrance("dual-right-header", delayMillis = 20) {
+                                                com.example.vibefinance.ui.common.PageContentEntrance("dual-right-header", delayMillis = 60) {
                                                     DualColumnPaneHeader(
                                                         title = stringResource(R.string.dual_column_right_title),
                                                         subtitle = stringResource(R.string.dual_column_right_subtitle),
@@ -907,14 +911,16 @@ fun HomeScreen(
                             } else {
                                 if (useRail) {
                                     item(key = "daily-single-column-header") {
-                                        DualColumnPaneHeader(
-                                            title = stringResource(R.string.dual_column_left_title),
-                                            subtitle = stringResource(R.string.dual_column_left_subtitle),
-                                            modifier = Modifier
-                                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                                                .testTag("DailySingleColumnHeader"),
-                                            actions = headerActions
-                                        )
+                                        com.example.vibefinance.ui.common.PageContentEntrance("single-column-header") {
+                                            DualColumnPaneHeader(
+                                                title = stringResource(R.string.dual_column_left_title),
+                                                subtitle = stringResource(R.string.dual_column_left_subtitle),
+                                                modifier = Modifier
+                                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                                                    .testTag("DailySingleColumnHeader"),
+                                                actions = headerActions
+                                            )
+                                        }
                                     }
                                 }
                                 effectiveCardOrder.forEachIndexed { index, cardKey ->
@@ -1008,7 +1014,7 @@ private fun DailyCardContent(
             }
         }
         "daily-period" -> {
-            com.example.vibefinance.ui.common.PageContentEntrance("period", delayMillis = 40, modifier = modifier) {
+            com.example.vibefinance.ui.common.PageContentEntrance("period", delayMillis = 80, modifier = modifier) {
                 WholeBudgetCard(
                     budget = budgetInfo.totalMonthlyBudget,
                     startDate = budgetInfo.startDate,
@@ -1019,7 +1025,7 @@ private fun DailyCardContent(
             }
         }
         "daily-category-budgets" -> {
-            com.example.vibefinance.ui.common.PageContentEntrance("category-budgets", delayMillis = 60, modifier = modifier) {
+            com.example.vibefinance.ui.common.PageContentEntrance("category-budgets", delayMillis = 100, modifier = modifier) {
                 CategoryBudgetsCard(
                     budgetInfo = budgetInfo,
                     onOpenBudgetDialog = onOpenBudgetDialog,
@@ -1096,7 +1102,7 @@ private fun DailyCardContent(
                                 )
                             }
                             com.example.vibefinance.ui.common.PageContentEntrance(
-                                "highest", delayMillis = 40,
+                                "highest", delayMillis = 90,
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(cardHeight)
@@ -1120,7 +1126,7 @@ private fun DailyCardContent(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             com.example.vibefinance.ui.common.PageContentEntrance(
-                                "remaining", delayMillis = 80,
+                                "remaining", delayMillis = 90,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 RestAndSpentBudgetCard(
@@ -1143,7 +1149,7 @@ private fun DailyCardContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 com.example.vibefinance.ui.common.PageContentEntrance(
-                                    "days", delayMillis = 110,
+                                    "days", delayMillis = 150,
                                     modifier = Modifier
                                         .weight(0.46f)
                                         .fillMaxHeight()
@@ -1175,7 +1181,7 @@ private fun DailyCardContent(
                                         )
                                     }
                                     com.example.vibefinance.ui.common.PageContentEntrance(
-                                        "highest", delayMillis = 40,
+                                        "highest", delayMillis = 90,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .weight(1f)
@@ -1203,7 +1209,7 @@ private fun DailyCardContent(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 com.example.vibefinance.ui.common.PageContentEntrance(
-                                    "remaining", delayMillis = 80,
+                                    "remaining", delayMillis = 90,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
@@ -1217,7 +1223,7 @@ private fun DailyCardContent(
                                     )
                                 }
                                 com.example.vibefinance.ui.common.PageContentEntrance(
-                                    "days", delayMillis = 110,
+                                    "days", delayMillis = 150,
                                     modifier = Modifier.size(daysSide)
                                 ) {
                                     DaysLeftCard(
@@ -1268,29 +1274,46 @@ fun TotalExpensesRow(
     modifier: Modifier = Modifier
 ) {
     val totalCount = state.transactions.size
-    val totalExpenses = state.transactions.filter {
-        it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && it.amount > 0
-    }.sumOf { it.amount }
+    val totalExpenses = state.budgetInfo?.totalSpentThisMonth?.coerceAtLeast(0.0)
+        ?: state.transactions.filter {
+            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment &&
+                (it.amount > 0 || it.isReimbursement)
+        }.sumOf { it.amount }.coerceAtLeast(0.0)
     val totalBudget = state.budgetInfo?.totalMonthlyBudget?.takeIf { it > 0.0 } ?: 0.0
     val periodUsage = state.budgetInfo?.periodUsageRatio() ?: 0.0
     val budgetUsedRatio = periodUsage.toFloat()
     val budgetUsedPct = (periodUsage * 100).toInt()
     val isOverBudget = periodUsage > 1.0
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
-    var barEntered by remember { mutableStateOf(motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) }
-    EntranceEffect(motion) {
-        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
-            barEntered = true
-        } else if (!barEntered) {
-            kotlinx.coroutines.delay(50L)
-            barEntered = true
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val alreadyEntered = seen?.revealed?.get("daily-total-expenses-bar") == true
+    var barEntered by remember(seen) {
+        mutableStateOf(motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyEntered)
+    }
+    EntranceEffect(motion, seen) {
+        when (motion) {
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> {
+                barEntered = true
+                seen?.revealed?.set("daily-total-expenses-bar", true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> {
+                barEntered = true
+                seen?.revealed?.set("daily-total-expenses-bar", true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
+                if (!barEntered) {
+                    kotlinx.coroutines.delay(140L)
+                    barEntered = true
+                }
+                seen?.revealed?.set("daily-total-expenses-bar", true)
+            }
         }
     }
     val animatedBudgetRatio by animateFloatAsState(
         targetValue = if (barEntered) budgetUsedRatio.coerceIn(0f, 1f) else 0f,
         animationSpec = when (motion) {
-            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial()
-            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects()
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.slowSpatial()
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.slowEffects()
             com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
         },
         label = "totalExpensesBarEntrance"
@@ -1298,7 +1321,7 @@ fun TotalExpensesRow(
     val badgeEntrance by animateFloatAsState(
         targetValue = if (barEntered) 1f else 0f,
         animationSpec = if (motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL)
-            snap() else com.example.vibefinance.theme.VibeMotion.fastEffects(),
+            snap() else com.example.vibefinance.theme.VibeMotion.slowEffects(),
         label = "totalExpensesBadgeEntrance"
     )
 
@@ -1418,9 +1441,11 @@ fun TotalExpensesRow(
                         color = if (isOverBudget) colorScheme.errorContainer else colorScheme.surfaceContainerHigh,
                         modifier = Modifier.graphicsLayer {
                             alpha = badgeEntrance.coerceIn(0f, 1f)
-                            val s = 0.85f + 0.15f * badgeEntrance
-                            scaleX = s
-                            scaleY = s
+                            if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                                val s = 0.85f + 0.15f * badgeEntrance
+                                scaleX = s
+                                scaleY = s
+                            }
                         }
                     ) {
                         Text(

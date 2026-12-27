@@ -4,15 +4,26 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,8 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.wear.compose.foundation.LocalAmbientModeManager
+import androidx.wear.compose.foundation.SwipeToDismissValue
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.pager.HorizontalPager
+import androidx.wear.compose.foundation.pager.PagerDefaults
+import androidx.wear.compose.foundation.pager.rememberPagerState
+import androidx.wear.compose.foundation.rememberAmbientModeManager
+import androidx.wear.compose.foundation.rememberSwipeToDismissBoxState
 import androidx.wear.compose.material3.*
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
@@ -63,17 +81,17 @@ class BudgetActivity : ComponentActivity() {
                     ?: "FULL"
             }
             val motionScheme = if (motionMode == "FULL") MotionScheme.expressive() else MotionScheme.standard()
-            MaterialTheme(
-                colorScheme = dynamicColorScheme(context) ?: ColorScheme(
-                    primary = Color(0xffb9f4cb), onPrimary = Color(0xff00391e),
-                    primaryContainer = Color(0xff14512e), onPrimaryContainer = Color(0xffb9f4cb)
-                ),
-                motionScheme = motionScheme
-            ) {
-                LiveBudgetScreen(
-                    initialRouteHint = launchRoute.value,
-                    onConsumeRouteHint = { launchRoute.value = null }
-                )
+            val ambientModeManager = rememberAmbientModeManager()
+            CompositionLocalProvider(LocalAmbientModeManager provides ambientModeManager) {
+                MaterialTheme(
+                    colorScheme = vibeWearColorScheme(context),
+                    motionScheme = motionScheme
+                ) {
+                    LiveBudgetScreen(
+                        initialRouteHint = launchRoute.value,
+                        onConsumeRouteHint = { launchRoute.value = null }
+                    )
+                }
             }
         }
     }
@@ -216,75 +234,107 @@ private fun LiveBudgetScreen(
         }
     }
 
-    androidx.compose.animation.Crossfade(
-        targetState = route,
-        animationSpec = if (fullMotion) MaterialTheme.motionScheme.defaultEffectsSpec() else androidx.compose.animation.core.snap(),
-        label = "budget route"
-    ) { current ->
-        when (current) {
-            WearRoute.Home -> BudgetScreen(
-                budget = effectiveBudget,
-                refreshing = refreshing,
-                failed = failed,
-                refresh = refresh,
-                companion = companion,
-                queuedCount = queuedCount,
-                onOpenPending = { route = WearRoute.Pending },
-                onOpenQuickAdd = { route = WearRoute.QuickAdd },
-                onOpenRecent = { tx -> route = WearRoute.RecentDetail(tx) },
-                onQuickUndoRecent = { tx ->
-                    val paymentId = tx.groupId.removePrefix("notification:")
-                    if (paymentId.isNotBlank()) {
-                        scope.launch {
-                            val res = sendCommand(
-                                WearCommand(
-                                    requestId = UUID.randomUUID().toString(),
-                                    issuedAt = System.currentTimeMillis(),
-                                    action = WearCommandAction.UNDO_NOTIFICATION_PAYMENT,
-                                    paymentId = paymentId
-                                )
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val effectsSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val renderHome: @Composable () -> Unit = {
+        BudgetScreen(
+            budget = effectiveBudget,
+            refreshing = refreshing,
+            failed = failed,
+            refresh = refresh,
+            companion = companion,
+            queuedCount = queuedCount,
+            onOpenPending = { route = WearRoute.Pending },
+            onOpenQuickAdd = { route = WearRoute.QuickAdd },
+            onOpenRecent = { tx -> route = WearRoute.RecentDetail(tx) },
+            onQuickUndoRecent = { tx ->
+                val paymentId = tx.groupId.removePrefix("notification:")
+                if (paymentId.isNotBlank()) {
+                    scope.launch {
+                        val res = sendCommand(
+                            WearCommand(
+                                requestId = UUID.randomUUID().toString(),
+                                issuedAt = System.currentTimeMillis(),
+                                action = WearCommandAction.UNDO_NOTIFICATION_PAYMENT,
+                                paymentId = paymentId
                             )
-                            homeDialog = if (res?.status == WearCommandStatus.SUCCESS) {
-                                HomeDialogState.Success(doneText)
-                            } else {
-                                HomeDialogState.Failure(res?.message?.ifBlank { failedText } ?: failedText)
-                            }
+                        )
+                        homeDialog = if (res?.status == WearCommandStatus.SUCCESS) {
+                            HomeDialogState.Success(doneText)
+                        } else {
+                            HomeDialogState.Failure(res?.message?.ifBlank { failedText } ?: failedText)
                         }
                     }
-                },
-                onQuickCategoryRecent = { tx -> route = WearRoute.RecentDetail(tx, startInCategoryPicker = true) },
-                onFlushQueued = { refresh() }
-            )
+                }
+            },
+            onQuickCategoryRecent = { tx -> route = WearRoute.RecentDetail(tx, startInCategoryPicker = true) },
+            onFlushQueued = { refresh() }
+        )
+    }
 
-            WearRoute.Pending -> WearPendingScreen(
-                items = companion.snapshot?.pendingItems.orEmpty(),
-                fullMotion = fullMotion,
-                onSendCommand = sendCommand,
-                onOpenOnPhone = { target -> transport.openOnPhone(target) },
-                onClose = { route = WearRoute.Home }
-            )
+    val swipeState = rememberSwipeToDismissBoxState()
+    LaunchedEffect(swipeState.currentValue, route) {
+        if (swipeState.currentValue == SwipeToDismissValue.Dismissed && route != WearRoute.Home) {
+            swipeState.snapTo(SwipeToDismissValue.Default)
+            route = WearRoute.Home
+        }
+    }
 
-            WearRoute.QuickAdd -> WearQuickAddScreen(
-                categories = companion.snapshot?.quickEntryCategories.orEmpty(),
-                accounts = companion.snapshot?.quickEntryAccounts.orEmpty(),
-                fullMotion = fullMotion,
-                onSendCommand = sendCommand,
-                onEnqueueOffline = { cmd ->
-                    companionCache.enqueueOfflineCommand(cmd)
-                    reloadCaches()
-                },
-                onClose = { route = WearRoute.Home }
-            )
-
-            is WearRoute.RecentDetail -> RecentTransactionDetailScreen(
-                tx = current.tx,
-                startInCategoryPicker = current.startInCategoryPicker,
-                categories = companion.snapshot?.quickEntryCategories.orEmpty(),
-                fullMotion = fullMotion,
-                onSendCommand = sendCommand,
-                onOpenOnPhone = { target -> transport.openOnPhone(target) },
-                onClose = { route = WearRoute.Home }
-            )
+    AppScaffold(timeText = {}) {
+        AnimatedContent(
+            targetState = route,
+            transitionSpec = {
+                if (fullMotion) {
+                    (fadeIn(effectsSpec) + scaleIn(initialScale = 0.94f, animationSpec = spatialSpec))
+                        .togetherWith(fadeOut(effectsSpec))
+                } else {
+                    fadeIn(snap()).togetherWith(fadeOut(snap()))
+                }
+            },
+            label = "budget route"
+        ) { current ->
+            when (current) {
+                WearRoute.Home -> renderHome()
+                else -> SwipeToDismissBox(
+                    state = swipeState,
+                    onDismissed = { route = WearRoute.Home }
+                ) { isBackground ->
+                    if (isBackground) {
+                        renderHome()
+                    } else {
+                        when (current) {
+                            WearRoute.Pending -> WearPendingScreen(
+                                items = companion.snapshot?.pendingItems.orEmpty(),
+                                fullMotion = fullMotion,
+                                onSendCommand = sendCommand,
+                                onOpenOnPhone = { target -> transport.openOnPhone(target) },
+                                onClose = { route = WearRoute.Home }
+                            )
+                            WearRoute.QuickAdd -> WearQuickAddScreen(
+                                categories = companion.snapshot?.quickEntryCategories.orEmpty(),
+                                accounts = companion.snapshot?.quickEntryAccounts.orEmpty(),
+                                fullMotion = fullMotion,
+                                onSendCommand = sendCommand,
+                                onEnqueueOffline = { cmd ->
+                                    companionCache.enqueueOfflineCommand(cmd)
+                                    reloadCaches()
+                                },
+                                onClose = { route = WearRoute.Home }
+                            )
+                            is WearRoute.RecentDetail -> RecentTransactionDetailScreen(
+                                tx = current.tx,
+                                startInCategoryPicker = current.startInCategoryPicker,
+                                categories = companion.snapshot?.quickEntryCategories.orEmpty(),
+                                fullMotion = fullMotion,
+                                onSendCommand = sendCommand,
+                                onOpenOnPhone = { target -> transport.openOnPhone(target) },
+                                onClose = { route = WearRoute.Home }
+                            )
+                            WearRoute.Home -> Unit
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -344,17 +394,16 @@ internal fun BudgetScreen(
     onQuickCategoryRecent: (WearRecentTransaction) -> Unit,
     onFlushQueued: () -> Unit
 ) {
-    val listState = rememberTransformingLazyColumnState()
-    val transformation = rememberTransformationSpec()
     val snapshot = budget.snapshot
     val compSnap = companion?.snapshot
     val fullMotion = snapshot?.motion == "FULL"
+    val isAmbient = rememberIsAmbient()
     val scrollCapture = LocalScrollCaptureInProgress.current
     val isStale = companion?.stale == true
 
     val pendingCount = compSnap?.pendingItems?.size ?: 0
     val canQuickLog = compSnap?.recentEnabled == true && compSnap.quickEntryAccounts.isNotEmpty()
-    val showEdgeAction = snapshot?.status == BudgetStatus.READY && (pendingCount > 0 || canQuickLog)
+    val showEdgeAction = !isAmbient && snapshot?.status == BudgetStatus.READY && (pendingCount > 0 || canQuickLog)
     val edgeLabel = when {
         pendingCount > 0 -> stringResource(R.string.tile_edge_pending, pendingCount)
         else -> stringResource(R.string.quick_log_button)
@@ -365,162 +414,341 @@ internal fun BudgetScreen(
         priority = OneHandedGesturePriority.Clickable
     )
 
-    AppScaffold {
-        Box(modifier = Modifier.fillMaxSize()) {
-            // Subtle M3E segmented/circular bezel progress indicator when companion snapshot is active
-            if (compSnap != null && snapshot?.status == BudgetStatus.READY && !scrollCapture) {
-                val indicatorColor = when {
-                    compSnap.isOverspent -> MaterialTheme.colorScheme.error
-                    compSnap.dailyProgress < 0.2f -> MaterialTheme.colorScheme.tertiary
-                    else -> MaterialTheme.colorScheme.primary
-                }
-                val colors = ProgressIndicatorDefaults.colors(
-                    indicatorColor = indicatorColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-                val progressVal = if (compSnap.isOverspent) 1f else compSnap.dailyProgress.coerceIn(0f, 1f)
-                if (compSnap.daysLeft in 2..14) {
-                    SegmentedCircularProgressIndicator(
-                        segmentCount = compSnap.daysLeft,
-                        progress = { progressVal },
-                        startAngle = 225f,
-                        endAngle = 315f,
-                        colors = colors,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.fillMaxSize().padding(2.dp)
-                    )
-                } else {
-                    CircularProgressIndicator(
-                        progress = { progressVal },
-                        startAngle = 225f,
-                        endAngle = 315f,
-                        colors = colors,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.fillMaxSize().padding(2.dp)
-                    )
+    val bgColor = if (isAmbient) Color.Black else MaterialTheme.colorScheme.background
+    Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
+        if (snapshot?.status == BudgetStatus.READY) {
+            val pagerState = rememberPagerState(pageCount = { 2 })
+            HorizontalPagerScaffold(pagerState = pagerState) {
+                HorizontalPager(
+                    state = pagerState,
+                    flingBehavior = PagerDefaults.snapFlingBehavior(
+                        state = pagerState,
+                        maxFlingPages = 1,
+                        snapPositionalThreshold = PagerScaffoldDefaults.HighSnapPositionalThreshold,
+                        snapAnimationSpec = if (fullMotion) MaterialTheme.motionScheme.defaultSpatialSpec() else snap()
+                    ),
+                    rotaryScrollableBehavior = null
+                ) { page ->
+                    AnimatedPage(pageIndex = page, pagerState = pagerState) {
+                        if (page == 0) {
+                            BudgetHeroPage(
+                                snapshot = snapshot,
+                                compSnap = compSnap,
+                                fullMotion = fullMotion,
+                                isAmbient = isAmbient,
+                                isStale = isStale,
+                                scrollCapture = scrollCapture,
+                                pendingCount = pendingCount,
+                                showEdgeAction = showEdgeAction,
+                                edgeLabel = edgeLabel,
+                                edgeAction = edgeAction,
+                                pinchConfig = pinchConfig,
+                                onOpenPending = onOpenPending
+                            )
+                        } else {
+                            BudgetDetailsPage(
+                                snapshot = snapshot,
+                                compSnap = compSnap,
+                                refreshing = refreshing,
+                                failed = failed,
+                                fullMotion = fullMotion,
+                                isAmbient = isAmbient,
+                                isStale = isStale,
+                                scrollCapture = scrollCapture,
+                                pendingCount = pendingCount,
+                                queuedCount = queuedCount,
+                                refresh = refresh,
+                                onOpenPending = onOpenPending,
+                                onOpenRecent = onOpenRecent,
+                                onQuickUndoRecent = onQuickUndoRecent,
+                                onQuickCategoryRecent = onQuickCategoryRecent,
+                                onFlushQueued = onFlushQueued
+                            )
+                        }
+                    }
                 }
             }
+        } else {
+            BudgetStatusPage(
+                budget = budget,
+                refreshing = refreshing,
+                failed = failed,
+                fullMotion = fullMotion,
+                isAmbient = isAmbient,
+                isStale = isStale,
+                scrollCapture = scrollCapture,
+                refresh = refresh
+            )
+        }
+    }
+}
 
-            ScreenScaffold(
-                scrollState = listState,
-                scrollIndicator = { if (!scrollCapture) ScrollIndicator(listState) },
-                edgeButton = {
-                    if (showEdgeAction) {
-                        EdgeButton(
-                            onClick = edgeAction,
-                            colors = if (pendingCount > 0) {
-                                ButtonDefaults.buttonColors()
-                            } else {
-                                ButtonDefaults.filledTonalButtonColors()
-                            },
-                            modifier = Modifier
-                                .testTag(if (pendingCount > 0) "PendingEdgeButton" else "QuickLogEdgeButton")
-                                .oneHandedGesture(
-                                    gestureConfiguration = pinchConfig,
-                                    onGestureLabel = edgeLabel,
-                                    onGesture = { edgeAction() }
-                                )
+@Composable
+private fun BudgetHeroPage(
+    snapshot: WearBudgetSnapshot,
+    compSnap: WearCompanionSnapshot?,
+    fullMotion: Boolean,
+    isAmbient: Boolean,
+    isStale: Boolean,
+    scrollCapture: Boolean,
+    pendingCount: Int,
+    showEdgeAction: Boolean,
+    edgeLabel: String,
+    edgeAction: () -> Unit,
+    pinchConfig: androidx.wear.compose.material3.onehandedgesture.OneHandedGestureConfiguration,
+    onOpenPending: () -> Unit
+) {
+    val heroListState = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (compSnap != null && !scrollCapture && !isAmbient) {
+            val targetProgress = if (compSnap.isOverspent) 1f else compSnap.dailyProgress.coerceIn(0f, 1f)
+            val animatedProgress by animateFloatAsState(
+                targetValue = targetProgress,
+                animationSpec = if (fullMotion) MaterialTheme.motionScheme.slowSpatialSpec() else snap(),
+                label = "budget bezel progress"
+            )
+            val indicatorColor = when {
+                compSnap.isOverspent -> MaterialTheme.colorScheme.error
+                compSnap.dailyProgress < 0.2f -> MaterialTheme.colorScheme.tertiary
+                else -> MaterialTheme.colorScheme.primary
+            }
+            val colors = ProgressIndicatorDefaults.colors(
+                indicatorColor = indicatorColor,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            if (compSnap.daysLeft in 2..14) {
+                SegmentedCircularProgressIndicator(
+                    segmentCount = compSnap.daysLeft,
+                    progress = { animatedProgress },
+                    startAngle = 225f,
+                    endAngle = 315f,
+                    colors = colors,
+                    strokeWidth = 4.dp,
+                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                )
+            } else {
+                CircularProgressIndicator(
+                    progress = { animatedProgress },
+                    startAngle = 225f,
+                    endAngle = 315f,
+                    colors = colors,
+                    strokeWidth = 4.dp,
+                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                )
+            }
+        }
+        val showHeroScrollIndicator by remember(heroListState) {
+            derivedStateOf { heroListState.canScrollForward || heroListState.canScrollBackward }
+        }
+        ScreenScaffold(
+            scrollState = heroListState,
+            scrollIndicator = {
+                if (!scrollCapture && !isAmbient && showHeroScrollIndicator) {
+                    ScrollIndicator(heroListState)
+                }
+            },
+            edgeButton = {
+                if (showEdgeAction) {
+                    EdgeButton(
+                        onClick = edgeAction,
+                        colors = if (pendingCount > 0) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                        modifier = Modifier
+                            .testTag(if (pendingCount > 0) "PendingEdgeButton" else "QuickLogEdgeButton")
+                            .oneHandedGesture(
+                                gestureConfiguration = pinchConfig,
+                                onGestureLabel = edgeLabel,
+                                onGesture = { edgeAction() }
+                            )
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            Icon(
+                                imageVector = if (pendingCount > 0) Icons.Filled.Notifications else Icons.Filled.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
                             Text(edgeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-            ) { padding ->
-                TransformingLazyColumn(
-                    state = listState,
-                    contentPadding = padding,
-                    modifier = Modifier.fillMaxSize().testTag("BudgetList")
-                ) {
-                    item {
-                        ListHeader(
-                            modifier = Modifier
-                                .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier)
-                                .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding),
-                            transformation = if (fullMotion) SurfaceTransformation(transformation) else null
-                        ) {
-                            Text(stringResource(if (snapshot?.status == BudgetStatus.READY) R.string.daily_title else R.string.budget_title))
+            }
+        ) { padding ->
+            val contentColor = if (isAmbient) Color(0xFFB8B8B8) else when {
+                snapshot.dailyAmount.startsWith("-") -> MaterialTheme.colorScheme.error
+                isStale -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> MaterialTheme.colorScheme.primary
+            }
+            val compactHeroPadding = PaddingValues(
+                start = padding.calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                end = padding.calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
+                top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(10.dp),
+                bottom = (padding.calculateBottomPadding() - 6.dp).coerceAtLeast(8.dp)
+            )
+            TransformingLazyColumn(
+                state = heroListState,
+                contentPadding = compactHeroPadding,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxSize().testTag("BudgetHeroList")
+            ) {
+                item {
+                    ListHeader(
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp),
+                        modifier = Modifier.then(if (fullMotion && !isAmbient) Modifier.transformedHeight(this, transformation) else Modifier),
+                        transformation = if (fullMotion && !isAmbient) SurfaceTransformation(transformation) else null
+                    ) {
+                        Text(
+                            text = stringResource(R.string.daily_title),
+                            color = if (isAmbient) Color(0xFF9A9A9A) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FullAmount(snapshot.dailyAmount, "DailyAmount", MaterialTheme.typography.numeralLarge, contentColor)
+                        if (!isAmbient) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.84f)
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceContainerLow,
+                                        RoundedCornerShape(22.dp)
+                                    )
+                                    .then(
+                                        if (pendingCount > 0) {
+                                            Modifier.clickable(onClick = onOpenPending)
+                                        } else Modifier
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    FullAmount(
+                                        snapshot.periodAmount,
+                                        "PeriodAmount",
+                                        MaterialTheme.typography.numeralSmall,
+                                        MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.days_left, snapshot.daysLeft),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        } else {
+                            FullAmount(
+                                snapshot.periodAmount,
+                                "PeriodAmount",
+                                MaterialTheme.typography.numeralSmall,
+                                Color(0xFF9A9A9A)
+                            )
                         }
                     }
-                    if (snapshot?.status == BudgetStatus.READY) {
-                        item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                val amountColor = when {
-                                    snapshot.dailyAmount.startsWith("-") -> MaterialTheme.colorScheme.error
-                                    isStale -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    else -> MaterialTheme.colorScheme.primary
-                                }
-                                FullAmount(
-                                    snapshot.dailyAmount,
-                                    "DailyAmount",
-                                    MaterialTheme.typography.numeralLarge,
-                                    amountColor
-                                )
-                            }
-                        }
+                }
+            }
+        }
+    }
+}
 
-                        if (pendingCount > 0) {
-                            item {
-                                Button(
-                                    onClick = onOpenPending,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("PendingBanner")
-                                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                                        .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
-                                    transformation = if (fullMotion) SurfaceTransformation(transformation) else null
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.pending_banner_title, pendingCount),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            maxLines = 1
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.pending_banner_subtitle),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
+@Composable
+private fun BudgetDetailsPage(
+    snapshot: WearBudgetSnapshot,
+    compSnap: WearCompanionSnapshot?,
+    refreshing: Boolean,
+    failed: Boolean,
+    fullMotion: Boolean,
+    isAmbient: Boolean,
+    isStale: Boolean,
+    scrollCapture: Boolean,
+    pendingCount: Int,
+    queuedCount: Int,
+    refresh: () -> Unit,
+    onOpenPending: () -> Unit,
+    onOpenRecent: (WearRecentTransaction) -> Unit,
+    onQuickUndoRecent: (WearRecentTransaction) -> Unit,
+    onQuickCategoryRecent: (WearRecentTransaction) -> Unit,
+    onFlushQueued: () -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
+    val animateTransform = fullMotion && !isAmbient
+    ScreenScaffold(
+        scrollState = listState,
+        scrollIndicator = { if (!scrollCapture && !isAmbient) ScrollIndicator(listState) }
+    ) { padding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize().testTag("BudgetList")
+        ) {
+            item {
+                ListHeader(
+                    modifier = Modifier.then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
+                    transformation = if (animateTransform) SurfaceTransformation(transformation) else null
+                ) {
+                    Text(stringResource(R.string.budget_title))
+                }
+            }
+            if (pendingCount > 0) {
+                item {
+                    Button(
+                        onClick = onOpenPending,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("PendingBanner")
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                            .then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
+                        transformation = if (animateTransform) SurfaceTransformation(transformation) else null
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Filled.Notifications, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.pending_banner_title, pendingCount), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Text(stringResource(R.string.pending_banner_subtitle), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
-
-                        item {
-                            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceContainer,
-                                            RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-                                        )
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        stringResource(R.string.period_title),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    FullAmount(snapshot.periodAmount, "PeriodAmount", MaterialTheme.typography.numeralSmall)
-                                }
-                                Text(
-                                    stringResource(R.string.days_left, snapshot.daysLeft),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.fillMaxWidth()
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceContainer,
-                                            RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-                                        )
-                                        .padding(12.dp)
-                                )
-                            }
-                        }
+                    }
+                }
+            }
+            item {
+                TitleCard(
+                    onClick = {},
+                    enabled = false,
+                    title = {
+                        Text(
+                            stringResource(R.string.period_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    subtitle = {
+                        Text(
+                            stringResource(R.string.days_left, snapshot.daysLeft),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
+                    transformation = if (animateTransform) SurfaceTransformation(transformation) else null
+                ) {
+                    Spacer(Modifier.height(2.dp))
+                    FullAmount(snapshot.periodAmount, "PeriodDetailAmount", MaterialTheme.typography.numeralSmall)
+                }
+            }
 
                         if (queuedCount > 0) {
                             item {
@@ -549,11 +777,26 @@ internal fun BudgetScreen(
                                     onClick = {},
                                     enabled = false,
                                     title = {
-                                        Text(
-                                            text = "${upcoming.name} · ${upcoming.amountText}",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = upcoming.name,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = upcoming.amountText,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     },
                                     subtitle = {
                                         Text(
@@ -661,24 +904,7 @@ internal fun BudgetScreen(
                                 }
                             }
                         }
-                    } else {
-                        item {
-                            Text(
-                                stringResource(
-                                    when {
-                                        refreshing && snapshot == null -> R.string.refreshing
-                                        budget.expired -> R.string.expired
-                                        snapshot?.status == BudgetStatus.HIDDEN -> R.string.hidden
-                                        snapshot?.status == BudgetStatus.NO_BUDGET -> R.string.no_budget
-                                        snapshot?.status == BudgetStatus.ERROR -> R.string.invalid
-                                        else -> R.string.waiting
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth().testTag("BudgetStatus")
-                            )
-                        }
-                    }
-                    if (snapshot != null) item {
+                    item {
                         val timeText = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snapshot.generatedAt))
                         Text(
                             stringResource(if (isStale) R.string.stale_notice else R.string.updated, timeText),
@@ -690,9 +916,9 @@ internal fun BudgetScreen(
                     }
                     if (failed) item {
                         Text(
-                            stringResource(if (snapshot?.status == BudgetStatus.READY) R.string.cached_offline else R.string.refresh_failed),
+                            stringResource(R.string.cached_offline),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (snapshot?.status == BudgetStatus.READY) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().testTag("RefreshStatus")
                         )
@@ -703,15 +929,107 @@ internal fun BudgetScreen(
                             enabled = !refreshing,
                             modifier = Modifier.fillMaxWidth().testTag("RefreshBudget")
                                 .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
-                                .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
-                            transformation = if (fullMotion) SurfaceTransformation(transformation) else null
+                                .then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
+                            transformation = if (animateTransform) SurfaceTransformation(transformation) else null
                         ) {
-                            Text(
-                                stringResource(if (refreshing) R.string.refreshing else R.string.refresh),
-                                textAlign = TextAlign.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                 modifier = Modifier.fillMaxWidth()
-                            )
+                            ) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh), maxLines = 1)
+                            }
                         }
+                    }
+                }
+            }
+        }
+
+@Composable
+private fun BudgetStatusPage(
+    budget: CachedBudget,
+    refreshing: Boolean,
+    failed: Boolean,
+    fullMotion: Boolean,
+    isAmbient: Boolean,
+    isStale: Boolean,
+    scrollCapture: Boolean,
+    refresh: () -> Unit
+) {
+    val snapshot = budget.snapshot
+    val listState = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
+    val animateTransform = fullMotion && !isAmbient
+    ScreenScaffold(
+        scrollState = listState,
+        scrollIndicator = { if (!scrollCapture && !isAmbient) ScrollIndicator(listState) }
+    ) { padding ->
+        TransformingLazyColumn(
+            state = listState,
+            contentPadding = padding,
+            modifier = Modifier.fillMaxSize().testTag("BudgetList")
+        ) {
+            item {
+                ListHeader(
+                    modifier = Modifier.then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
+                    transformation = if (animateTransform) SurfaceTransformation(transformation) else null
+                ) {
+                    Text(stringResource(R.string.budget_title))
+                }
+            }
+            item {
+                Text(
+                    stringResource(
+                        when {
+                            refreshing && snapshot == null -> R.string.refreshing
+                            budget.expired -> R.string.expired
+                            snapshot?.status == BudgetStatus.HIDDEN -> R.string.hidden
+                            snapshot?.status == BudgetStatus.NO_BUDGET -> R.string.no_budget
+                            snapshot?.status == BudgetStatus.ERROR -> R.string.invalid
+                            else -> R.string.waiting
+                        }
+                    ),
+                    color = if (isAmbient) Color(0xFFB8B8B8) else MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("BudgetStatus")
+                )
+            }
+            if (snapshot != null) item {
+                val timeText = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(snapshot.generatedAt))
+                Text(
+                    stringResource(if (isStale) R.string.stale_notice else R.string.updated, timeText),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (failed) item {
+                Text(
+                    stringResource(R.string.refresh_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().testTag("RefreshStatus")
+                )
+            }
+            item {
+                FilledTonalButton(
+                    onClick = refresh,
+                    enabled = !refreshing,
+                    modifier = Modifier.fillMaxWidth().testTag("RefreshBudget")
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                        .then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
+                    transformation = if (animateTransform) SurfaceTransformation(transformation) else null
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(if (refreshing) R.string.refreshing else R.string.refresh), maxLines = 1)
                     }
                 }
             }
@@ -741,22 +1059,21 @@ private fun RecentTransactionDetailScreen(
     val failedText = stringResource(R.string.pending_failed)
     val openPhoneCurved = stringResource(R.string.opened_on_phone_curved)
 
-    AppScaffold {
-        ScreenScaffold(
-            scrollState = listState,
-            scrollIndicator = { ScrollIndicator(listState) },
-            edgeButton = {
-                EdgeButton(
-                    onClick = {
-                        if (pickingCategory) pickingCategory = false else onClose()
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors(),
-                    enabled = !busy
-                ) {
-                    Text(stringResource(R.string.quick_add_back), maxLines = 1)
-                }
+    ScreenScaffold(
+        scrollState = listState,
+        scrollIndicator = { ScrollIndicator(listState) },
+        edgeButton = {
+            EdgeButton(
+                onClick = {
+                    if (pickingCategory) pickingCategory = false else onClose()
+                },
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                enabled = !busy
+            ) {
+                Text(stringResource(R.string.quick_add_back), maxLines = 1)
             }
-        ) { padding ->
+        }
+    ) { padding ->
             TransformingLazyColumn(state = listState, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
                 item {
                     ListHeader(
@@ -902,7 +1219,6 @@ private fun RecentTransactionDetailScreen(
                 }
             }
         }
-    }
 
     val curvedStyle = ConfirmationDialogDefaults.curvedTextStyle
     val phoneCurvedStyle = OpenOnPhoneDialogDefaults.curvedTextStyle
@@ -941,7 +1257,7 @@ internal fun FullAmount(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val available = with(density) { maxWidth.roundToPx() }
         val style = remember(amount, available, density.fontScale, baseStyle) {
-            var candidate = baseStyle
+            var candidate = baseStyle.copy(fontFeatureSettings = "tnum")
             // Preserve the full string and a readable floor; extreme amounts remain scrollable.
             while (candidate.fontSize > 14.sp && measurer.measure(amount, candidate, softWrap = false).size.width > available) {
                 candidate = candidate.copy(fontSize = (candidate.fontSize.value - 1).coerceAtLeast(14f).sp)

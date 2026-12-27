@@ -181,6 +181,12 @@ internal object BackupStateCodec {
             require(s.get("nextPaymentDate") is Number)
             require(s.getString("frequency").lowercase(java.util.Locale.ROOT) in setOf("daily", "weekly", "monthly", "yearly", "annual"))
             optional(s, "interval") { require(s.get("interval") is Number && s.getDouble("interval") == s.getInt("interval").toDouble() && s.getInt("interval") in 1..999) }
+            optional(s, "iconPackageName") { require(s.get("iconPackageName") is String) }
+            optional(s, "billingChannel") {
+                val raw = s.get("billingChannel")
+                require(raw is String && com.example.vibefinance.data.entity.SubscriptionBillingChannel.fromName(raw) != null)
+            }
+            optional(s, "billingChannelCustom") { require(s.get("billingChannelCustom") is String) }
         }
         val shops = records("discountShops"); unique(shops)
         shops.forEach { s ->

@@ -324,12 +324,25 @@ object SyncMergeEngine {
                 mergedMap[id] = b
                 localChanged = true
             } else {
-                // If remote budget has later start date, prefer remote
                 val localStart = existing.optLong("startDate")
                 val remoteStart = b.optLong("startDate")
-                if (remoteStart > localStart) {
-                    mergedMap[id] = b
-                    localChanged = true
+                val localUpdated = existing.optLong("updatedAt", 0L)
+                val remoteUpdated = b.optLong("updatedAt", 0L)
+                when {
+                    remoteStart > localStart -> {
+                        mergedMap[id] = b
+                        localChanged = true
+                    }
+                    localStart > remoteStart -> {
+                        remoteChanged = true
+                    }
+                    remoteUpdated > localUpdated -> {
+                        mergedMap[id] = b
+                        localChanged = true
+                    }
+                    localUpdated > remoteUpdated -> {
+                        remoteChanged = true
+                    }
                 }
             }
         }
@@ -357,9 +370,19 @@ object SyncMergeEngine {
         for (i in 0 until remote.length()) {
             val s = remote.getJSONObject(i)
             val id = s.optLong("id")
-            if (!mergedMap.containsKey(id)) {
+            val existing = mergedMap[id]
+            if (existing == null) {
                 mergedMap[id] = s
                 localChanged = true
+            } else {
+                val localUpdated = existing.optLong("updatedAt", 0L)
+                val remoteUpdated = s.optLong("updatedAt", 0L)
+                if (remoteUpdated > localUpdated) {
+                    mergedMap[id] = s
+                    localChanged = true
+                } else if (localUpdated > remoteUpdated) {
+                    remoteChanged = true
+                }
             }
         }
 

@@ -456,14 +456,14 @@ fun SpendsCalendar(
     val daySpending = remember(state.transactions, startLocal, endLocal) {
         val map = mutableMapOf<LocalDate, Double>()
         state.transactions.forEach { tx ->
-            if (tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && tx.amount > 0) {
+            if (tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && (tx.amount > 0 || tx.isReimbursement)) {
                 val date = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
                 if (!date.isBefore(startLocal) && !date.isAfter(endLocal)) {
                     map[date] = (map[date] ?: 0.0) + tx.amount
                 }
             }
         }
-        map
+        map.mapValues { (_, v) -> v.coerceAtLeast(0.0) }
     }
 
     val hasMap = LocalPeriodSpendingMap.current != null
@@ -705,10 +705,10 @@ fun SpendsCalendar(
         val dayTxList = remember(state.transactions, date) {
             state.transactions.filter { tx ->
                 val txDate = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-                txDate == date && tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && tx.amount > 0
+                txDate == date && tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && (tx.amount > 0 || tx.isReimbursement)
             }
         }
-        val dateSpent = remember(dayTxList) { dayTxList.sumOf { it.amount } }
+        val dateSpent = remember(dayTxList) { dayTxList.sumOf { it.amount }.coerceAtLeast(0.0) }
         val sheetState = rememberModalBottomSheetState()
         val dismissDetails = rememberSheetDismissAction(sheetState)
 
@@ -931,19 +931,29 @@ private fun CalendarMonthGrid(
     onSelectDate: (LocalDate) -> Unit
 ) {
     val motion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
+    val seen = com.example.vibefinance.ui.common.LocalTabContentEntranceState.current
+    val monthKey = "daily-calendar-month-$month"
+    val alreadyEntered = seen?.revealed?.get(monthKey) == true
     val maxWeekRows = 6
-    val rowEntered = remember(month) {
-        MutableList(maxWeekRows) { motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL }.toMutableStateList()
+    val rowEntered = remember(month, seen) {
+        val initial = motion == com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL || alreadyEntered
+        MutableList(maxWeekRows) { initial }.toMutableStateList()
     }
-    EntranceEffect(month, motion) {
-        if (motion != com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
-            for (i in rowEntered.indices) rowEntered[i] = true
-        } else {
-            for (i in rowEntered.indices) {
-                if (!rowEntered[i]) {
-                    kotlinx.coroutines.delay(if (i == 0) 40L else 28L)
-                    rowEntered[i] = true
+    EntranceEffect(month, motion, seen) {
+        when (motion) {
+            com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL,
+            com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> {
+                for (i in rowEntered.indices) rowEntered[i] = true
+                seen?.revealed?.set(monthKey, true)
+            }
+            com.example.vibefinance.ui.preferences.MotionLevel.FULL -> {
+                for (i in rowEntered.indices) {
+                    if (!rowEntered[i]) {
+                        kotlinx.coroutines.delay(if (i == 0) 80L else 70L)
+                        rowEntered[i] = true
+                    }
                 }
+                seen?.revealed?.set(monthKey, true)
             }
         }
     }
@@ -951,8 +961,8 @@ private fun CalendarMonthGrid(
         animateFloatAsState(
             targetValue = if (rowEntered.getOrElse(rowIdx) { true }) 1f else 0f,
             animationSpec = when (motion) {
-                com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.defaultSpatial()
-                com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.fastEffects()
+                com.example.vibefinance.ui.preferences.MotionLevel.FULL -> com.example.vibefinance.theme.VibeMotion.slowSpatial()
+                com.example.vibefinance.ui.preferences.MotionLevel.REDUCED -> com.example.vibefinance.theme.VibeMotion.slowEffects()
                 com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL -> snap()
             },
             label = "calendarRowEntrance_${month}_$rowIdx"
@@ -1032,10 +1042,12 @@ private fun CalendarMonthGrid(
                         .graphicsLayer {
                             val p = rowProgress[rowIdx].value
                             alpha = p.coerceIn(0f, 1f)
-                            val s = 0.88f + 0.12f * p
-                            scaleX = s
-                            scaleY = s
-                            translationY = (1f - p) * 10.dp.toPx()
+                            if (motion == com.example.vibefinance.ui.preferences.MotionLevel.FULL) {
+                                val s = 0.88f + 0.12f * p
+                                scaleX = s
+                                scaleY = s
+                                translationY = (1f - p) * 12.dp.toPx()
+                            }
                         }
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onSelectDate(cellDay) },
