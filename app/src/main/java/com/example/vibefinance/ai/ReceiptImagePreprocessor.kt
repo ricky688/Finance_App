@@ -11,15 +11,25 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import kotlin.math.max
 
 object ReceiptImagePreprocessor {
 
     private const val CAPTURE_DIR_NAME = "receipt_captures"
+    private const val RECEIPT_PHOTOS_DIR_NAME = "receipt_photos"
     private const val DEFAULT_MAX_EDGE_PX = 1800
+    private const val STORED_PHOTO_MAX_EDGE_PX = 1600
+    private const val STORED_PHOTO_JPEG_QUALITY = 86
+
+    private val bitmapCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
 
     fun createTempCaptureFile(context: Context): Pair<File, Uri> {
         val dir = File(context.cacheDir, CAPTURE_DIR_NAME).apply { mkdirs() }
@@ -160,5 +170,83 @@ object ReceiptImagePreprocessor {
             bitmap.recycle()
         }
         return transformed
+    }
+
+    /**
+     * Persists an already upright/warped bitmap as a JPEG inside app-private storage
+     * (`filesDir/receipt_photos/`) and returns its portable relative path.
+     */
+    fun persistReceiptBitmap(context: Context, bitmap: Bitmap): String? {
+        return try {
+            val dir = File(context.filesDir, RECEIPT_PHOTOS_DIR_NAME).apply { mkdirs() }
+            val fileName = "receipt_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg"
+            val target = File(dir, fileName)
+            FileOutputStream(target).use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, STORED_PHOTO_JPEG_QUALITY, out)) {
+                    target.delete()
+                    return null
+                }
+            }
+            "$RECEIPT_PHOTOS_DIR_NAME/$fileName"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Persists an EXIF-corrected JPEG copy of a scanned receipt inside app-private storage
+     * (`filesDir/receipt_photos/`) and returns its portable relative path.
+     */
+    fun persistReceiptPhoto(context: Context, imageUri: Uri): String? {
+        var upright: Bitmap? = null
+        return try {
+            upright = loadUprightBitmap(context, imageUri, maxEdgePx = STORED_PHOTO_MAX_EDGE_PX)
+                ?: return null
+            persistReceiptBitmap(context, upright)
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (upright != null && !upright.isRecycled) {
+                upright.recycle()
+            }
+        }
+    }
+
+    /** Resolves a stored receipt photo path safely inside `filesDir/receipt_photos/`. */
+    fun resolveReceiptPhotoFile(context: Context, storedPath: String?): File? {
+        val clean = storedPath?.trim()?.takeIf { it.isNotEmpty() && !it.contains("..") } ?: return null
+        val photosDir = File(context.filesDir, RECEIPT_PHOTOS_DIR_NAME).canonicalFile
+        val candidate = if (clean.startsWith("/")) File(clean) else File(context.filesDir, clean)
+        val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        if (!canonical.path.startsWith(photosDir.path + File.separator)) return null
+        return canonical.takeIf { it.exists() && it.isFile }
+    }
+
+    fun deleteReceiptPhoto(context: Context, storedPath: String?) {
+        val file = resolveReceiptPhotoFile(context, storedPath) ?: return
+        runCatching { file.delete() }
+        bitmapCache.evictAll()
+    }
+
+    /** Decodes and caches a downsampled bitmap for History rows or fullscreen inspection. */
+    fun loadReceiptBitmap(context: Context, storedPath: String?, maxEdgePx: Int = 256): Bitmap? {
+        if (storedPath.isNullOrBlank()) return null
+        val cacheKey = "$storedPath@$maxEdgePx"
+        bitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
+        val file = resolveReceiptPhotoFile(context, storedPath) ?: return null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxEdgePx)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+            bitmapCache.put(cacheKey, decoded)
+            decoded
+        } catch (_: Exception) {
+            null
+        }
     }
 }

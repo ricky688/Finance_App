@@ -202,3 +202,11 @@ Modifier.graphicsLayer {
      val reducedMotion = LocalExperience.current.motion != MotionLevel.FULL
      ```
    - When `reducedMotion` is true, immediately render content without delays, translation offsets, or bouncy scaling.
+
+---
+
+## 6. Verbatim Vector Icon Motion, Shared-Element Anti-Shake & Financial Typography
+
+- **Pixel-Exact Start/End Vector Continuity:** Never substitute hand-drawn Canvas approximations for static `ImageVector` / `Icons.Default.*` icons during animation. Drive either the verbatim XML vector sub-paths (`vectorLayer` in `960×960` coordinates) or clipped sub-regions of `drawContent()` inside `CompositingStrategy.Offscreen` + `BlendMode.Clear`, keeping auxiliary accents strictly `alpha = 0f` at `t = 0` and `t = 1`. Remove selection-time `Crossfade` wrappers that ghost the old outline for 1 frame, and verify `0` pixel diff against the static icon at `t = 0` and `t = 1` using `captureToImage()`.
+- **Shared-Element Anti-Shake Inside `AnimatedContent`:** Never combine `slideInVertically` / `slideOutVertically` or `SizeTransform` on an `AnimatedContent` wrapper with `sharedTransitionBounds` on its children, and never keep `.animateContentSize(...)` inside a `sharedTransitionBounds(..., remeasure = true)` dialog/card container. Keep the stage stationary (`fadeIn(VibeMotion.defaultEffects()) togetherWith fadeOut(VibeMotion.fastEffects())`) and give the outer morphing container a critically damped `VibeMotion.slowEffects()` `boundsTransform` with `zIndexInOverlay = -1f` + `clipShape` so child shared elements glide without vertical oscillation.
+- **Google Sans Flex Financial Tuning:** Keep `ROND` in `0–20` (avoid bubble-like `35–80`) with `wdth = 100f` on financial KPI numbers. In `RollingNumberText`, group consecutive non-digit characters (e.g., `HK$ `) into a single run styled at `56%` `SemiBold` with `0.05f` baseline lift.

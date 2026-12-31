@@ -42,10 +42,11 @@
 
     <!-- Investment Quote Linking & Google Finance (#8) -->
     <string name="inv_settings_title">Investment Quotes (HK / US / ETF / Crypto)</string>
-    <string name="inv_settings_subtitle">Free keyless Stooq (HKEX/US/ETF EOD) &amp; CoinGecko (Crypto) by default, with optional BYOK keys for intraday quotes. Only public ticker symbols are requested.</string>
+    <string name="inv_settings_subtitle">Free keyless Yahoo Finance (HKEX/US/ETF) &amp; CoinGecko (Crypto) by default, with optional BYOK keys for intraday quotes. Only public ticker symbols are requested.</string>
     <string name="inv_settings_enable_quotes">Enable investment quote sync</string>
     <string name="inv_provider_label">Stock &amp; ETF quote source</string>
     <string name="inv_provider_stooq">Stooq (Keyless EOD)</string>
+    <string name="inv_provider_yahoo">Yahoo Finance (Keyless)</string>
     <string name="inv_provider_twelve_data">Twelve Data (BYOK)</string>
     <string name="inv_provider_finnhub">Finnhub (BYOK · US)</string>
     <string name="inv_crypto_keyless_note">Crypto quotes automatically use keyless CoinGecko with Binance public fallback.</string>

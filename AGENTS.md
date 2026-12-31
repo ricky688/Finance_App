@@ -22,6 +22,8 @@ Static, sudden, or linear UI transitions are strictly forbidden. All interactive
   - Elements that exist on one side only slide a short distance and fade on `VibeMotion` springs; bounds use `VibeMotion.slowSpatial()`.
   - Keep both layouts' element order unless the user asks otherwise. Size the destination so the shared elements are visible without scrolling (compact spacing on phones). If content still overflows, wrap the scroll in `ScrollBlurContainer` so the overflowing edge fades.
 - **Zero-Recomposition GPU Layering:** Execute high-frequency scaling, dragging, and fading inside `Modifier.graphicsLayer` or `DrawModifierNode` (`withTransform { scale(...) }`) to maintain 120 FPS without triggering recomposition.
+- **Play page entrances once.** On Daily, Assets, History and Recurring, give each `PageContentEntrance` a stable ID. Keep its children in the same composition when the entrance finishes. Remove only the temporary animation layer so nested charts and icons keep playing without restarting. Verify first entry, data updates and scrolling back in `PageContentEntranceTest` and `DailyCardEntranceTest`.
+- **Animate asset selection in both directions.** Match History in compact rows and detailed cards. As the new account highlights, fade the previous one back to its original fill and outline without resizing the row. Reuse `accountSelectionColor` and `accountOutline`. Animate outline width only in full motion, retain colour fades in reduced motion and switch immediately in minimal motion. Check an intermediate deselection frame in `CardBalancePresentationTest`.
 - **Micro-Interactions & Multi-Sensory Tactile Feedback:**
   - Standardize button tap downscaling (`pressScale(0.97f)`) paired with `HapticFeedbackConstants.VIRTUAL_KEY`.
   - Stepped scrubbers and sliders must provide mechanical notch feedback (`haptics.press()`).
@@ -36,7 +38,7 @@ Static, sudden, or linear UI transitions are strictly forbidden. All interactive
 
 ## 4. Adaptive Navigation Architecture
 - Follow Google's official navigation suite rule (`NavigationSuiteScaffoldDefaults.navigationSuiteType`), computed from the frame size in `AdaptiveMainFrame` (user decision, 2026-11-19):
-  - **Compact width (<600dp), compact height (<480dp, e.g. phone landscape) or tabletop posture**: the bottom `NavigationBar` (haze glass, staggered pop, scroll-hide). Keep `NavigationBar` until `ShortNavigationBar` is fixed: in material3 1.5.0-alpha01 it lays out only its first item.
+  - **Compact width (<600dp), compact height (<480dp, e.g. phone landscape) or tabletop posture**: the bottom `ShortNavigationBar` (64dp M3E 1.5.0 stable, horizontal icon+label in medium/landscape, haze glass, staggered pop, scroll-hide).
   - **Otherwise (>=600dp width with >=480dp height, including portrait foldables and tablets)**: collapsed 96dp rail using `WideNavigationRailItem` in three zones: logo and FAB on top, destinations vertically centred, utility dock at the bottom. The rail controls and the content card are inset for `WindowInsets.safeDrawing` (the rail background stays edge-to-edge), and short windows fall back to vertical scrolling (`rememberScrollState()`).
 - Read the active type from `LocalNavigationSuiteType`; do not add separate orientation-based navigation switches.
 - **Unified add/edit pages (user decision, 2026-11-20):** on phones every add page is full screen. On wide windows (>=600dp) every add/edit page opens in the **page's own right side**, as a 28dp rounded `surfaceContainerLow` surface. Never use a separate side pane that pushes or reflows the content (user correction, 2026-11-20):
@@ -81,6 +83,9 @@ Static, sudden, or linear UI transitions are strictly forbidden. All interactive
   - **`play` flavor (`:app:bundlePlayRelease`, Google Play AAB):**
     - Sets `manifestPlaceholders["githubDistribution"] = false`, uses stub `app/src/play/.../InAppSelfUpdater.kt` (`isSupported = false`), and **must NEVER declare `REQUEST_INSTALL_PACKAGES`** or include APK download/install code (strict Google Play policy compliance).
     - Update entry in Settings → About opens Google Play (`market://details?id=...`).
+	- **AAB Release Notes & No-GitHub-Upload Rule (user decision 2026-12-15):**
+		- Whenever building a `playRelease` AAB, **always generate ready-to-paste Google Play Release Notes** (`zh-HK` / `zh-TW` and `en-US`, each strictly ≤ 500 characters for Play Console) alongside the build output.
+		- **NEVER upload or attach `.aab` files to GitHub** (neither commit `.aab` to git nor attach `.aab` to any GitHub Release; `.aab` is strictly for Google Play Console upload only).
   - **`github` flavor (`:app:assembleGithubRelease`, default flavor for direct GitHub Release APKs):**
     - Sets `manifestPlaceholders["githubDistribution"] = true` and declares `REQUEST_INSTALL_PACKAGES` **only** in `app/src/github/AndroidManifest.xml`.
     - Includes `app/src/github/.../InAppSelfUpdater.kt` for in-app self-update (allowlisted GitHub HTTPS download with progress bar, package/version/signing-certificate SHA-256 verification against the installed app, unknown-sources permission prompt, and `FileProvider` system installer launch).

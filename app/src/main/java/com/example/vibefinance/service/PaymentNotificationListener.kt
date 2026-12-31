@@ -83,6 +83,9 @@ class PaymentNotificationListener : NotificationListenerService() {
                     val repo = com.example.vibefinance.data.investment.InvestmentQuoteRepository.getInstance(applicationContext)
                     CoroutineScope(Dispatchers.IO).launch {
                         repo.recordExternalQuote(quote)
+                        runCatching {
+                            com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.recalculateAccountBalances(applicationContext)
+                        }
                     }
                 }
             }
@@ -992,74 +995,19 @@ class PaymentNotificationListener : NotificationListenerService() {
          * Category Classifier using On-Device Keyword Matching.
          * Privacy-first classification with zero server connection.
          */
-        fun determineCategory(merchant: String, titleText: String = ""): String {
-            val combined = "$merchant $titleText".lowercase(Locale.US)
-            return when {
-                combined.contains("增值") || combined.contains("充值") || combined.contains("儲值") ||
-                combined.contains("轉賬至八達通") || combined.contains("轉帳至八達通") || combined.contains("至八達通") ||
-                combined.contains("ocl*") || combined.contains("aavs") ||
-                combined.contains("top-up") || combined.contains("top up") -> "Top-up"
-
-                combined.contains("轉出") || combined.contains("轉入") || combined.contains("轉賬") ||
-                combined.contains("轉帳") || combined.contains("轉數快") || combined.contains("經轉數快") ||
-                combined.contains("fps") || combined.contains("存入") ||
-                combined.contains("收到款項") || combined.contains("向你付款") || combined.contains("向您付款") -> "Transfer"
-
-                combined.contains("sushiro") || combined.contains("壽司郎") ||
-                combined.contains("mcdonald") || combined.contains("麥當勞") ||
-                combined.contains("starbucks") || combined.contains("星巴克") ||
-                combined.contains("kangaroo") || combined.contains("deliveroo") || combined.contains("foodpanda") ||
-                combined.contains("cafe") || combined.contains("food") || combined.contains("restaurant") ||
-                combined.contains("eatery") || combined.contains("bbmsl") || combined.contains("coffee") ||
-                combined.contains("bakery") || combined.contains("tea") || combined.contains("drink") ||
-                combined.contains("飲食") || combined.contains("餐廳") || combined.contains("堂食") || combined.contains("外賣") ||
-                combined.contains("餐飲") || combined.contains("會所") -> "Food & Drink"
-                
-                combined.contains("citybus") || combined.contains("城巴") ||
-                combined.contains("transit-ticket") || combined.contains("transit ticket") ||
-                combined.contains("kowloo") || combined.contains("kowloon") ||
-                combined.contains("mtr") || combined.contains("港鐵") ||
-                combined.contains("bus") || combined.contains("九巴") || combined.contains("kmb") ||
-                combined.contains("龍運") || combined.contains("lwb") || combined.contains("新巴") ||
-                combined.contains("taxi") || combined.contains("的士") || combined.contains("uber") ||
-                combined.contains("transport") || combined.contains("moto") || combined.contains("ferry") ||
-                combined.contains("交通") || combined.contains("車費") || combined.contains("地鐵") -> "Transport"
-                
-                combined.contains("parknshop") || combined.contains("百佳") ||
-                combined.contains("wellcome") || combined.contains("惠康") ||
-                combined.contains("hktvmall") || combined.contains("market") ||
-                combined.contains("supermarket") || combined.contains("grocery") ||
-                combined.contains("groceries") || combined.contains("target") || combined.contains("walmart") ||
-                combined.contains("costco") || combined.contains("超市") || combined.contains("街市") ||
-                combined.contains("7-eleven") || combined.contains("7-11") ||
-                combined.contains("circle k") || combined.contains("ok便利店") -> "Groceries"
-                
-                combined.contains("clp") || combined.contains("中電") ||
-                combined.contains("towngas") || combined.contains("煤氣") ||
-                combined.contains("water") || combined.contains("水費") ||
-                combined.contains("utility") || combined.contains("phone") || combined.contains("bill") ||
-                combined.contains("telecom") || combined.contains("power") || combined.contains("電訊") -> "Utilities"
-
-                combined.contains("netflix") || combined.contains("spotify") || combined.contains("hulu") ||
-                combined.contains("disney") || combined.contains("cinema") || combined.contains("movie") ||
-                combined.contains("steam") || combined.contains("nintendo") || combined.contains("playstation") ||
-                combined.contains("google") || combined.contains("youtube") ||
-                combined.contains("戲院") || combined.contains("電影") || combined.contains("娛樂") -> "Entertainment"
-
-                combined.contains("apple") || combined.contains("sony") || combined.contains("best buy") ||
-                combined.contains("electronics") || combined.contains("computer") || combined.contains("bose") ||
-                combined.contains("gadgets") || combined.contains("samsung") || combined.contains("豐澤") ||
-                combined.contains("百老滙") -> "Electronics"
-
-                combined.contains("零售") || combined.contains("shopping") || combined.contains("retail") ||
-                combined.contains("百貨") || combined.contains("商場") || combined.contains("購物") ||
-                combined.contains("mannings") || combined.contains("萬寧") ||
-                combined.contains("watsons") || combined.contains("屈臣氏") ||
-                combined.contains("淘寶") || combined.contains("taobao") || combined.contains("aeon") ||
-                combined.contains("sogo") || combined.contains("donki") || combined.contains("驚安之殿堂") -> "Shopping"
-                
-                else -> "Other"
-            }
+        fun determineCategory(
+            merchant: String,
+            titleText: String = "",
+            rawText: String = "",
+            sourcePackage: String? = null
+        ): String {
+            return com.example.vibefinance.ai.TransactionAutoClassifier.classify(
+                context = null,
+                merchant = merchant,
+                rawTitle = titleText,
+                rawText = rawText,
+                sourcePackage = sourcePackage
+            ).category
         }
 
         internal fun isSubscriptionTransaction(payment: ParsedPayment): Boolean {

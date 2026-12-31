@@ -7,14 +7,32 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -27,6 +45,8 @@ import androidx.wear.compose.material3.*
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureAction
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickIndicator
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickIndicatorState
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGesturePriority
 import androidx.wear.compose.material3.onehandedgesture.oneHandedGesture
 import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGestureConfiguration
@@ -105,6 +125,7 @@ internal fun WearQuickAddScreen(
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     AnimatedContent(
         targetState = step,
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         transitionSpec = {
             val forward = targetState.ordinal >= initialState.ordinal
             if (fullMotion) {
@@ -130,25 +151,20 @@ internal fun WearQuickAddScreen(
                 amountInput = amountInput,
                 parsedAmount = parsedAmount,
                 onAmountChange = { amountInput = it },
-                onPresetSelected = { preset ->
-                    amountInput = preset
-                    step = QuickAddStep.CONFIRM
-                },
                 onNext = { step = QuickAddStep.CONFIRM }
             )
             QuickAddStep.CONFIRM -> QuickAddConfirmStep(
                 category = selectedCategory,
                 parsedAmount = parsedAmount,
                 accounts = accounts,
+                selectedAccountIndex = selectedAccountIndex,
                 selectedAccount = selectedAccount,
                 busy = busy,
                 fullMotion = fullMotion,
                 saveLabel = saveLabel,
                 waitingStr = waitingStr,
-                onCycleAccount = {
-                    if (accounts.size > 1) {
-                        selectedAccountIndex = (selectedAccountIndex + 1) % accounts.size
-                    }
+                onSelectAccount = { idx ->
+                    selectedAccountIndex = idx.coerceIn(0, (accounts.size - 1).coerceAtLeast(0))
                 },
                 onSave = saveExpense
             )
@@ -171,6 +187,20 @@ internal fun WearQuickAddScreen(
             curvedText = { confirmationDialogCurvedText(dlg.text, curvedStyle) }
         )
         QuickAddDialogState.None -> Unit
+    }
+}
+
+private fun wearCategoryIcon(category: String): ImageVector {
+    val norm = category.trim().lowercase(Locale.ROOT)
+    return when {
+        "food" in norm || "drink" in norm || "coffee" in norm || "餐飲" in norm || "美食" in norm -> Icons.Filled.Favorite
+        "transport" in norm || "transit" in norm || "travel" in norm || "交通" in norm -> Icons.Filled.Place
+        "grocer" in norm || "shop" in norm || "購物" in norm || "超市" in norm -> Icons.Filled.ShoppingCart
+        "home" in norm || "hous" in norm || "rent" in norm || "住" in norm -> Icons.Filled.Home
+        "utilit" in norm || "bill" in norm || "水電" in norm || "工具" in norm -> Icons.Filled.Build
+        "entertain" in norm || "game" in norm || "movie" in norm || "娛樂" in norm -> Icons.Filled.Star
+        "sub" in norm || "recurring" in norm || "訂閱" in norm -> Icons.Filled.DateRange
+        else -> Icons.Filled.Info
     }
 }
 
@@ -207,20 +237,26 @@ private fun QuickAddCategoryStep(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(cat)
                     },
+                    icon = {
+                        Icon(
+                            imageVector = wearCategoryIcon(cat),
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            cat,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("QuickCat_$i")
                         .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
                     transformation = if (fullMotion) SurfaceTransformation(transformation) else null
-                ) {
-                    Text(
-                        cat,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+                )
             }
         }
     }
@@ -232,11 +268,16 @@ private fun QuickAddAmountStep(
     amountInput: String,
     parsedAmount: Double?,
     onAmountChange: (String) -> Unit,
-    onPresetSelected: (String) -> Unit,
     onNext: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val focusRequester = remember { FocusRequester() }
+    var rotaryAccum by remember { mutableFloatStateOf(0f) }
     val displayText = if (amountInput.isBlank()) "HK$ 0" else "HK$ $amountInput"
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
 
     fun appendChar(c: Char) {
         if (c == '.' && (amountInput.contains('.') || amountInput.isEmpty())) return
@@ -246,104 +287,121 @@ private fun QuickAddAmountStep(
         onAmountChange(amountInput + c)
     }
 
-    ScreenScaffold { padding ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp)
-                    .padding(top = padding.calculateTopPadding().coerceAtLeast(10.dp), bottom = 38.dp)
-                    .testTag("QuickAmountPad"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Text(
-                    text = category,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                FullAmount(
-                    amount = displayText,
-                    tag = "QuickAmountDisplay",
-                    baseStyle = MaterialTheme.typography.numeralMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                ButtonGroup(modifier = Modifier.fillMaxWidth().height(28.dp)) {
-                    listOf("20", "50", "100").forEach { preset ->
-                        val interaction = remember { MutableInteractionSource() }
-                        FilledTonalButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onPresetSelected(preset)
-                            },
-                            interactionSource = interaction,
-                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .minWidth(32.dp)
-                                .animateWidth(interaction)
-                                .testTag("Preset_$preset")
-                        ) {
-                            Text("$$preset", style = MaterialTheme.typography.labelSmall, maxLines = 1, textAlign = TextAlign.Center)
-                        }
-                    }
+    fun stepByRotary(deltaSteps: Int) {
+        if (deltaSteps == 0) return
+        val current = amountInput.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        val next = (current + deltaSteps * 10.0).coerceIn(0.0, 999_999.0)
+        val formatted = if (next <= 0.0) "" else if (next % 1.0 == 0.0) next.toLong().toString()
+            else String.format(Locale.US, "%.2f", next)
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onAmountChange(formatted)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onRotaryScrollEvent { event ->
+                rotaryAccum += event.verticalScrollPixels
+                val threshold = 48f
+                val steps = (rotaryAccum / threshold).toInt()
+                if (steps != 0) {
+                    rotaryAccum -= steps * threshold
+                    stepByRotary(steps)
                 }
-                val rows = listOf(
-                    listOf("1", "2", "3"),
-                    listOf("4", "5", "6"),
-                    listOf("7", "8", "9"),
-                    listOf(".", "0", "⌫")
-                )
-                Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    rows.forEach { rowKeys ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            rowKeys.forEach { key ->
-                                CompactButton(
-                                    onClick = {
+                true
+            }
+            .focusRequester(focusRequester)
+            .focusable()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(top = 12.dp, bottom = 46.dp)
+                .testTag("QuickAmountPad"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = category,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            FullAmount(
+                amount = displayText,
+                tag = "QuickAmountDisplay",
+                baseStyle = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            val rows = listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+                listOf(".", "0", "⌫")
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                rows.forEach { rowKeys ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        rowKeys.forEach { key ->
+                            val isBackspace = key == "⌫"
+                            val keyShape = RoundedCornerShape(12.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(keyShape)
+                                    .background(
+                                        if (isBackspace) MaterialTheme.colorScheme.secondaryContainer
+                                        else MaterialTheme.colorScheme.surfaceContainerHigh
+                                    )
+                                    .clickable {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (key == "⌫") {
+                                        if (isBackspace) {
                                             if (amountInput.isNotEmpty()) onAmountChange(amountInput.dropLast(1))
                                         } else {
                                             appendChar(key[0])
                                         }
-                                    },
-                                    contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .testTag("Key_$key")
-                                ) {
-                                    Text(key, style = MaterialTheme.typography.labelMedium, maxLines = 1, textAlign = TextAlign.Center)
-                                }
+                                    }
+                                    .testTag("Key_$key"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = key,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isBackspace) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
                             }
                         }
                     }
                 }
             }
-            EdgeButton(
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onNext()
-                },
-                enabled = parsedAmount != null,
-                modifier = Modifier.align(Alignment.BottomCenter).testTag("QuickAmountNext")
+        }
+        EdgeButton(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNext()
+            },
+            buttonSize = EdgeButtonSize.ExtraSmall,
+            enabled = parsedAmount != null,
+            modifier = Modifier.align(Alignment.BottomCenter).testTag("QuickAmountNext")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(stringResource(R.string.quick_add_next), maxLines = 1)
-                }
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                Text(stringResource(R.string.quick_add_next), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
         }
     }
@@ -354,17 +412,21 @@ private fun QuickAddConfirmStep(
     category: String,
     parsedAmount: Double?,
     accounts: List<WearAccountOption>,
+    selectedAccountIndex: Int,
     selectedAccount: WearAccountOption?,
     busy: Boolean,
     fullMotion: Boolean,
     saveLabel: String,
     waitingStr: String,
-    onCycleAccount: () -> Unit,
+    onSelectAccount: (Int) -> Unit,
     onSave: () -> Unit
 ) {
     val listState = rememberTransformingLazyColumnState()
     val transformation = rememberTransformationSpec()
     val haptic = LocalHapticFeedback.current
+    val saveInteraction = remember { MutableInteractionSource() }
+    val saveIndicatorState = remember { OneHandedGestureClickIndicatorState() }
+    val saveScope = rememberCoroutineScope()
     val formattedAmount = String.format(Locale.US, "HK$ %,.2f", parsedAmount ?: 0.0)
     val pinchConfig = rememberOneHandedGestureConfiguration(
         action = OneHandedGestureAction.Primary,
@@ -379,6 +441,7 @@ private fun QuickAddConfirmStep(
                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     onSave()
                 },
+                interactionSource = saveInteraction,
                 enabled = !busy && parsedAmount != null && selectedAccount != null,
                 modifier = Modifier
                     .testTag("QuickSaveBtn")
@@ -386,18 +449,24 @@ private fun QuickAddConfirmStep(
                         if (!busy && parsedAmount != null && selectedAccount != null) {
                             Modifier.oneHandedGesture(
                                 gestureConfiguration = pinchConfig,
+                                interactionSource = saveInteraction,
                                 onGestureLabel = saveLabel,
+                                onGestureAvailable = {
+                                    saveScope.launch { saveIndicatorState.showIndicator() }
+                                },
                                 onGesture = onSave
                             )
                         } else Modifier
                     )
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text(if (busy) waitingStr else saveLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OneHandedGestureClickIndicator(pinchConfig, saveIndicatorState) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(if (busy) waitingStr else saveLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -405,14 +474,22 @@ private fun QuickAddConfirmStep(
         TransformingLazyColumn(
             state = listState,
             contentPadding = padding,
-            modifier = Modifier.fillMaxSize().testTag("QuickConfirmList")
+            modifier = Modifier.fillMaxSize().selectableGroup().testTag("QuickConfirmList")
         ) {
             item { ListHeader { Text(stringResource(R.string.quick_add_confirm_title)) } }
             item {
                 TitleCard(
                     onClick = {},
                     enabled = false,
-                    title = { Text(category, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(wearCategoryIcon(category), contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(category, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
@@ -426,28 +503,40 @@ private fun QuickAddConfirmStep(
                     )
                 }
             }
-            if (selectedAccount != null) {
-                item {
-                    FilledTonalButton(
-                        onClick = {
+            if (accounts.isNotEmpty()) {
+                items(accounts.size) { idx ->
+                    val acc = accounts[idx]
+                    val isSelected = idx == selectedAccountIndex.coerceIn(0, accounts.lastIndex)
+                    val tag = if (idx == 0) "QuickAccountCycle" else "QuickAccount_$idx"
+                    RadioButton(
+                        selected = isSelected,
+                        onSelect = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onCycleAccount()
+                            onSelectAccount(idx)
                         },
-                        enabled = !busy && accounts.size > 1,
+                        enabled = !busy,
+                        label = {
+                            Text(
+                                text = acc.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        secondaryLabel = acc.maskedLast4.takeIf { it.isNotBlank() }?.let { last4 ->
+                            {
+                                Text(
+                                    text = "•••• $last4",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("QuickAccountCycle")
+                            .testTag(tag)
                             .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
                         transformation = if (fullMotion) SurfaceTransformation(transformation) else null
-                    ) {
-                        Text(
-                            text = stringResource(R.string.pending_account_label, selectedAccount.name),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    )
                 }
             }
         }

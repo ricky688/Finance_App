@@ -2245,11 +2245,6 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
     val associatedAccount = accounts.find { it.id == subscription.accountId }
     val cardName = associatedAccount?.name ?: stringResource(R.string.ui_recurring_linked_account)
 
-    // Match preset brand emoji or default
-    val brandEmoji = POPULAR_SUBSCRIPTION_PRESETS.find {
-        subscription.name.contains(it.name, ignoreCase = true)
-    }?.emoji
-
     // Dynamic countdown text (colors applied cleanly inline)
     val countdownText = when {
         daysRemaining < 0 -> stringResource(R.string.badge_overdue)
@@ -2333,15 +2328,13 @@ fun androidx.compose.foundation.lazy.LazyItemScope.SubscriptionRowItem(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // 1. Leading Avatar (App icon with M3E organic contour & fallback)
+                            // 1. Leading Avatar (adopts History page 44dp icon style; renders linked App icon when set)
                             SubscriptionAvatar(
                                 packageName = subscription.iconPackageName,
-                                fallbackEmoji = brandEmoji,
+                                fallbackEmoji = null,
                                 category = subscription.category,
                                 shape = rememberIconShape("subscription.${subscription.id}"),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                size = 42.dp
+                                size = 44.dp
                             )
 
                             // 2. Center: Crisp 2-line hierarchy (Title + single metadata line)
@@ -2884,15 +2877,12 @@ fun LiveSubscriptionPreviewCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Leading App Icon / Emoji / Category Icon Avatar
+                    // Leading App Icon / History-style Category Icon Avatar
                     SubscriptionAvatar(
                         packageName = iconPackageName,
-                        fallbackEmoji = presetEmoji,
+                        fallbackEmoji = null,
                         category = category,
                         shape = rememberIconShape("subscription.preview"),
-                        containerColor = (presetColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.15f),
-                        iconTint = presetColor ?: MaterialTheme.colorScheme.primary,
-                        border = BorderStroke(1.dp, (presetColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.3f)),
                         size = 44.dp
                     )
 
@@ -3791,7 +3781,7 @@ fun AddEditSubscriptionSheet(
 
                 SubscriptionAppIconEditorTrigger(
                     packageName = iconPackageNameState,
-                    fallbackEmoji = currentPreset?.emoji,
+                    fallbackEmoji = null,
                     category = categoryText,
                     accentColor = currentPreset?.brandColor ?: MaterialTheme.colorScheme.primary,
                     shape = rememberIconShape("subscription.editor.${subscription?.id ?: "new"}"),
@@ -3807,11 +3797,10 @@ fun AddEditSubscriptionSheet(
                     leadingIcon = {
                         SubscriptionAvatar(
                             packageName = iconPackageNameState,
-                            fallbackEmoji = currentPreset?.emoji,
+                            fallbackEmoji = null,
                             category = categoryText,
                             shape = RoundedCornerShape(8.dp),
-                            containerColor = (currentPreset?.brandColor ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.12f),
-                            iconTint = MaterialTheme.colorScheme.primary,
+                            border = null,
                             size = 28.dp
                         )
                     },

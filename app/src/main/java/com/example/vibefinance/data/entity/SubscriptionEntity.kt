@@ -88,3 +88,38 @@ object SubscriptionQuickLaunch {
         return LocalAppManager.launchApp(context, pkg)
     }
 }
+
+/** Resolves the originating [SubscriptionEntity] for a subscription charge transaction in History. */
+object SubscriptionChargeMatcher {
+    fun extractSubscriptionId(groupId: String?): Long? {
+        if (groupId.isNullOrBlank()) return null
+        val prefix = when {
+            groupId.startsWith("subscription:") -> "subscription:"
+            groupId.startsWith("subscription_renewal:") -> "subscription_renewal:"
+            groupId.startsWith("subscription_manual:") -> "subscription_manual:"
+            else -> return null
+        }
+        return groupId.removePrefix(prefix).substringBefore(':').toLongOrNull()
+    }
+
+    fun findLinkedSubscription(
+        tx: TransactionEntity,
+        subscriptions: List<SubscriptionEntity>
+    ): SubscriptionEntity? {
+        if (subscriptions.isEmpty()) return null
+        val byId = extractSubscriptionId(tx.groupId)
+        if (byId != null) {
+            subscriptions.firstOrNull { it.id == byId }?.let { return it }
+        }
+        val desc = tx.description.trim()
+        val nameFromDesc = when {
+            desc.startsWith("Auto-charge:", ignoreCase = true) -> desc.removePrefix("Auto-charge:").trim()
+            desc.startsWith("Subscription:", ignoreCase = true) -> desc.removePrefix("Subscription:").trim()
+            else -> null
+        }
+        if (!nameFromDesc.isNullOrEmpty()) {
+            subscriptions.firstOrNull { it.name.equals(nameFromDesc, ignoreCase = true) }?.let { return it }
+        }
+        return null
+    }
+}

@@ -136,12 +136,28 @@ class MainActivity : ComponentActivity() {
 
         // Schedule CC payment deadlines background checks every 24 hours
         try {
+            val workManager = WorkManager.getInstance(applicationContext)
             val checkRequest = PeriodicWorkRequestBuilder<DeadlineCheckWorker>(24, TimeUnit.HOURS)
                 .build()
-            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+            workManager.enqueueUniquePeriodicWork(
                 "cc_deadline_check_work",
                 ExistingPeriodicWorkPolicy.KEEP,
                 checkRequest
+            )
+            // Schedule periodic investment quote sync every 4 hours when connected to network
+            val quoteConstraints = androidx.work.Constraints.Builder()
+                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                .build()
+            val investmentSyncRequest = PeriodicWorkRequestBuilder<com.example.vibefinance.service.InvestmentQuoteSyncWorker>(
+                4,
+                TimeUnit.HOURS
+            )
+                .setConstraints(quoteConstraints)
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                "investment_quote_sync_work",
+                ExistingPeriodicWorkPolicy.KEEP,
+                investmentSyncRequest
             )
         } catch (e: Exception) {
             e.printStackTrace()

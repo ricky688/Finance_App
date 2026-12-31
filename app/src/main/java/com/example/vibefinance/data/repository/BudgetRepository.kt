@@ -83,6 +83,10 @@ class BudgetRepository @Inject constructor() {
             val endLocal = Instant.ofEpochMilli(budget.endDate).atZone(zone).toLocalDate()
             val endExclusive = endLocal.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             
+            val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(transactions)
+            fun effectiveAmount(tx: com.example.vibefinance.data.entity.TransactionEntity): Double =
+                budgetAmounts[tx] ?: tx.amount
+
             // Filter non-transfer, non-excluded expenses within the custom budget period
             val periodExpenses = transactions.filter {
                 it.toAccountId == null && 
@@ -96,9 +100,9 @@ class BudgetRepository @Inject constructor() {
             val tomorrowStart = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
             val todayEntries = periodExpenses.filter { it.timestamp >= todayStart && it.timestamp < tomorrowStart }
-            val pastExpensesSum = periodExpenses.filter { it.timestamp < todayStart }.sumOf { it.amount }
-            val todayExpensesSum = todayEntries.filterNot { it.isReimbursement }.sumOf { it.amount }
-            val todayReimbursements = -todayEntries.filter { it.isReimbursement }.sumOf { it.amount }
+            val pastExpensesSum = periodExpenses.filter { it.timestamp < todayStart }.sumOf(::effectiveAmount)
+            val todayExpensesSum = todayEntries.filterNot { it.isReimbursement }.sumOf(::effectiveAmount)
+            val todayReimbursements = -todayEntries.filter { it.isReimbursement }.sumOf(::effectiveAmount)
 
             val totalSpent = pastExpensesSum + todayExpensesSum - todayReimbursements
             val remainingBudget = (budget.totalBudgetAmount - totalSpent).coerceAtLeast(0.0)
@@ -163,7 +167,7 @@ class BudgetRepository @Inject constructor() {
 
                     val spentInPeriod = periodExpenses.filter { tx ->
                         com.example.vibefinance.data.entity.ExpenseIcon.matchExpenseSymbol(tx.category, tx.customIcon) == symbol
-                    }.sumOf { it.amount }
+                    }.sumOf(::effectiveAmount)
 
                     val remaining = allocatedBudget - spentInPeriod
                     val ratio = if (allocatedBudget > 0.0) (spentInPeriod / allocatedBudget).toFloat() else 0f

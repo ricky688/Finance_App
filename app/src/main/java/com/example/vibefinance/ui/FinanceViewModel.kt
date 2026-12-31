@@ -130,7 +130,9 @@ sealed interface FinanceIntent {
         val latitude: Double? = null,
         val longitude: Double? = null,
         val locationName: String? = null,
-        val userEnteredIncome: Boolean = false
+        val userEnteredIncome: Boolean = false,
+        val receiptImagePath: String? = null,
+        val timestamp: Long = System.currentTimeMillis()
     ) : FinanceIntent
     data class AddInstallmentTransaction(
         val amount: Double,
@@ -304,6 +306,11 @@ class FinanceViewModel @Inject constructor(
 
     init {
         loadData()
+        viewModelScope.launch {
+            runCatching {
+                com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.syncAllLinkedAccounts(application)
+            }
+        }
     }
 
     fun refreshAppearanceAfterRestore() {
@@ -501,7 +508,7 @@ class FinanceViewModel @Inject constructor(
                         val tx = TransactionEntity(
                             amount = intent.amount,
                             category = intent.category,
-                            timestamp = System.currentTimeMillis(),
+                            timestamp = intent.timestamp,
                             accountId = intent.accountId,
                             toAccountId = intent.toAccountId,
                             isExcludedFromDailyBudget = intent.isExcludedFromDailyBudget,
@@ -509,7 +516,8 @@ class FinanceViewModel @Inject constructor(
                             customIcon = com.example.vibefinance.data.entity.ExpenseIcon.normalize(intent.customIcon),
                             latitude = intent.latitude,
                             longitude = intent.longitude,
-                            locationName = intent.locationName
+                            locationName = intent.locationName,
+                            receiptImagePath = intent.receiptImagePath
                         )
                         if (intent.userEnteredIncome) {
                             withContext(Dispatchers.IO) {
@@ -528,9 +536,14 @@ class FinanceViewModel @Inject constructor(
                             transactionRepository.insertTransaction(tx)
                         }
                         
-                        // Learn Merchant Categorization Rule
+                        // Learn Merchant Categorization & Auto-Icon Rule
                         if (intent.description.isNotBlank()) {
-                            com.example.vibefinance.ai.MerchantRuleEngine.learnRule(application, intent.description, intent.category)
+                            com.example.vibefinance.ai.MerchantRuleEngine.learnRule(
+                                application,
+                                intent.description,
+                                intent.category,
+                                intent.customIcon
+                            )
                         }
                         
                         _uiEvents.emit(FinanceUiEvent.HapticSuccess)
@@ -617,6 +630,20 @@ class FinanceViewModel @Inject constructor(
                     try {
                         withContext(Dispatchers.IO) {
                             transactionRepository.updateTransaction(intent.newTx, intent.oldTx, intent.repaymentExpense)
+                            if (intent.newTx.amount > 0.0 &&
+                                intent.newTx.toAccountId == null &&
+                                !intent.newTx.isBalanceAdjustment &&
+                                !intent.newTx.isReimbursement &&
+                                intent.newTx.description.isNotBlank() &&
+                                (intent.newTx.category != intent.oldTx.category || intent.newTx.customIcon != intent.oldTx.customIcon)
+                            ) {
+                                com.example.vibefinance.ai.MerchantRuleEngine.learnRule(
+                                    application,
+                                    intent.newTx.description,
+                                    intent.newTx.category,
+                                    intent.newTx.customIcon
+                                )
+                            }
                         }
                         if (requestId != null) _transactionEditResult.value = BatchTransactionResult(requestId, false, success = true)
                         _uiEvents.emit(FinanceUiEvent.HapticSuccess)

@@ -215,6 +215,7 @@ fun HistoryScreen(
     onEditorActiveChanged: (Boolean) -> Unit = {},
 ) {
     var multiSelect by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var viewingReceiptPhotoPath by remember { mutableStateOf<String?>(null) }
     val motion = LocalExperience.current.motion
     val effectsSpec = if (motion == MotionLevel.MINIMAL) snap<Float>() else MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntSize>()
@@ -303,8 +304,18 @@ fun HistoryScreen(
     val budgetPeriodDatePattern = if (isZh) "yyyy年M月d日" else "d MMM yyyy"
     val budgetPeriodFormatter = remember(budgetPeriodDatePattern, dateLocale) { DateTimeFormatter.ofPattern(budgetPeriodDatePattern, dateLocale) }
     val accountsMap = remember(state.accounts) { state.accounts.associateBy { it.id } }
+    val reimbursementsByExpenseId = remember(state.transactions) {
+        buildMap<Long, Double> {
+            state.transactions.forEach { entry ->
+                val parentId = entry.reimbursementOf ?: return@forEach
+                put(parentId, (this[parentId] ?: 0.0) + kotlin.math.abs(entry.amount))
+            }
+        }
+    }
     val strBalanceAdjustment = stringResource(R.string.balance_adjustment_title)
     val strNonDailyExpense = stringResource(R.string.non_daily_expense_badge)
+    val strAaPendingBadge = stringResource(R.string.split_bill_badge_pending)
+    val strAaSettledBadge = stringResource(R.string.split_bill_badge_settled)
     val strFallbackCash = stringResource(R.string.acc_type_cash)
     val strFallbackAccount = stringResource(R.string.ah_fallback_account)
     val strDelete = stringResource(R.string.btn_delete)
@@ -1048,31 +1059,56 @@ fun HistoryScreen(
                                                     Checkbox(checked = tx.id in selectedIds, onCheckedChange = { toggleSelected(tx.id) }, enabled = !batchBusy,
                                                         modifier = Modifier.testTag("HistorySelected_${tx.id}"))
                                                 }
-                                                // 1. Leading Avatar Visual Container (M3 Expressive)
-                                                Surface(
-                                                    modifier = Modifier.size(44.dp),
-                                                    shape = rememberIconShape("history.${tx.id}"),
-                                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        contentAlignment = Alignment.Center
+                                                // 1. Leading Avatar Visual Container (M3 Expressive; synced with Recurring subscription icon when applicable)
+                                                val linkedSubscription = remember(tx.groupId, tx.description, state.subscriptions) {
+                                                    com.example.vibefinance.data.entity.SubscriptionChargeMatcher.findLinkedSubscription(
+                                                        tx = tx,
+                                                        subscriptions = state.subscriptions
+                                                    )
+                                                }
+                                                val avatarShape = rememberIconShape(
+                                                    if (linkedSubscription != null) "subscription.${linkedSubscription.id}" else "history.${tx.id}"
+                                                )
+                                                val linkedSubAppPackage = linkedSubscription?.iconPackageName?.takeIf {
+                                                    it.isNotBlank() &&
+                                                        !tx.isBalanceAdjustment &&
+                                                        !tx.isReimbursement &&
+                                                        tx.customIcon.isNullOrBlank()
+                                                }
+                                                if (linkedSubAppPackage != null) {
+                                                    com.example.vibefinance.ui.recurring.SubscriptionAvatar(
+                                                        packageName = linkedSubAppPackage,
+                                                        fallbackEmoji = null,
+                                                        category = tx.category,
+                                                        shape = avatarShape,
+                                                        size = 44.dp
+                                                    )
+                                                } else {
+                                                    Surface(
+                                                        modifier = Modifier.size(44.dp),
+                                                        shape = avatarShape,
+                                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                                                     ) {
-                                                        if (tx.isBalanceAdjustment) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.Edit,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                                modifier = Modifier.size(22.dp)
-                                                            )
-                                                        } else {
-                                                            com.example.vibefinance.ui.components.ExpenseEventIcon(
-                                                                customIcon = if (tx.isReimbursement) "icon:reimbursement" else tx.customIcon.takeIf { tx.amount > 0 && tx.toAccountId == null },
-                                                                category = tx.category,
-                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                                modifier = Modifier.size(22.dp)
-                                                            )
+                                                        Box(
+                                                            modifier = Modifier.fillMaxSize(),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            if (tx.isBalanceAdjustment) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Edit,
+                                                                    contentDescription = null,
+                                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                    modifier = Modifier.size(22.dp)
+                                                                )
+                                                            } else {
+                                                                com.example.vibefinance.ui.components.ExpenseEventIcon(
+                                                                    customIcon = if (tx.isReimbursement) "icon:reimbursement" else tx.customIcon.takeIf { tx.amount > 0 && tx.toAccountId == null },
+                                                                    category = tx.category,
+                                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                                    modifier = Modifier.size(22.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1116,6 +1152,39 @@ fun HistoryScreen(
                                                                 )
                                                             }
                                                         }
+                                                        val aaBreakdown = remember(tx.id, tx.amount, tx.aaSplitCount, tx.aaTipPercent) {
+                                                            if (tx.isAaSplit && !tx.isReimbursement && !tx.isBalanceAdjustment && tx.toAccountId == null && !isIncome) {
+                                                                calculateSavedAaBreakdown(tx)
+                                                            } else null
+                                                        }
+                                                        val aaRemaining = aaBreakdown?.let {
+                                                            (it.owedToYou - (reimbursementsByExpenseId[tx.id] ?: 0.0)).coerceAtLeast(0.0)
+                                                        }
+                                                        if (aaBreakdown != null && aaRemaining != null) {
+                                                            val settled = aaRemaining < 0.005
+                                                            Surface(
+                                                                shape = RoundedCornerShape(6.dp),
+                                                                color = if (settled) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+                                                                else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.9f),
+                                                                border = BorderStroke(
+                                                                    0.5.dp,
+                                                                    if (settled) MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f)
+                                                                    else MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
+                                                                ),
+                                                                modifier = Modifier.testTag(
+                                                                    if (settled) "HistoryAaSettledBadge_${tx.id}" else "HistoryAaPendingBadge_${tx.id}"
+                                                                )
+                                                            ) {
+                                                                Text(
+                                                                    text = if (settled) strAaSettledBadge else strAaPendingBadge,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = if (settled) MaterialTheme.colorScheme.onSecondaryContainer
+                                                                    else MaterialTheme.colorScheme.onTertiaryContainer,
+                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                            }
+                                                        }
                                                     }
 
                                                     val cardName = sourceAccount?.displayLabel() ?: strFallbackCash
@@ -1133,7 +1202,33 @@ fun HistoryScreen(
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
+                                                    if (tx.isAaSplit && !tx.isReimbursement && !tx.isBalanceAdjustment && tx.toAccountId == null && !isIncome) {
+                                                        val aaOwed = calculateSavedAaBreakdown(tx)?.owedToYou ?: 0.0
+                                                        val aaLeft = (aaOwed - (reimbursementsByExpenseId[tx.id] ?: 0.0)).coerceAtLeast(0.0)
+                                                        if (aaLeft >= 0.005) {
+                                                            Text(
+                                                                text = stringResource(
+                                                                    R.string.split_bill_pending_subtitle,
+                                                                    tx.aaSplitCount ?: 2,
+                                                                    String.format(Locale.US, "HK$%,.2f", aaLeft)
+                                                                ),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.tertiary,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
 
+                                                }
+
+                                                // 2.5 Receipt photo thumbnail (shown directly on History row when scanned)
+                                                if (!tx.receiptImagePath.isNullOrBlank()) {
+                                                    com.example.vibefinance.ui.components.HistoryReceiptThumbnail(
+                                                        receiptImagePath = tx.receiptImagePath,
+                                                        onClick = { viewingReceiptPhotoPath = tx.receiptImagePath }
+                                                    )
                                                 }
 
                                                 // 3. Trailing Content: Metric (Amount) & Secondary Metadata (Timestamp/Delete)
@@ -1266,7 +1361,10 @@ fun HistoryScreen(
                     verticalArrangement = Arrangement.spacedBy(if (compactForm) 8.dp else 16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animateContentSize(com.example.vibefinance.theme.VibeMotion.defaultSpatial())
+                        .then(
+                            if (compactForm) Modifier
+                            else Modifier.animateContentSize(com.example.vibefinance.theme.VibeMotion.defaultSpatial())
+                        )
                 ) {
                     // Where the intercepted payment happened comes first, as context for the edit.
                     rememberTransactionLocation(latestTransaction(tx))?.let {
@@ -1930,6 +2028,10 @@ fun HistoryScreen(
                 }
             )
         }
+        com.example.vibefinance.ui.components.ReceiptPhotoViewerDialog(
+            receiptImagePath = viewingReceiptPhotoPath,
+            onDismiss = { viewingReceiptPhotoPath = null }
+        )
     }
 }
 

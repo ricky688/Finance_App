@@ -21,7 +21,7 @@ private fun buildGoogleSansFlexBodyFamily(): FontFamily =
                 variationSettings = FontVariation.Settings(
                     FontVariation.weight(400),
                     FontVariation.Setting("opsz", 16f),
-                    FontVariation.Setting("ROND", 35f),
+                    FontVariation.Setting("ROND", 0f),
                     FontVariation.Setting("wdth", 100f)
                 )
             ),
@@ -31,7 +31,7 @@ private fun buildGoogleSansFlexBodyFamily(): FontFamily =
                 variationSettings = FontVariation.Settings(
                     FontVariation.weight(500),
                     FontVariation.Setting("opsz", 18f),
-                    FontVariation.Setting("ROND", 45f),
+                    FontVariation.Setting("ROND", 8f),
                     FontVariation.Setting("wdth", 100f)
                 )
             ),
@@ -40,8 +40,8 @@ private fun buildGoogleSansFlexBodyFamily(): FontFamily =
                 weight = FontWeight.SemiBold,
                 variationSettings = FontVariation.Settings(
                     FontVariation.weight(600),
-                    FontVariation.Setting("opsz", 24f),
-                    FontVariation.Setting("ROND", 55f),
+                    FontVariation.Setting("opsz", 22f),
+                    FontVariation.Setting("ROND", 12f),
                     FontVariation.Setting("wdth", 100f)
                 )
             ),
@@ -50,8 +50,8 @@ private fun buildGoogleSansFlexBodyFamily(): FontFamily =
                 weight = FontWeight.Bold,
                 variationSettings = FontVariation.Settings(
                     FontVariation.weight(700),
-                    FontVariation.Setting("opsz", 28f),
-                    FontVariation.Setting("ROND", 60f),
+                    FontVariation.Setting("opsz", 26f),
+                    FontVariation.Setting("ROND", 16f),
                     FontVariation.Setting("wdth", 100f)
                 )
             ),
@@ -59,9 +59,9 @@ private fun buildGoogleSansFlexBodyFamily(): FontFamily =
                 R.font.google_sans_flex,
                 weight = FontWeight.ExtraBold,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(800),
-                    FontVariation.Setting("opsz", 36f),
-                    FontVariation.Setting("ROND", 65f),
+                    FontVariation.weight(780),
+                    FontVariation.Setting("opsz", 32f),
+                    FontVariation.Setting("ROND", 18f),
                     FontVariation.Setting("wdth", 100f)
                 )
             ),
@@ -69,9 +69,9 @@ private fun buildGoogleSansFlexBodyFamily(): FontFamily =
                 R.font.google_sans_flex,
                 weight = FontWeight.Black,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(900),
-                    FontVariation.Setting("opsz", 42f),
-                    FontVariation.Setting("ROND", 70f),
+                    FontVariation.weight(840),
+                    FontVariation.Setting("opsz", 36f),
+                    FontVariation.Setting("ROND", 20f),
                     FontVariation.Setting("wdth", 100f)
                 )
             )
@@ -95,46 +95,57 @@ private fun buildGoogleSansFlexDisplayFamily(): FontFamily =
                 R.font.google_sans_flex,
                 weight = FontWeight.Medium,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(550),
+                    FontVariation.weight(500),
                     FontVariation.Setting("opsz", 24f),
-                    FontVariation.Setting("ROND", 60f),
-                    FontVariation.Setting("wdth", 98f)
+                    FontVariation.Setting("ROND", 10f),
+                    FontVariation.Setting("wdth", 100f)
+                )
+            ),
+            Font(
+                R.font.google_sans_flex,
+                weight = FontWeight.SemiBold,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(600),
+                    FontVariation.Setting("opsz", 28f),
+                    FontVariation.Setting("ROND", 12f),
+                    FontVariation.Setting("wdth", 100f)
                 )
             ),
             Font(
                 R.font.google_sans_flex,
                 weight = FontWeight.Bold,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(750),
+                    FontVariation.weight(700),
                     FontVariation.Setting("opsz", 40f),
-                    FontVariation.Setting("ROND", 70f),
-                    FontVariation.Setting("wdth", 98f)
+                    FontVariation.Setting("ROND", 16f),
+                    FontVariation.Setting("wdth", 100f)
                 )
             ),
             Font(
                 R.font.google_sans_flex,
                 weight = FontWeight.ExtraBold,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(850),
+                    FontVariation.weight(760),
                     FontVariation.Setting("opsz", 44f),
-                    FontVariation.Setting("ROND", 75f),
-                    FontVariation.Setting("wdth", 98f)
+                    FontVariation.Setting("ROND", 18f),
+                    FontVariation.Setting("wdth", 100f)
                 )
             ),
             Font(
                 R.font.google_sans_flex,
                 weight = FontWeight.Black,
                 variationSettings = FontVariation.Settings(
-                    FontVariation.weight(900),
+                    FontVariation.weight(800),
                     FontVariation.Setting("opsz", 48f),
-                    FontVariation.Setting("ROND", 80f),
-                    FontVariation.Setting("wdth", 98f)
+                    FontVariation.Setting("ROND", 20f),
+                    FontVariation.Setting("wdth", 100f)
                 )
             )
         )
     } else {
         FontFamily(
             Font(R.font.google_sans_flex_regular, weight = FontWeight.Medium),
+            Font(R.font.google_sans_flex_bold, weight = FontWeight.SemiBold),
             Font(R.font.google_sans_flex_bold, weight = FontWeight.Bold),
             Font(R.font.google_sans_flex_bold, weight = FontWeight.ExtraBold),
             Font(R.font.google_sans_flex_bold, weight = FontWeight.Black)

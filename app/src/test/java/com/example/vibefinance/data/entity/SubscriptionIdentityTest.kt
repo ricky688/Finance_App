@@ -95,4 +95,61 @@ class SubscriptionIdentityTest {
         val failed = runCatching { BackupStateCodec.validateData(sampleBackup(invalid), prefs, emptySet()) }.isFailure
         assertEquals(true, failed)
     }
+
+    @Test
+    fun subscriptionChargeMatcherLinksAutoManualRenewalAndSeededCharges() {
+        val netflix = SubscriptionEntity(
+            id = 7L,
+            name = "Netflix",
+            amount = 93.0,
+            category = "Entertainment",
+            frequency = "Monthly",
+            nextPaymentDate = 1_700_000_000_000L,
+            accountId = 1L,
+            iconPackageName = "com.netflix.mediaclient"
+        )
+        val chatgpt = SubscriptionEntity(
+            id = 9L,
+            name = "ChatGPT Plus",
+            amount = 160.0,
+            category = "Software / AI",
+            frequency = "Monthly",
+            nextPaymentDate = 1_700_000_000_000L,
+            accountId = 1L,
+            iconPackageName = "com.openai.chatgpt"
+        )
+        val subs = listOf(netflix, chatgpt)
+
+        val autoCharge = TransactionEntity(
+            id = 1L, amount = 93.0, category = "Entertainment", timestamp = 1L, accountId = 1L,
+            description = "Auto-charge: Netflix", groupId = "subscription:7:1700000000000"
+        )
+        val renewalCharge = TransactionEntity(
+            id = 2L, amount = 93.0, category = "Entertainment", timestamp = 2L, accountId = 1L,
+            description = "Subscription: Netflix", groupId = "subscription_renewal:7:2"
+        )
+        val manualCharge = TransactionEntity(
+            id = 3L, amount = 93.0, category = "Entertainment", timestamp = 3L, accountId = 1L,
+            description = "Subscription: Netflix", groupId = "subscription_manual:7:1700000000000"
+        )
+        val seededLegacy = TransactionEntity(
+            id = 4L, amount = 160.0, category = "Software / AI", timestamp = 4L, accountId = 1L,
+            description = "Auto-charge: ChatGPT Plus", groupId = null
+        )
+        val unrelated = TransactionEntity(
+            id = 5L, amount = 45.0, category = "Food", timestamp = 5L, accountId = 1L,
+            description = "Starbucks", groupId = null
+        )
+
+        assertEquals(7L, SubscriptionChargeMatcher.extractSubscriptionId(autoCharge.groupId))
+        assertEquals(7L, SubscriptionChargeMatcher.extractSubscriptionId(renewalCharge.groupId))
+        assertEquals(7L, SubscriptionChargeMatcher.extractSubscriptionId(manualCharge.groupId))
+        assertNull(SubscriptionChargeMatcher.extractSubscriptionId("installment:7:1"))
+
+        assertEquals(netflix, SubscriptionChargeMatcher.findLinkedSubscription(autoCharge, subs))
+        assertEquals(netflix, SubscriptionChargeMatcher.findLinkedSubscription(renewalCharge, subs))
+        assertEquals(netflix, SubscriptionChargeMatcher.findLinkedSubscription(manualCharge, subs))
+        assertEquals(chatgpt, SubscriptionChargeMatcher.findLinkedSubscription(seededLegacy, subs))
+        assertNull(SubscriptionChargeMatcher.findLinkedSubscription(unrelated, subs))
+    }
 }

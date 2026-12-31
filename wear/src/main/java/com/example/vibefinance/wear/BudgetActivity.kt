@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,8 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.wear.compose.foundation.CurvedLayout
+import androidx.wear.compose.foundation.CurvedModifier
 import androidx.wear.compose.foundation.LocalAmbientModeManager
 import androidx.wear.compose.foundation.SwipeToDismissValue
+import androidx.wear.compose.foundation.angularSizeDp
+import androidx.wear.compose.foundation.curvedBox
+import androidx.wear.compose.foundation.curvedRow
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.pager.HorizontalPager
@@ -54,6 +60,11 @@ import androidx.wear.compose.material3.*
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureAction
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickIndicator
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickIndicatorState
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureDefaults
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureHorizontalPageIndicator
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGesturePageIndicatorState
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGesturePriority
 import androidx.wear.compose.material3.onehandedgesture.oneHandedGesture
 import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGestureConfiguration
@@ -85,6 +96,7 @@ class BudgetActivity : ComponentActivity() {
             CompositionLocalProvider(LocalAmbientModeManager provides ambientModeManager) {
                 MaterialTheme(
                     colorScheme = vibeWearColorScheme(context),
+                    typography = VibeWearTypography,
                     motionScheme = motionScheme
                 ) {
                     LiveBudgetScreen(
@@ -418,9 +430,37 @@ internal fun BudgetScreen(
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
         if (snapshot?.status == BudgetStatus.READY) {
             val pagerState = rememberPagerState(pageCount = { 2 })
-            HorizontalPagerScaffold(pagerState = pagerState) {
+            val pagerGestureConfig = rememberOneHandedGestureConfiguration(
+                action = OneHandedGestureAction.Primary,
+                priority = OneHandedGesturePriority.Scrollable
+            )
+            val pagerIndicatorState = remember { OneHandedGesturePageIndicatorState() }
+            val pagerScope = rememberCoroutineScope()
+            HorizontalPagerScaffold(
+                pagerState = pagerState,
+                pageIndicator = {
+                    if (!isAmbient) {
+                        OneHandedGestureHorizontalPageIndicator(
+                            gestureConfiguration = pagerGestureConfig,
+                            indicatorState = pagerIndicatorState,
+                            pagerState = pagerState
+                        )
+                    }
+                }
+            ) {
                 HorizontalPager(
                     state = pagerState,
+                    modifier = if (!isAmbient) {
+                        Modifier.oneHandedGesture(
+                            gestureConfiguration = pagerGestureConfig,
+                            onGestureLabel = stringResource(R.string.budget_title),
+                            onGestureAvailable = {
+                                pagerScope.launch { pagerIndicatorState.showIndicator() }
+                            }
+                        ) {
+                            OneHandedGestureDefaults.scrollToNextPage(pagerState)
+                        }
+                    } else Modifier,
                     flingBehavior = PagerDefaults.snapFlingBehavior(
                         state = pagerState,
                         maxFlingPages = 1,
@@ -498,33 +538,44 @@ private fun BudgetHeroPage(
     pinchConfig: androidx.wear.compose.material3.onehandedgesture.OneHandedGestureConfiguration,
     onOpenPending: () -> Unit
 ) {
-    val heroListState = rememberTransformingLazyColumnState()
-    val transformation = rememberTransformationSpec()
+    val edgeInteraction = remember { MutableInteractionSource() }
+    val edgeIndicatorState = remember { OneHandedGestureClickIndicatorState() }
+    val heroScope = rememberCoroutineScope()
+    val dailyTitle = stringResource(R.string.daily_title)
+    val daysShort = stringResource(R.string.days_left_short, snapshot.daysLeft)
     Box(modifier = Modifier.fillMaxSize()) {
-        if (compSnap != null && !scrollCapture && !isAmbient) {
+        // 270-degree bezel progress arc: expressive segmented/continuous in active mode,
+        // ultra-thin 1.5dp low-luminance outline in Ambient (AOD) mode (<15% OLED pixel budget).
+        if (compSnap != null && !scrollCapture) {
             val targetProgress = if (compSnap.isOverspent) 1f else compSnap.dailyProgress.coerceIn(0f, 1f)
             val animatedProgress by animateFloatAsState(
                 targetValue = targetProgress,
-                animationSpec = if (fullMotion) MaterialTheme.motionScheme.slowSpatialSpec() else snap(),
+                animationSpec = if (fullMotion && !isAmbient) MaterialTheme.motionScheme.slowSpatialSpec() else snap(),
                 label = "budget bezel progress"
             )
-            val indicatorColor = when {
-                compSnap.isOverspent -> MaterialTheme.colorScheme.error
-                compSnap.dailyProgress < 0.2f -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.primary
+            val indicatorColor = if (isAmbient) {
+                Color(0xFF6B6B6B)
+            } else {
+                when {
+                    compSnap.isOverspent -> MaterialTheme.colorScheme.error
+                    compSnap.dailyProgress < 0.2f -> MaterialTheme.colorScheme.tertiary
+                    else -> MaterialTheme.colorScheme.primary
+                }
             }
+            val trackColor = if (isAmbient) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.surfaceContainerHigh
             val colors = ProgressIndicatorDefaults.colors(
                 indicatorColor = indicatorColor,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                trackColor = trackColor
             )
-            if (compSnap.daysLeft in 2..14) {
+            val stroke = if (isAmbient) 1.5.dp else 4.dp
+            if (!isAmbient && compSnap.daysLeft in 2..14) {
                 SegmentedCircularProgressIndicator(
                     segmentCount = compSnap.daysLeft,
                     progress = { animatedProgress },
                     startAngle = 225f,
                     endAngle = 315f,
                     colors = colors,
-                    strokeWidth = 4.dp,
+                    strokeWidth = stroke,
                     modifier = Modifier.fillMaxSize().padding(3.dp)
                 )
             } else {
@@ -533,128 +584,159 @@ private fun BudgetHeroPage(
                     startAngle = 225f,
                     endAngle = 315f,
                     colors = colors,
-                    strokeWidth = 4.dp,
+                    strokeWidth = stroke,
                     modifier = Modifier.fillMaxSize().padding(3.dp)
                 )
             }
         }
-        val showHeroScrollIndicator by remember(heroListState) {
-            derivedStateOf { heroListState.canScrollForward || heroListState.canScrollBackward }
-        }
-        ScreenScaffold(
-            scrollState = heroListState,
-            scrollIndicator = {
-                if (!scrollCapture && !isAmbient && showHeroScrollIndicator) {
-                    ScrollIndicator(heroListState)
-                }
-            },
-            edgeButton = {
-                if (showEdgeAction) {
-                    EdgeButton(
-                        onClick = edgeAction,
-                        colors = if (pendingCount > 0) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                        modifier = Modifier
-                            .testTag(if (pendingCount > 0) "PendingEdgeButton" else "QuickLogEdgeButton")
-                            .oneHandedGesture(
-                                gestureConfiguration = pinchConfig,
-                                onGestureLabel = edgeLabel,
-                                onGesture = { edgeAction() }
-                            )
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (pendingCount > 0) Icons.Filled.Notifications else Icons.Filled.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(edgeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        ) { padding ->
-            val contentColor = if (isAmbient) Color(0xFFB8B8B8) else when {
-                snapshot.dailyAmount.startsWith("-") -> MaterialTheme.colorScheme.error
-                isStale -> MaterialTheme.colorScheme.onSurfaceVariant
-                else -> MaterialTheme.colorScheme.primary
-            }
-            val compactHeroPadding = PaddingValues(
-                start = padding.calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
-                end = padding.calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr),
-                top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(10.dp),
-                bottom = (padding.calculateBottomPadding() - 6.dp).coerceAtLeast(8.dp)
-            )
-            TransformingLazyColumn(
-                state = heroListState,
-                contentPadding = compactHeroPadding,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.fillMaxSize().testTag("BudgetHeroList")
-            ) {
-                item {
-                    ListHeader(
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp),
-                        modifier = Modifier.then(if (fullMotion && !isAmbient) Modifier.transformedHeight(this, transformation) else Modifier),
-                        transformation = if (fullMotion && !isAmbient) SurfaceTransformation(transformation) else null
-                    ) {
-                        Text(
-                            text = stringResource(R.string.daily_title),
-                            color = if (isAmbient) Color(0xFF9A9A9A) else MaterialTheme.colorScheme.onSurfaceVariant
+
+        // Curved top bezel header tucked neatly inside the 270-degree bezel ring
+        if (!scrollCapture) {
+            val curvedColor = if (isAmbient) Color(0xFF8A8A8A) else MaterialTheme.colorScheme.onSurfaceVariant
+            val curvedAccent = if (isAmbient) Color(0xFF8A8A8A) else MaterialTheme.colorScheme.primary
+            val arcStyle = MaterialTheme.typography.arcSmall
+            CurvedLayout(modifier = Modifier.fillMaxSize().padding(11.dp)) {
+                curvedRow {
+                    curvedText(
+                        text = dailyTitle,
+                        style = arcStyle.copy(color = curvedColor),
+                        maxSweepAngle = 110f,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (snapshot.daysLeft > 0) {
+                        curvedBox(CurvedModifier.angularSizeDp(4.dp)) {}
+                        curvedText(
+                            text = "·",
+                            style = arcStyle.copy(color = curvedColor)
+                        )
+                        curvedBox(CurvedModifier.angularSizeDp(4.dp)) {}
+                        curvedText(
+                            text = daysShort,
+                            style = arcStyle.copy(color = curvedAccent),
+                            maxSweepAngle = 40f,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                item {
+            }
+        }
+
+        val heroScrollState = rememberScrollState()
+        val contentColor = if (isAmbient) Color(0xFFB8B8B8) else when {
+            snapshot.dailyAmount.startsWith("-") -> MaterialTheme.colorScheme.error
+            isStale -> MaterialTheme.colorScheme.onSurfaceVariant
+            else -> MaterialTheme.colorScheme.primary
+        }
+        val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(heroScrollState)
+                .padding(
+                    start = 18.dp,
+                    end = 18.dp,
+                    top = 42.dp,
+                    bottom = if (showEdgeAction) 60.dp else 24.dp
+                )
+                .testTag("BudgetHeroList"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        ) {
+            AnimatedContent(
+                targetState = snapshot.dailyAmount,
+                transitionSpec = {
+                    if (fullMotion && !isAmbient) {
+                        (fadeIn(effects) + scaleIn(spatial, initialScale = 0.92f)) togetherWith fadeOut(effects)
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                label = "hero daily amount"
+            ) { amount ->
+                FullAmount(amount, "DailyAmount", MaterialTheme.typography.numeralMedium, contentColor)
+            }
+            if (!isAmbient) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.84f)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                            RoundedCornerShape(20.dp)
+                        )
+                        .then(
+                            if (pendingCount > 0) {
+                                Modifier.clickable(onClick = onOpenPending)
+                            } else Modifier
+                        )
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
-                        FullAmount(snapshot.dailyAmount, "DailyAmount", MaterialTheme.typography.numeralLarge, contentColor)
-                        if (!isAmbient) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.84f)
-                                    .background(
-                                        MaterialTheme.colorScheme.surfaceContainerLow,
-                                        RoundedCornerShape(22.dp)
-                                    )
-                                    .then(
-                                        if (pendingCount > 0) {
-                                            Modifier.clickable(onClick = onOpenPending)
-                                        } else Modifier
-                                    )
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                                ) {
-                                    FullAmount(
-                                        snapshot.periodAmount,
-                                        "PeriodAmount",
-                                        MaterialTheme.typography.numeralSmall,
-                                        MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.days_left, snapshot.daysLeft),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        } else {
-                            FullAmount(
-                                snapshot.periodAmount,
-                                "PeriodAmount",
-                                MaterialTheme.typography.numeralSmall,
-                                Color(0xFF9A9A9A)
-                            )
-                        }
+                        FullAmount(
+                            snapshot.periodAmount,
+                            "PeriodAmount",
+                            MaterialTheme.typography.numeralSmall,
+                            MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.days_left, snapshot.daysLeft),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else {
+                FullAmount(
+                    snapshot.periodAmount,
+                    "PeriodAmount",
+                    MaterialTheme.typography.numeralSmall,
+                    Color(0xFF9A9A9A)
+                )
+            }
+        }
+
+        if (showEdgeAction) {
+            EdgeButton(
+                onClick = edgeAction,
+                buttonSize = EdgeButtonSize.ExtraSmall,
+                interactionSource = edgeInteraction,
+                colors = if (pendingCount > 0) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .testTag(if (pendingCount > 0) "PendingEdgeButton" else "QuickLogEdgeButton")
+                    .oneHandedGesture(
+                        gestureConfiguration = pinchConfig,
+                        interactionSource = edgeInteraction,
+                        onGestureLabel = edgeLabel,
+                        onGestureAvailable = {
+                            heroScope.launch { edgeIndicatorState.showIndicator() }
+                        },
+                        onGesture = { edgeAction() }
+                    )
+            ) {
+                OneHandedGestureClickIndicator(pinchConfig, edgeIndicatorState) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (pendingCount > 0) Icons.Filled.Notifications else Icons.Filled.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = edgeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -684,6 +766,7 @@ private fun BudgetDetailsPage(
     val listState = rememberTransformingLazyColumnState()
     val transformation = rememberTransformationSpec()
     val animateTransform = fullMotion && !isAmbient
+    val syncPlaceholderState = rememberPlaceholderState(isVisible = refreshing && !isAmbient)
     ScreenScaffold(
         scrollState = listState,
         scrollIndicator = { if (!scrollCapture && !isAmbient) ScrollIndicator(listState) }
@@ -742,6 +825,7 @@ private fun BudgetDetailsPage(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .placeholderShimmer(syncPlaceholderState)
                         .then(if (animateTransform) Modifier.transformedHeight(this, transformation) else Modifier),
                     transformation = if (animateTransform) SurfaceTransformation(transformation) else null
                 ) {
@@ -800,8 +884,14 @@ private fun BudgetDetailsPage(
                                     },
                                     subtitle = {
                                         Text(
-                                            text = stringResource(R.string.upcoming_bill_title),
-                                            color = MaterialTheme.colorScheme.primary
+                                            text = if (upcoming.daysUntilDue == 0) {
+                                                "${stringResource(R.string.upcoming_bill_title)} · ${stringResource(R.string.upcoming_due_today)}"
+                                            } else {
+                                                "${stringResource(R.string.upcoming_bill_title)} · ${stringResource(R.string.upcoming_due_in, upcoming.daysUntilDue, upcoming.dueDateText)}"
+                                            },
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     },
                                     modifier = Modifier
@@ -809,17 +899,7 @@ private fun BudgetDetailsPage(
                                         .testTag("UpcomingBillCard")
                                         .then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
                                     transformation = if (fullMotion) SurfaceTransformation(transformation) else null
-                                ) {
-                                    Text(
-                                        text = if (upcoming.daysUntilDue == 0) {
-                                            stringResource(R.string.upcoming_due_today)
-                                        } else {
-                                            stringResource(R.string.upcoming_due_in, upcoming.daysUntilDue, upcoming.dueDateText)
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                ) {}
                             }
                         }
 
@@ -878,9 +958,9 @@ private fun BudgetDetailsPage(
                                     )
                                 }
 
+                                val catLabel = stringResource(R.string.recent_change_category)
                                 if (tx.canQuickUndo) {
                                     val undoLabel = stringResource(R.string.recent_undo)
-                                    val catLabel = stringResource(R.string.recent_change_category)
                                     SwipeToReveal(
                                         primaryAction = {
                                             PrimaryActionButton(
@@ -900,7 +980,18 @@ private fun BudgetDetailsPage(
                                         cardContent()
                                     }
                                 } else {
-                                    cardContent()
+                                    SwipeToReveal(
+                                        primaryAction = {
+                                            PrimaryActionButton(
+                                                onClick = { onQuickCategoryRecent(tx) },
+                                                icon = { Icon(Icons.Filled.Edit, contentDescription = catLabel) },
+                                                text = { Text(catLabel) }
+                                            )
+                                        },
+                                        onSwipePrimaryAction = { onQuickCategoryRecent(tx) }
+                                    ) {
+                                        cardContent()
+                                    }
                                 }
                             }
                         }
@@ -961,6 +1052,7 @@ private fun BudgetStatusPage(
     val listState = rememberTransformingLazyColumnState()
     val transformation = rememberTransformationSpec()
     val animateTransform = fullMotion && !isAmbient
+    val syncPlaceholderState = rememberPlaceholderState(isVisible = refreshing && !isAmbient)
     ScreenScaffold(
         scrollState = listState,
         scrollIndicator = { if (!scrollCapture && !isAmbient) ScrollIndicator(listState) }
@@ -1281,7 +1373,10 @@ internal fun FullAmount(
 @WearPreviewFontScales
 @Composable
 private fun BudgetPreview() {
-    MaterialTheme(motionScheme = MotionScheme.expressive()) {
+    MaterialTheme(
+        typography = VibeWearTypography,
+        motionScheme = MotionScheme.expressive()
+    ) {
         BudgetScreen(
             CachedBudget(
                 WearBudgetSnapshot(

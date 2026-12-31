@@ -137,7 +137,8 @@ class BudgetScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("BudgetList").performScrollToNode(hasTestTag("RefreshStatus"))
         rule.onNodeWithTag("RefreshStatus").assertIsDisplayed()
-        rule.onNodeWithTag("RefreshBudget").performScrollTo().assertIsEnabled()
+        rule.onNodeWithTag("BudgetList").performScrollToNode(hasTestTag("RefreshBudget"))
+        rule.onNodeWithTag("RefreshBudget").assertIsEnabled()
     }
 
     @Test fun refreshingDisablesRealButtonAndDoesNotRepeatRequest() {

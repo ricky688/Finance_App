@@ -71,4 +71,5 @@
     <string name="tile_edge_pending">待確認 (%1$d)</string>
     <string name="tile_edge_open">開啟</string>
     <string name="opened_on_phone_curved">請在手機查看</string>
+    <string name="widget_description">今日剩餘預算與快速記帳小工具</string>
 </resources>

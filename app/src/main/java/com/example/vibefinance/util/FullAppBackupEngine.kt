@@ -65,6 +65,29 @@ object FullAppBackupEngine {
                     }
                     account.put("cardImageUri", name)
                 }
+                val transactions = data.getJSONArray("transactions")
+                for (i in 0 until transactions.length()) {
+                    val tx = transactions.getJSONObject(i)
+                    val sourcePath = tx.optString("receiptImagePath").takeIf { it.isNotBlank() } ?: continue
+                    val resolvedFile = com.example.vibefinance.ai.ReceiptImagePreprocessor.resolveReceiptPhotoFile(context, sourcePath)
+                    if (resolvedFile == null) {
+                        tx.remove("receiptImagePath")
+                        continue
+                    }
+                    val canonicalKey = "receipt:${resolvedFile.absolutePath}"
+                    val name = copied[canonicalKey] ?: "media/${copied.size}.img".also { name ->
+                        val target = File(stage, name).apply { parentFile?.mkdirs() }
+                        resolvedFile.inputStream().use { stream ->
+                            target.outputStream().use { BackupArchive.copyLimited(stream, it, BackupArchive.MAX_ENTRY_BYTES) }
+                        }
+                        if (target.length() > 0L) {
+                            copied[canonicalKey] = name; files[name] = target
+                        } else {
+                            target.delete()
+                        }
+                    }
+                    if (name in files) tx.put("receiptImagePath", name) else tx.remove("receiptImagePath")
+                }
                 val dataFile = File(stage, "data.json").apply { writeText(data.toString()) }
                 val prefsFile = File(stage, "preferences.json").apply { writeText(prefs.toString()) }
                 files["data.json"] = dataFile; files["preferences.json"] = prefsFile
@@ -150,6 +173,24 @@ object FullAppBackupEngine {
                     }
                 }
                 account.put("cardImageUri", target.absolutePath)
+            }
+            val transactions = restoredData.getJSONArray("transactions")
+            val receiptDir = File(context.filesDir, "receipt_photos").apply { mkdirs() }
+            val restoredReceipts = mutableMapOf<String, String>()
+            for (i in 0 until transactions.length()) {
+                val tx = transactions.getJSONObject(i)
+                val name = tx.optString("receiptImagePath").takeIf { it.startsWith("media/") } ?: continue
+                val restoredRelPath = restoredReceipts[name] ?: run {
+                    val sourceFile = prepared.directory.resolve(name)
+                    if (!sourceFile.exists()) return@run null
+                    val fileName = "restored_${UUID.randomUUID().toString().take(12)}.jpg"
+                    val target = File(receiptDir, fileName)
+                    sourceFile.inputStream().use { input ->
+                        target.outputStream().use { out -> input.copyTo(out); out.fd.sync() }
+                    }
+                    "receipt_photos/$fileName".also { restoredReceipts[name] = it }
+                }
+                if (restoredRelPath != null) tx.put("receiptImagePath", restoredRelPath) else tx.remove("receiptImagePath")
             }
             atomicWrite(current, restoredData.toString().toByteArray())
             BackupStateCodec.applyPreferences(context, prepared.preferences)

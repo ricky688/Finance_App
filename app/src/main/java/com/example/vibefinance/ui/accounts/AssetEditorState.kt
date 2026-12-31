@@ -187,7 +187,7 @@ internal fun AssetEditorHost(
         val slideState = transition.animateFloat(
             transitionSpec = {
                 if (minimalMotion) androidx.compose.animation.core.snap()
-                else com.example.vibefinance.theme.VibeMotion.defaultSpatial()
+                else com.example.vibefinance.theme.VibeMotion.slowEffects()
             },
             label = "editorSlide"
         ) { open ->

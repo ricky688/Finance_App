@@ -130,7 +130,6 @@ internal object BackupStateCodec {
                 referencedMedia += image
             }
         }
-        require(files.filter { it.startsWith("media/") }.toSet() == referencedMedia)
         val transactions = records("transactions"); unique(transactions)
         TransactionSyncMetadata.revisions(transactions)
         TransactionSyncMetadata.deletions(data)
@@ -146,6 +145,10 @@ internal object BackupStateCodec {
                 require(tx.get("customIcon") is String && com.example.vibefinance.data.entity.ExpenseIcon.normalize(tx.getString("customIcon")) == tx.getString("customIcon"))
             }
             optional(tx, "groupId") { require(tx.get("groupId") is String) }
+            optional(tx, "aaSplitCount") { require(tx.get("aaSplitCount") is Number && tx.getInt("aaSplitCount") in 2..20) }
+            optional(tx, "aaTipPercent") { require(tx.get("aaTipPercent") is Number && tx.getInt("aaTipPercent") in 0..100) }
+            optional(tx, "aaParticipantNames") { require(tx.get("aaParticipantNames") is String) }
+            optional(tx, "aaUserShare") { finite(tx, "aaUserShare"); require(tx.getDouble("aaUserShare") >= 0.0) }
             optional(tx, "statementCycleOffset") {
                 val offset = tx.get("statementCycleOffset")
                 val parsed = offset.toString().toIntOrNull()
@@ -155,7 +158,16 @@ internal object BackupStateCodec {
             optional(tx, "latitude") { finite(tx, "latitude") }
             optional(tx, "longitude") { finite(tx, "longitude") }
             optional(tx, "locationName") { require(tx.get("locationName") is String) }
+            optional(tx, "receiptImagePath") {
+                val rp = tx.get("receiptImagePath")
+                require(rp is String)
+                if (rp.startsWith("media/")) {
+                    require(rp.matches(Regex("media/[0-9]+\\.img")) && rp in files)
+                    referencedMedia += rp
+                }
+            }
         }
+        require(files.filter { it.startsWith("media/") }.toSet() == referencedMedia)
         com.example.vibefinance.util.Reimbursements.validate(transactions.map { tx ->
             optional(tx, "reimbursementOf") { positiveId(tx, "reimbursementOf") }
             optional(tx, "isUnlinkedReimbursement") { require(tx.get("isUnlinkedReimbursement") is Boolean) }

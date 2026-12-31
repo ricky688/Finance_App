@@ -2,10 +2,16 @@ package com.example.vibefinance.ui.components
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -13,77 +19,37 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import com.example.vibefinance.theme.MotionTokens
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
-private fun stage(t: Float, start: Float, duration: Float): Float =
+internal fun navStage(t: Float, start: Float, duration: Float): Float =
     ((t - start) / duration).coerceIn(0f, 1f)
 
+private fun stage(t: Float, start: Float, duration: Float): Float = navStage(t, start, duration)
+
 /**
- * Stage 1 — HOME (Today Calendar): tears/flips yesterday's sheet off the top rings with
- * perspective foreshortening, then stamps today's date square onto the page before settling.
+ * HOME (`ms_today_filled` 960×960): draws a subtle flipping yesterday sheet inside the verbatim
+ * calendar body window (`x=200..760, y=400..800`). Strictly zero opacity at t=0 and t=1.
  */
-internal fun ContentDrawScope.drawCalendarFlipStampFrame(
-    time: Float,
-    ink: Color,
-    surface: Color,
-) {
-    if (time >= 1f) {
-        drawContent()
-        return
-    }
-    val flip = MotionTokens.Standard.transform(stage(time, 0f, 0.46f))
-    val stampDrop = MotionTokens.FancyTransitionEasing.transform(stage(time, 0.36f, 0.36f))
-    val settleRecoil = sin(PI * stage(time, 0.62f, 0.28f)).toFloat()
-    val bodyDy = 0.75f * settleRecoil
-
-    clipRect {
-        scale(size.width / 24f, size.height / 24f, Offset.Zero) {
-            translate(top = bodyDy) {
-                // Calendar outer body & top binding rings
-                drawRoundRect(ink, Offset(3f, 5f), Size(18f, 16f), CornerRadius(2.4f), style = Stroke(2f))
-                drawRect(ink, Offset(3.5f, 5.5f), Size(17f, 4.2f))
-                drawLine(ink, Offset(7.5f, 2.5f), Offset(7.5f, 6.2f), 2f, StrokeCap.Round)
-                drawLine(ink, Offset(16.5f, 2.5f), Offset(16.5f, 6.2f), 2f, StrokeCap.Round)
-
-                // Flipping yesterday page hinging off the header bar (y = 9.7f)
-                if (flip < 0.99f) {
-                    val sheetHeight = (1f - flip).coerceAtLeast(0.04f)
-                    val flutter = sin(PI * flip).toFloat() * 1.1f
-                    translate(left = flutter, top = 9.7f) {
-                        scale(1f, sheetHeight, Offset(12f, 0f)) {
-                            drawRoundRect(
-                                color = ink.copy(alpha = (1f - flip) * 0.36f),
-                                topLeft = Offset(4.5f, 0.4f),
-                                size = Size(15f, 9.8f),
-                                cornerRadius = CornerRadius(1.2f)
-                            )
-                            drawLine(
-                                color = surface.copy(alpha = (1f - flip) * 0.7f),
-                                start = Offset(7f, 4.5f),
-                                end = Offset(17f, 4.5f),
-                                strokeWidth = 1.4f,
-                                cap = StrokeCap.Round
-                            )
-                        }
-                    }
-                }
-
-                // Today's date square stamping down into bottom-left slot (matches ms_today dot)
-                if (stampDrop > 0.01f) {
-                    val stampScale = 1.38f - 0.38f * stampDrop - 0.08f * settleRecoil
-                    val stampDy = -3.4f * (1f - stampDrop)
-                    val cx = 9.2f
-                    val cy = 14.6f
-                    translate(top = stampDy) {
-                        scale(stampScale, stampScale, Offset(cx, cy)) {
-                            drawRoundRect(
-                                color = ink.copy(alpha = stampDrop.coerceIn(0f, 1f)),
-                                topLeft = Offset(cx - 2.2f, cy - 2.2f),
-                                size = Size(4.4f, 4.4f),
-                                cornerRadius = CornerRadius(0.9f)
-                            )
-                        }
-                    }
+internal fun ContentDrawScope.drawTodayPageFlipOverlay(time: Float, ink: Color) {
+    drawContent()
+    if (time <= 0.001f || time >= 0.999f) return
+    val flip = MotionTokens.Standard.transform(stage(time, 0.02f, 0.44f))
+    val alpha = sin(PI * flip).toFloat() * 0.34f
+    if (alpha <= 0.005f) return
+    scale(size.width / 960f, size.height / 960f, Offset.Zero) {
+        clipRect(left = 200f, top = 400f, right = 760f, bottom = 800f) {
+            val sheetH = (1f - flip).coerceAtLeast(0.05f)
+            val flutter = sin(PI * flip).toFloat() * 34f
+            translate(left = flutter, top = 400f) {
+                scale(1f, sheetH, Offset(480f, 0f)) {
+                    drawRoundRect(
+                        color = ink.copy(alpha = alpha),
+                        topLeft = Offset(220f, 16f),
+                        size = Size(520f, 360f),
+                        cornerRadius = CornerRadius(32f)
+                    )
                 }
             }
         }
@@ -91,64 +57,174 @@ internal fun ContentDrawScope.drawCalendarFlipStampFrame(
 }
 
 /**
- * Stage 1 — RECURRING (Event Repeat): bottom-right repeat arrow cranks 360° with overshoot while
- * the calendar interior scrolls the old cycle upward and pulls the next billing period into place.
+ * ACCOUNTS (`ms_wallet_filled` 960×960): draws the back pocket rim and two 3D-spinning coins
+ * dropping behind the verbatim wallet body. Uses transparent BlendMode.Clear slot (requires
+ * CompositingStrategy.Offscreen on the parent Box). Strictly empty at t=0 and t=1.
  */
-internal fun ContentDrawScope.drawRecurringFlipRollFrame(
+internal fun DrawScope.drawWalletCoinsBehindBody(time: Float, ink: Color) {
+    if (time <= 0.001f || time >= 0.999f) return
+    val opening = MotionTokens.Standard.transform(stage(time, 0f, 0.22f))
+    val closing = MotionTokens.FancyTransitionEasing.transform(stage(time, 0.62f, 0.32f))
+    val open = (opening * (1f - closing)).coerceIn(0f, 1f)
+    if (open <= 0.005f) return
+    val first = stage(time, 0.14f, 0.28f)
+    val second = stage(time, 0.30f, 0.28f)
+    clipRect {
+        scale(size.width / 960f, size.height / 960f, Offset.Zero) {
+            clipRect(left = 80f, top = 0f, right = 880f, bottom = 520f) {
+                drawRoundRect(
+                    color = ink.copy(alpha = 0.36f * open),
+                    topLeft = Offset(148f, 130f - 28f * open),
+                    size = Size(664f, 280f),
+                    cornerRadius = CornerRadius(72f)
+                )
+                drawFallingMsCoin(first, 340f, 1f, ink)
+                drawFallingMsCoin(second, 560f, -1f, ink)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawFallingMsCoin(t: Float, x: Float, direction: Float, ink: Color) {
+    if (t <= 0f || t >= 1f) return
+    val center = Offset(x - direction * (1f - t) * 58f, -60f + 540f * t * (0.45f + 0.55f * t))
+    val face = abs(cos(PI * 1.9 * (t - 0.54f))).toFloat()
+    scale(0.24f + 0.76f * face, 1f, center) {
+        drawCircle(ink, radius = 104f, center = center)
+        drawLine(
+            color = Color.Transparent,
+            start = center - Offset(0f, 44f),
+            end = center + Offset(0f, 44f),
+            strokeWidth = 34f,
+            cap = StrokeCap.Round,
+            blendMode = BlendMode.Clear
+        )
+    }
+}
+
+/**
+ * RECURRING (`ms_event_repeat_filled` 960×960): renders subtle scrolling billing-cycle bars
+ * inside the verbatim calendar interior (`x=230..530, y=430..770`, safely clear of the repeat
+ * arrow notch). Fades strictly from 0 -> visible -> 0 so t=0 and t=1 match the empty static body.
+ */
+internal fun ContentDrawScope.drawRecurringScrollOverlay(time: Float, ink: Color) {
+    drawContent()
+    if (time <= 0.001f || time >= 0.999f) return
+    val scroll = MotionTokens.FancyTransitionEasing.transform(stage(time, 0.06f, 0.78f))
+    val envelope = sin(PI * stage(time, 0.04f, 0.84f)).toFloat()
+    if (envelope <= 0.005f) return
+    scale(size.width / 960f, size.height / 960f, Offset.Zero) {
+        clipRect(left = 230f, top = 430f, right = 530f, bottom = 770f) {
+            val dyOut = -340f * scroll
+            val dyIn = 340f * (1f - scroll)
+            val outAlpha = ((1f - scroll) * envelope * 0.72f).coerceIn(0f, 1f)
+            val inAlpha = (scroll * envelope * 0.72f).coerceIn(0f, 1f)
+            translate(top = dyOut) {
+                drawLine(ink.copy(alpha = outAlpha), Offset(270f, 520f), Offset(490f, 520f), 64f, StrokeCap.Round)
+                drawLine(ink.copy(alpha = outAlpha), Offset(270f, 650f), Offset(430f, 650f), 64f, StrokeCap.Round)
+            }
+            translate(top = dyIn) {
+                drawLine(ink.copy(alpha = inAlpha), Offset(270f, 520f), Offset(490f, 520f), 64f, StrokeCap.Round)
+                drawLine(ink.copy(alpha = inAlpha), Offset(270f, 650f), Offset(430f, 650f), 64f, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/**
+ * HISTORY (`ms_receipt_long_filled` 960×960): lifts and curls the receipt's lower edge upward
+ * over the printed rows, then springs it flat back into the exact static `ms_receipt_long_filled`
+ * geometry. Both t=0 and t=1 match the verbatim static vector pixel-for-pixel (zero empty flash).
+ */
+internal fun ContentDrawScope.drawMsReceiptRollFrame(
+    paper: Path,
     time: Float,
-    ink: Color,
-    surface: Color,
+    tint: Color,
+    rtl: Boolean,
 ) {
-    if (time >= 1f) {
+    if (time <= 0.001f || time >= 0.999f) {
         drawContent()
         return
     }
-    val scroll = MotionTokens.FancyTransitionEasing.transform(stage(time, 0.08f, 0.74f))
-    val arrowSpin = MotionTokens.FancyTransitionEasing.transform(stage(time, 0f, 0.88f)) * 360f
-    val pop = 1f + 0.06f * sin(PI * stage(time, 0.65f, 0.35f)).toFloat()
-
+    val rollIn = MotionTokens.Standard.transform(stage(time, 0f, 0.34f))
+    val unroll = MotionTokens.FancyTransitionEasing.transform(stage(time, 0.36f, 0.60f))
+    val curl = (rollIn * (1f - unroll)).coerceIn(0f, 1.15f)
+    val lift = sin(PI * stage(time, 0f, 0.72f)).toFloat()
+    val sway = sin(2.0 * PI * stage(time, 0f, 0.68f)).toFloat() * (1f - stage(time, 0f, 0.68f))
+    if (curl <= 0.002f && abs(lift) <= 0.002f && abs(sway) <= 0.002f) {
+        drawContent()
+        return
+    }
+    val dy = -48f * lift
+    val angle = -7.5f * curl + 3.2f * sway
+    paper.msReceiptOutline(curl)
     clipRect {
-        scale(size.width / 24f, size.height / 24f, Offset.Zero) {
-            // Calendar outer frame & rings
-            drawRoundRect(ink, Offset(3f, 4.8f), Size(16.5f, 15.2f), CornerRadius(2.2f), style = Stroke(2f))
-            drawLine(ink, Offset(3.5f, 9.2f), Offset(19f, 9.2f), 1.8f)
-            drawLine(ink, Offset(7.2f, 2.6f), Offset(7.2f, 5.8f), 2f, StrokeCap.Round)
-            drawLine(ink, Offset(15.2f, 2.6f), Offset(15.2f, 5.8f), 2f, StrokeCap.Round)
-
-            // Scrolling billing sheet clipped cleanly inside calendar window
-            clipRect(left = 4.6f, top = 10.2f, right = 18.2f, bottom = 18.8f) {
-                val dyOut = -9.2f * scroll
-                val dyIn = 9.2f * (1f - scroll)
-                // Outgoing period rows
-                translate(top = dyOut) {
-                    drawLine(ink.copy(alpha = 1f - scroll), Offset(6.8f, 13f), Offset(14.5f, 13f), 1.7f, StrokeCap.Round)
-                    drawLine(ink.copy(alpha = 1f - scroll), Offset(6.8f, 16.2f), Offset(12.2f, 16.2f), 1.7f, StrokeCap.Round)
-                }
-                // Incoming next-period rows
-                translate(top = dyIn) {
-                    drawLine(ink.copy(alpha = scroll), Offset(6.8f, 13f), Offset(14.8f, 13f), 1.7f, StrokeCap.Round)
-                    drawLine(ink.copy(alpha = scroll), Offset(6.8f, 16.2f), Offset(11.8f, 16.2f), 1.7f, StrokeCap.Round)
+        translate(if (rtl) size.width else 0f) {
+            scale((if (rtl) -1f else 1f) * size.width / 960f, size.height / 960f, Offset.Zero) {
+                translate(top = dy) {
+                    rotate(angle, Offset(520f, 480f)) {
+                        drawPath(paper, tint)
+                    }
                 }
             }
+        }
+    }
+}
 
-            // Bottom-right circular repeat badge cranking 360 degrees
-            val badgeCenter = Offset(18.2f, 18.2f)
-            drawCircle(surface, radius = 4.6f, center = badgeCenter)
-            scale(pop, pop, badgeCenter) {
-                rotate(arrowSpin, badgeCenter) {
-                    drawArc(
-                        color = ink,
-                        startAngle = -50f,
-                        sweepAngle = 275f,
-                        useCenter = false,
-                        topLeft = Offset(badgeCenter.x - 3.1f, badgeCenter.y - 3.1f),
-                        size = Size(6.2f, 6.2f),
-                        style = Stroke(1.8f, cap = StrokeCap.Round)
-                    )
-                    // Arrow tip at end of arc
-                    drawLine(ink, Offset(badgeCenter.x + 1.6f, badgeCenter.y - 3.6f), Offset(badgeCenter.x + 3.2f, badgeCenter.y - 1.9f), 1.6f, StrokeCap.Round)
-                    drawLine(ink, Offset(badgeCenter.x + 3.2f, badgeCenter.y - 1.9f), Offset(badgeCenter.x + 1.2f, badgeCenter.y - 1.4f), 1.6f, StrokeCap.Round)
-                }
+private fun Path.msReceiptOutline(curl: Float) {
+    rewind()
+    fillType = PathFillType.EvenOdd
+    val bottom = 880f - 210f * curl
+    val outerR = 120f + 24f * curl
+    val leftFoot = 120f - 16f * curl
+    val foldY = bottom - 240f - 120f * curl
+    val axisY = bottom - outerR
+    val ok = 0.5523f * outerR
+
+    // Outer contour — exact match to ms_receipt_long_filled.xml when curl == 0
+    moveTo(240f, 80f)
+    repeat(5) { tooth ->
+        lineTo(300f + 120f * tooth, 140f)
+        lineTo(360f + 120f * tooth, 80f)
+    }
+    lineTo(840f, axisY)
+    cubicTo(840f, axisY + ok, 840f - outerR + ok, bottom, 840f - outerR, bottom)
+    lineTo(leftFoot + outerR, bottom)
+    cubicTo(leftFoot + outerR - ok, bottom, leftFoot, axisY + ok, leftFoot, axisY)
+    lineTo(leftFoot, foldY)
+    lineTo(240f, foldY)
+    close()
+
+    // Inner hollow sheet + curled bottom-right seam — exact match to ms_receipt_long_filled.xml when curl == 0
+    val innerR = 40f + 18f * curl
+    val innerBottom = bottom - 80f
+    val innerAxis = innerBottom - innerR
+    val seamX = 760f - 2f * innerR
+    val ik = 0.5523f * innerR
+    moveTo(320f, 200f)
+    lineTo(760f, 200f)
+    lineTo(760f, innerAxis)
+    cubicTo(760f, innerAxis + ik, 760f - innerR + ik, innerBottom, 760f - innerR, innerBottom)
+    cubicTo(760f - innerR - ik, innerBottom, seamX, innerAxis + ik, seamX, innerAxis)
+    lineTo(seamX, foldY)
+    lineTo(320f, foldY)
+    close()
+
+    // Narrow hollow roll highlight visible only while curled
+    if (curl > 0.02f) {
+        val sliverTop = foldY + 70f + 50f * curl
+        val sliverH = 62f * curl
+        addRoundRect(RoundRect(leftFoot + 72f, sliverTop, seamX - 48f, sliverTop + sliverH, CornerRadius(sliverH / 2f)))
+    }
+
+    // Printed row1 & row2 (bars + circular dots) — exact match to ms_receipt_long_filled.xml
+    repeat(2) { row ->
+        val top = 280f + row * 120f
+        val barBottom = minOf(top + 80f, foldY)
+        if (barBottom > top) {
+            addRect(Rect(360f, top, 600f, barBottom))
+            if (barBottom >= top + 24f) {
+                addOval(Rect(640f, top, 720f, barBottom))
             }
         }
     }

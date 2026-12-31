@@ -451,18 +451,20 @@ internal fun CalendarEventLinkDialog(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = cashflowType == CalendarCashflowType.EXPENSE,
-                            onClick = { cashflowType = CalendarCashflowType.EXPENSE },
-                            label = { Text(stringResource(R.string.cal_type_expense)) }
-                        )
-                        FilterChip(
-                            selected = cashflowType == CalendarCashflowType.INCOME,
-                            onClick = { cashflowType = CalendarCashflowType.INCOME },
-                            label = { Text(stringResource(R.string.cal_type_income)) }
-                        )
-                    }
+                    val cashflowModes = listOf(CalendarCashflowType.EXPENSE, CalendarCashflowType.INCOME)
+                    com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup(
+                        items = cashflowModes,
+                        selectedIndex = cashflowModes.indexOf(cashflowType).coerceAtLeast(0),
+                        onItemSelected = { idx -> cashflowType = cashflowModes[idx] },
+                        compact = true,
+                        labelProvider = { type ->
+                            stringResource(
+                                if (type == CalendarCashflowType.EXPENSE) R.string.cal_type_expense
+                                else R.string.cal_type_income
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     OutlinedTextField(
                         value = amountText,
@@ -498,18 +500,20 @@ internal fun CalendarEventLinkDialog(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(
-                                    selected = linkScope == CalendarLinkScope.RECURRING_SERIES,
-                                    onClick = { linkScope = CalendarLinkScope.RECURRING_SERIES },
-                                    label = { Text(stringResource(R.string.cal_scope_series)) }
-                                )
-                                FilterChip(
-                                    selected = linkScope == CalendarLinkScope.SINGLE_OCCURRENCE,
-                                    onClick = { linkScope = CalendarLinkScope.SINGLE_OCCURRENCE },
-                                    label = { Text(stringResource(R.string.cal_scope_single)) }
-                                )
-                            }
+                            val scopeModes = listOf(CalendarLinkScope.RECURRING_SERIES, CalendarLinkScope.SINGLE_OCCURRENCE)
+                            com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup(
+                                items = scopeModes,
+                                selectedIndex = scopeModes.indexOf(linkScope).coerceAtLeast(0),
+                                onItemSelected = { idx -> linkScope = scopeModes[idx] },
+                                compact = true,
+                                labelProvider = { scope ->
+                                    stringResource(
+                                        if (scope == CalendarLinkScope.RECURRING_SERIES) R.string.cal_scope_series
+                                        else R.string.cal_scope_single
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
 

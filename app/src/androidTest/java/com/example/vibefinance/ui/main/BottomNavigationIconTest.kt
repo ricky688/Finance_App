@@ -2,16 +2,23 @@
 
 package com.example.vibefinance.ui.main
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.outlined.AutoMode
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.graphics.vector.PathNode
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.*
+import com.example.vibefinance.R
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -270,5 +277,119 @@ class BottomNavigationIconTest {
         advance(2000)
         val settledAgain = image(TabItem.RECURRING)
         assertEquals("Must return to settled state after replay", 0, changed(settled, settledAgain))
+    }
+
+    @Test fun materialSymbolsNavIconsMatchStaticAtStartAndEndAndAnimateMidway() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalExperience provides ExperiencePreferences(motion = MotionLevel.FULL),
+                LocalRippleConfiguration provides null
+            ) {
+                MaterialTheme {
+                    val ink = MaterialTheme.colorScheme.onSurface
+                    val bg = MaterialTheme.colorScheme.surface
+                    Surface(color = bg) {
+                        Column {
+                            Row {
+                                TabItem.entries.forEach { tab ->
+                                    val filled = ImageVector.vectorResource(
+                                        when (tab) {
+                                            TabItem.HOME -> R.drawable.ms_today_filled
+                                            TabItem.ACCOUNTS -> R.drawable.ms_wallet_filled
+                                            TabItem.RECURRING -> R.drawable.ms_event_repeat_filled
+                                            TabItem.HISTORY -> R.drawable.ms_receipt_long_filled
+                                        }
+                                    )
+                                    Icon(
+                                        filled,
+                                        contentDescription = null,
+                                        tint = ink,
+                                        modifier = Modifier.size(24.dp).testTag("StaticRef_${tab.name}")
+                                    )
+                                }
+                            }
+                            NavigationBar(Modifier.fillMaxWidth(), containerColor = bg) {
+                            TabItem.entries.forEach { tab ->
+                                val filled = ImageVector.vectorResource(
+                                    when (tab) {
+                                        TabItem.HOME -> R.drawable.ms_today_filled
+                                        TabItem.ACCOUNTS -> R.drawable.ms_wallet_filled
+                                        TabItem.RECURRING -> R.drawable.ms_event_repeat_filled
+                                        TabItem.HISTORY -> R.drawable.ms_receipt_long_filled
+                                    }
+                                )
+                                val outlined = ImageVector.vectorResource(
+                                    when (tab) {
+                                        TabItem.HOME -> R.drawable.ms_today_outlined
+                                        TabItem.ACCOUNTS -> R.drawable.ms_wallet_outlined
+                                        TabItem.RECURRING -> R.drawable.ms_event_repeat_outlined
+                                        TabItem.HISTORY -> R.drawable.ms_receipt_long_outlined
+                                    }
+                                )
+                                NavigationBarItem(
+                                    selected = selected == tab,
+                                    onClick = {
+                                        selected = tab
+                                        tabTriggers[tab] = (tabTriggers[tab] ?: 0) + 1
+                                    },
+                                    modifier = Modifier.testTag("Item_$tab"),
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = ink,
+                                        unselectedIconColor = ink,
+                                        indicatorColor = androidx.compose.ui.graphics.Color.Transparent
+                                    ),
+                                    label = { Text(tab.name) },
+                                    icon = {
+                                        BottomNavigationIcon(
+                                            tab = tab,
+                                            selected = selected == tab,
+                                            title = tab.name,
+                                            filledIcon = filled,
+                                            outlinedIcon = outlined,
+                                            trigger = tabTriggers[tab] ?: 0
+                                        )
+                                    }
+                                )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        advance(1000)
+
+        val report = StringBuilder()
+        for (tab in TabItem.entries) {
+            val staticRef = rule.onNodeWithTag("StaticRef_${tab.name}", useUnmergedTree = true).captureToImage()
+            rule.runOnIdle {
+                selected = tab
+                tabTriggers[tab] = (tabTriggers[tab] ?: 0) + 1
+            }
+            rule.mainClock.advanceTimeByFrame()
+            rule.waitForIdle()
+            val atStart = image(tab)
+            val startVsStatic = changed(staticRef, atStart)
+
+            advance(320)
+            val midway = image(tab)
+            val midVsStatic = changed(staticRef, midway)
+
+            advance(1500)
+            val settled = image(tab)
+            val endVsStatic = changed(staticRef, settled)
+            val startVsEnd = changed(atStart, settled)
+
+            advance(600)
+            val idleDiff = changed(settled, image(tab))
+
+            report.append("$tab(start=$startVsStatic,mid=$midVsStatic,end=$endVsStatic,startVsEnd=$startVsEnd,idle=$idleDiff) ")
+        }
+        val summary = report.toString()
+        for (tab in TabItem.entries) {
+            assertTrue("Expected zero start/end/idle diffs and positive mid motion: $summary",
+                !summary.contains("$tab(start=") || summary.contains(Regex("$tab\\(start=0,mid=[1-9]\\d*,end=0,startVsEnd=0,idle=0\\)")))
+        }
     }
 }

@@ -48,6 +48,10 @@ object DatabaseModule {
                 db.execSQL("ALTER TABLE transactions ADD COLUMN notificationTitle TEXT")
                 db.execSQL("ALTER TABLE transactions ADD COLUMN notificationText TEXT")
             }
+        }, object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transactions ADD COLUMN receiptImagePath TEXT")
+            }
         }).fallbackToDestructiveMigration().build()
     }
 

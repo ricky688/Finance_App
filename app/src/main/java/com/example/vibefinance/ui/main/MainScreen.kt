@@ -227,7 +227,9 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -256,12 +258,13 @@ import androidx.compose.material3.ToggleFloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationItemIconPosition
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
 import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AutoMode
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -760,6 +763,7 @@ fun MainScreen(
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var showInterceptedNotifications by rememberSaveable { mutableStateOf(false) }
     var homeFabMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    var openReceiptScannerOnAdd by rememberSaveable { mutableStateOf(false) }
     val dailyFabIconMotion = transactionFabIconMotion(showAddDialog)
     var showAddRecurringSheet by remember { mutableStateOf(false) }
     var showLoadingIndicator by remember { mutableStateOf(false) }
@@ -1477,56 +1481,39 @@ fun MainScreen(
                                 translationY = if (useRail) 0f else with(density) { fabOffsetY.toPx() }
                             },
                             button = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ToggleFloatingActionButton(
+                                    checked = homeFabMenuExpanded,
+                                    onCheckedChange = { next ->
+                                        if (selectedTab != TabItem.HOME || showAddDialog) return@ToggleFloatingActionButton
+                                        if (next) VibeHaptics.impactMedium(hapticView) else VibeHaptics.selection(hapticView)
+                                        homeFabMenuExpanded = next
+                                    },
+                                    modifier = Modifier.testTag("DailyAddFab"),
+                                    containerSize = ToggleFloatingActionButtonDefaults.containerSize(56.dp, 56.dp),
+                                    containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadius(16.dp, 28.dp),
+                                    containerColor = ToggleFloatingActionButtonDefaults.containerColor(
+                                        initialColor = MaterialTheme.colorScheme.primaryContainer,
+                                        finalColor = MaterialTheme.colorScheme.primary
+                                    ),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    ExtendedFloatingActionButton(
-                                        expanded = isFabExpanded && !homeFabMenuExpanded,
-                                        onClick = {
-                                            if (selectedTab != TabItem.HOME || showAddDialog) return@ExtendedFloatingActionButton
-                                            if (homeFabMenuExpanded) {
-                                                VibeHaptics.selection(hapticView)
-                                                homeFabMenuExpanded = false
-                                                return@ExtendedFloatingActionButton
-                                            }
-                                            VibeHaptics.impactMedium(hapticView)
-                                            activeTransactionMode = TransactionMode.EXPENSE
-                                            prefilledTransferCardId = null
-                                            showAddDialog = true
-                                        },
-                                        modifier = Modifier.testTag("DailyAddFab"),
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        shape = RoundedCornerShape(16.dp),
-                                        icon = {
-                                            Icon(
-                                                Icons.Default.Add,
-                                                contentDescription = stringResource(R.string.ui_main_add_transaction),
-                                                modifier = Modifier.size(24.dp).then(dailyFabIconMotion).testTag("DailyAddFabIcon")
-                                            )
-                                        },
-                                        text = { Text(stringResource(R.string.btn_add), maxLines = 1, softWrap = false) }
-                                    )
-                                    ToggleFloatingActionButton(
-                                        checked = homeFabMenuExpanded,
-                                        onCheckedChange = {
-                                            VibeHaptics.selection(hapticView)
-                                            homeFabMenuExpanded = it
-                                        },
-                                        modifier = Modifier.testTag("DailyAddFabMenuToggle"),
-                                        containerSize = ToggleFloatingActionButtonDefaults.containerSize(48.dp, 48.dp),
-                                        containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadius(16.dp, 24.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (checkedProgress > 0.5f) Icons.Default.Close else Icons.Default.KeyboardArrowUp,
-                                            contentDescription = stringResource(R.string.ui_main_add_transaction),
-                                            modifier = with(ToggleFloatingActionButtonDefaults) {
-                                                Modifier.animateIcon(checkedProgress = { checkedProgress })
-                                            }
-                                        )
+                                    val iconTint = if (checkedProgress > 0.5f) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
                                     }
+                                    Icon(
+                                        imageVector = if (checkedProgress > 0.5f) Icons.Default.Close else Icons.Default.Add,
+                                        contentDescription = stringResource(R.string.ui_main_add_transaction),
+                                        tint = iconTint,
+                                        modifier = with(ToggleFloatingActionButtonDefaults) {
+                                            Modifier
+                                                .size(24.dp)
+                                                .animateIcon(checkedProgress = { checkedProgress })
+                                                .then(if (checkedProgress <= 0.5f) dailyFabIconMotion else Modifier)
+                                                .testTag("DailyAddFabIcon")
+                                        }
+                                    )
                                 }
                             }
                         ) {
@@ -1539,14 +1526,29 @@ fun MainScreen(
                                     onClick = {
                                         homeFabMenuExpanded = false
                                         VibeHaptics.impactMedium(hapticView)
+                                        openReceiptScannerOnAdd = false
                                         activeTransactionMode = mode
                                         prefilledTransferCardId = null
                                         showAddDialog = true
                                     },
+                                    modifier = Modifier.testTag("DailyAddFabMenuItem_${mode.name}"),
                                     icon = { Icon(itemIcon, contentDescription = null) },
                                     text = { Text(stringResource(labelRes), maxLines = 1, softWrap = false) }
                                 )
                             }
+                            FloatingActionButtonMenuItem(
+                                onClick = {
+                                    homeFabMenuExpanded = false
+                                    VibeHaptics.impactMedium(hapticView)
+                                    openReceiptScannerOnAdd = true
+                                    activeTransactionMode = TransactionMode.EXPENSE
+                                    prefilledTransferCardId = null
+                                    showAddDialog = true
+                                },
+                                modifier = Modifier.testTag("DailyAddFabMenuItem_SCAN_RECEIPT"),
+                                icon = { Icon(Icons.Default.DocumentScanner, contentDescription = null) },
+                                text = { Text(stringResource(R.string.quick_scan_receipt), maxLines = 1, softWrap = false) }
+                            )
                         }
                         TabItem.RECURRING -> ExtendedFloatingActionButton(
                             expanded = isFabExpanded,
@@ -1589,12 +1591,20 @@ fun MainScreen(
                     val isNavBarAppEntered = entranceGate?.value != false
 
                     val outlineVariant = MaterialTheme.colorScheme.outlineVariant
-                    // Shown for every official short-bar suite type (compact width, compact height,
-                    // tabletop). Stays on NavigationBar: material3 1.5.0-alpha01's ShortNavigationBar
-                    // lays out only its first item.
-                    NavigationBar(
+                    val isMediumShortBar = LocalNavigationSuiteType.current ==
+                        androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType.ShortNavigationBarMedium
+                    val itemIconPosition = if (isMediumShortBar) {
+                        NavigationItemIconPosition.Start
+                    } else {
+                        NavigationItemIconPosition.Top
+                    }
+                    // Do NOT pass Modifier.fillMaxWidth() to ShortNavigationBar: material3 1.5.0's
+                    // EqualWeightContentMeasurePolicy calls constraints.constrain(fixed(itemWidth))
+                    // which clamps every item to minWidth when minWidth == maxWidth. Inside a
+                    // fillMaxWidth Box (minWidth = 0, maxWidth = screenWidth), ShortNavigationBar
+                    // still lays out at full maxWidth while dividing itemWidth cleanly across tabs.
+                    ShortNavigationBar(
                         modifier = Modifier
-                            .fillMaxWidth()
                             .hazeEffect(hazeState, SubtleGlass.style(MaterialTheme.colorScheme.surfaceContainer, state.blurIntensity)) {
                                 blurEnabled = !isBackgroundObscured && state.blurIntensity > 0f
                             }
@@ -1605,9 +1615,9 @@ fun MainScreen(
                                     end = Offset(size.width, 0f),
                                     strokeWidth = 1f
                                 )
-                            },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
-                        tonalElevation = 0.dp
+                            }
+                            .testTag("PhoneShortNavigationBar"),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f)
                     ) {
                         val tabs = listOf(
                             TabItem.HOME to Triple(
@@ -1672,7 +1682,7 @@ fun MainScreen(
                                 }
                             }
 
-                            NavigationBarItem(
+                            ShortNavigationBarItem(
                                 selected = isSelected,
                                 onClick = {
                                     com.example.vibefinance.util.VibeHaptics.selection(hapticView)
@@ -1699,13 +1709,17 @@ fun MainScreen(
                                     Text(
                                         text = title,
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 },
-                                colors = NavigationBarItemDefaults.colors(
+                                iconPosition = itemIconPosition,
+                                colors = ShortNavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedTextColorTopIconPosition = MaterialTheme.colorScheme.primary,
+                                    selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedIndicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                 ),
@@ -1786,7 +1800,7 @@ fun MainScreen(
                                 val barHeight = if (measuredBottomBarHeightPx > 0f) {
                                     with(density) { measuredBottomBarHeightPx.toDp() }
                                 } else {
-                                    80.dp + navBarInsetsBottom
+                                    64.dp + navBarInsetsBottom
                                 }
                                 val glassLip = if (state.blurIntensity > 0f) SubtleGlass.bottomTransition / 2f else 0.dp
                                 (barHeight + glassLip - navBarOffsetY).coerceAtLeast(navBarInsetsBottom)
@@ -1980,12 +1994,13 @@ fun MainScreen(
         TransactionEntryHost(
             sharedDraft = transactionDraft,
             visible = showAddDialog, state = state, onIntent = viewModel::dispatch,
-            onDismiss = { showAddDialog = false; prefilledTransferCardId = null },
+            onDismiss = { showAddDialog = false; prefilledTransferCardId = null; openReceiptScannerOnAdd = false },
             initialMode = activeTransactionMode, categoryFrequency = categoryFrequency,
             accountFrequency = accountFrequency, prefilledDestinationAccountId = prefilledTransferCardId,
             transition = transactionEditorTransition,
             reimbursementResult = reimbursementResult,
-            useSideSheet = false
+            useSideSheet = false,
+            autoLaunchReceiptScanner = openReceiptScannerOnAdd
         )
 
         SubscriptionEntryHost(
@@ -2107,13 +2122,15 @@ fun MainScreen(
 
             AlertDialog(
                 onDismissRequest = { showDatePickerModal = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
                 confirmButton = {},
                 dismissButton = {},
                 text = {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(450.dp)
+                            .height(460.dp)
+                            .padding(horizontal = 4.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -2212,10 +2229,12 @@ fun MainScreen(
                     }
                 },
                 containerColor = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = 400.dp)
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(28.dp))
             )
         }
 
@@ -2826,7 +2845,8 @@ internal fun AddExpenseSheetContent(
     prefilledDestinationAccountId: Long? = null,
     selectorNavigationReady: Boolean = true,
     sharedDraft: AddTransactionDraft? = null,
-    reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null
+    reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
+    autoLaunchReceiptScanner: Boolean = false
 ) {
     val context = LocalContext.current
     val localFocusManager = LocalFocusManager.current
@@ -2859,6 +2879,7 @@ internal fun AddExpenseSheetContent(
     }
     var descriptionText by draft.description
     var expenseIcon by rememberSaveable { mutableStateOf<String?>(null) }
+    var userPickedExpenseIcon by rememberSaveable { mutableStateOf(false) }
     var isDailyBudget by rememberSaveable { mutableStateOf(true) }
 
     val entryMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion
@@ -3083,8 +3104,14 @@ internal fun AddExpenseSheetContent(
     }
     var isScanningReceipt by remember { mutableStateOf(false) }
     var receiptCaptureOpening by remember { mutableStateOf(false) }
-    var showReceiptCaptureSheet by rememberSaveable { mutableStateOf(false) }
+    var showReceiptCaptureSheet by rememberSaveable(autoLaunchReceiptScanner) { mutableStateOf(autoLaunchReceiptScanner) }
+    var pendingReceiptCrop by remember { mutableStateOf<PendingReceiptCrop?>(null) }
     var receiptScanStatus by remember { mutableStateOf<ReceiptScanStatus?>(null) }
+    var lastScannedReceipt by remember { mutableStateOf<com.example.vibefinance.ai.ScannedReceipt?>(null) }
+    var appliedReceiptDateMillis by remember { mutableStateOf<Long?>(null) }
+    var viewingReceiptRawText by remember { mutableStateOf(false) }
+    var receiptImagePath by draft.receiptImagePath
+    var previewingReceiptPhoto by remember { mutableStateOf(false) }
     val scannerMotion = rememberTapIconMotion(TapIconEffect.SCANNER)
 
     LaunchedEffect(receiptScanStatus) {
@@ -3104,76 +3131,90 @@ internal fun AddExpenseSheetContent(
             .toList()
     }
 
-    val receiptCaptureController = rememberReceiptCaptureController(
-        onImageSelected = { uri, tempFile ->
-            isScanningReceipt = true
-            receiptScanStatus = ReceiptScanStatus.Scanning
-            scope.launch {
-                try {
-                    val scanned = com.example.vibefinance.ai.ReceiptScannerEngine.scanReceipt(
-                        context = context,
-                        imageUri = uri,
-                        defaultCurrencyCode = selectedCurrency,
-                        knownMerchants = knownReceiptMerchants,
-                        expenseCategories = expenseCategories.toList(),
-                        categoryMergeRules = state.categoryMergeRules,
-                    )
-                    if (scanned != null && (scanned.totalAmount > 0.0 || scanned.merchantName.isNotBlank())) {
-                        val matchedCurrency = CurrencyEngine.supportedCurrencies.firstOrNull {
-                            it.code.equals(scanned.currencyCode, ignoreCase = true)
-                        }
-                        if (matchedCurrency != null) {
-                            selectedCurrency = matchedCurrency.code
-                        }
-                        val resolvedCurrency = matchedCurrency?.code
-                            ?: scanned.currencyCode.ifBlank { selectedCurrency }
-                        if (scanned.totalAmount > 0.0) {
-                            typedAmount = com.example.vibefinance.data.InMemoryDatabase.formatEditableMoney(scanned.totalAmount)
-                            calculatorEvaluated = false
-                        }
-                        if (scanned.merchantName.isNotBlank()) {
-                            descriptionText = scanned.merchantName
-                        }
-                        val matchedExpense = expenseCategories.firstOrNull {
-                            it.equals(scanned.category, ignoreCase = true)
-                        }
-                        val matchedIncome = incomeCategories.firstOrNull {
-                            it.equals(scanned.category, ignoreCase = true)
-                        }
-                        if (matchedExpense != null) {
-                            expenseCategoryText = matchedExpense
-                        } else if (matchedIncome != null) {
-                            incomeCategoryText = matchedIncome
-                        }
-                        val displayAmount = if (scanned.totalAmount > 0.0) {
-                            formatScannedDisplayAmount(scanned.totalAmount, resolvedCurrency)
-                        } else {
-                            "—"
-                        }
-                        receiptScanStatus = ReceiptScanStatus.Success(
-                            currencyCode = resolvedCurrency,
-                            formattedAmount = displayAmount,
-                            merchantName = scanned.merchantName,
-                        )
-                        com.example.vibefinance.util.VibeHaptics.successConfirm(hapticView)
-                    } else {
-                        receiptScanStatus = ReceiptScanStatus.Error(
-                            context.getString(R.string.receipt_scan_failed_retry)
-                        )
-                        com.example.vibefinance.util.VibeHaptics.warningAlert(hapticView)
+    fun runOcrOnPreparedReceipt(storedPath: String, photoUri: android.net.Uri) {
+        val previousPhoto = receiptImagePath
+        receiptImagePath = storedPath
+        if (previousPhoto != null && previousPhoto != storedPath) {
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.vibefinance.ai.ReceiptImagePreprocessor.deleteReceiptPhoto(context, previousPhoto)
+            }
+        }
+        isScanningReceipt = true
+        receiptScanStatus = ReceiptScanStatus.Scanning
+        scope.launch {
+            try {
+                val scanned = com.example.vibefinance.ai.ReceiptScannerEngine.scanReceipt(
+                    context = context,
+                    imageUri = photoUri,
+                    defaultCurrencyCode = selectedCurrency,
+                    knownMerchants = knownReceiptMerchants,
+                    expenseCategories = expenseCategories.toList(),
+                    categoryMergeRules = state.categoryMergeRules,
+                )
+                if (scanned != null && (scanned.totalAmount > 0.0 || scanned.merchantName.isNotBlank())) {
+                    lastScannedReceipt = scanned
+                    appliedReceiptDateMillis = null
+                    val matchedCurrency = CurrencyEngine.supportedCurrencies.firstOrNull {
+                        it.code.equals(scanned.currencyCode, ignoreCase = true)
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Throwable) {
+                    if (matchedCurrency != null) {
+                        selectedCurrency = matchedCurrency.code
+                    }
+                    val resolvedCurrency = matchedCurrency?.code
+                        ?: scanned.currencyCode.ifBlank { selectedCurrency }
+                    if (scanned.totalAmount > 0.0) {
+                        typedAmount = com.example.vibefinance.data.InMemoryDatabase.formatEditableMoney(scanned.totalAmount)
+                        calculatorEvaluated = false
+                    }
+                    if (scanned.merchantName.isNotBlank()) {
+                        descriptionText = scanned.merchantName
+                    }
+                    val matchedExpense = expenseCategories.firstOrNull {
+                        it.equals(scanned.category, ignoreCase = true)
+                    }
+                    val matchedIncome = incomeCategories.firstOrNull {
+                        it.equals(scanned.category, ignoreCase = true)
+                    }
+                    if (matchedExpense != null) {
+                        expenseCategoryText = matchedExpense
+                    } else if (matchedIncome != null) {
+                        incomeCategoryText = matchedIncome
+                    }
+                    val displayAmount = if (scanned.totalAmount > 0.0) {
+                        formatScannedDisplayAmount(scanned.totalAmount, resolvedCurrency)
+                    } else {
+                        "—"
+                    }
+                    receiptScanStatus = ReceiptScanStatus.Success(
+                        currencyCode = resolvedCurrency,
+                        formattedAmount = displayAmount,
+                        merchantName = scanned.merchantName,
+                    )
+                    com.example.vibefinance.util.VibeHaptics.successConfirm(hapticView)
+                } else {
+                    lastScannedReceipt = scanned
                     receiptScanStatus = ReceiptScanStatus.Error(
                         context.getString(R.string.receipt_scan_failed_retry)
                     )
                     com.example.vibefinance.util.VibeHaptics.warningAlert(hapticView)
-                } finally {
-                    com.example.vibefinance.ai.ReceiptImagePreprocessor.cleanupTempFile(tempFile)
-                    isScanningReceipt = false
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                receiptScanStatus = ReceiptScanStatus.Error(
+                    context.getString(R.string.receipt_scan_failed_retry)
+                )
+                com.example.vibefinance.util.VibeHaptics.warningAlert(hapticView)
+            } finally {
+                isScanningReceipt = false
             }
+        }
+    }
+
+    val receiptCaptureController = rememberReceiptCaptureController(
+        onImageSelected = { uri, tempFile ->
+            showReceiptCaptureSheet = false
+            pendingReceiptCrop = PendingReceiptCrop(uri = uri, tempFile = tempFile)
         },
         onCameraLaunchError = {
             receiptScanStatus = ReceiptScanStatus.Error(
@@ -3604,14 +3645,17 @@ internal fun AddExpenseSheetContent(
                             value = descriptionText,
                             onValueChange = { input ->
                                 descriptionText = input
-                                val suggested = com.example.vibefinance.ai.MerchantRuleEngine.suggestCategory(context, input)
+                                val suggested = com.example.vibefinance.ai.MerchantRuleEngine.suggestClassification(context, input)
                                 if (transactionMode == TransactionMode.INCOME) {
-                                    if (suggested != null && incomeCategories.contains(suggested)) {
-                                        incomeCategoryText = suggested
+                                    if (suggested != null && incomeCategories.contains(suggested.category)) {
+                                        incomeCategoryText = suggested.category
                                     }
                                 } else {
-                                    if (suggested != null && expenseCategories.contains(suggested)) {
-                                        expenseCategoryText = suggested
+                                    if (suggested != null && expenseCategories.contains(suggested.category)) {
+                                        expenseCategoryText = suggested.category
+                                    }
+                                    if (transactionMode == TransactionMode.EXPENSE && !userPickedExpenseIcon) {
+                                        expenseIcon = suggested?.customIcon
                                     }
                                 }
                             },
@@ -3672,6 +3716,34 @@ internal fun AddExpenseSheetContent(
                         ReceiptScanStatusPill(
                             status = receiptScanStatus,
                             onDismiss = { receiptScanStatus = null },
+                        )
+                        com.example.vibefinance.ui.components.EntryReceiptAttachmentChip(
+                            receiptImagePath = receiptImagePath,
+                            onPreview = { previewingReceiptPhoto = true },
+                            onRemove = {
+                                val toRemove = receiptImagePath
+                                receiptImagePath = null
+                                lastScannedReceipt = null
+                                appliedReceiptDateMillis = null
+                                if (toRemove != null) {
+                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.example.vibefinance.ai.ReceiptImagePreprocessor.deleteReceiptPhoto(context, toRemove)
+                                    }
+                                }
+                            },
+                        )
+                        com.example.vibefinance.ui.components.ReceiptScanReviewStrip(
+                            scanned = lastScannedReceipt,
+                            currentTypedAmount = typedAmount,
+                            appliedDateMillis = appliedReceiptDateMillis,
+                            onSelectAmount = { picked ->
+                                typedAmount = com.example.vibefinance.data.InMemoryDatabase.formatEditableMoney(picked)
+                                calculatorEvaluated = false
+                            },
+                            onToggleReceiptDate = { dateMs ->
+                                appliedReceiptDateMillis = dateMs
+                            },
+                            onViewRawText = { viewingReceiptRawText = true },
                         )
                         AnimatedVisibility(visible = transactionMode == TransactionMode.INCOME,
                             enter = repaymentEnter, exit = repaymentExit) {
@@ -3956,7 +4028,8 @@ internal fun AddExpenseSheetContent(
                                                                 isSelected = isSelected,
                                                                 trigger = categoryClickTriggers[cat] ?: 0,
                                                                 tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(16.dp)
+                                                                iconSize = 18.dp,
+                                                                modifier = Modifier.size(18.dp)
                                                             )
                                                         },
                                                         label = {
@@ -4028,7 +4101,8 @@ internal fun AddExpenseSheetContent(
                                                                 isSelected = isSelected,
                                                                 trigger = categoryClickTriggers[cat] ?: 0,
                                                                 tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(16.dp)
+                                                                iconSize = 18.dp,
+                                                                modifier = Modifier.size(18.dp)
                                                             )
                                                         },
                                                         label = {
@@ -4073,19 +4147,28 @@ internal fun AddExpenseSheetContent(
                         MotionSection(transactionMode == TransactionMode.EXPENSE) {
                             Column {
                                 com.example.vibefinance.ui.components.ExpenseIconChoice(
-                                    value = expenseIcon, category = expenseCategoryText, onValueChange = { expenseIcon = it }
+                                    value = expenseIcon,
+                                    category = expenseCategoryText,
+                                    onValueChange = {
+                                        userPickedExpenseIcon = true
+                                        expenseIcon = it
+                                    }
                                 )
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
 
-                        // 3. Full-Width Selected Asset Card & Destination Card in Transfer Mode
+                        // 3. Full-Width Selected Asset Card + Quick-Pick Carousel & Transfer Swap Connector
+                        val quickSourceAccounts = remember(sortedAccounts, isRepaymentActive) {
+                            sortedAccounts.filter { !isRepaymentActive || it.type != com.example.vibefinance.data.entity.AccountType.INVESTMENT }
+                        }
+                        var transferSwapCount by remember { mutableIntStateOf(0) }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("EntryAssetSection")
                                 .bringIntoViewRequester(accountReveal),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = if (isTransfer) stringResource(R.string.transfer_from) else stringResource(R.string.ui_main_asset_selection),
@@ -4097,6 +4180,7 @@ internal fun AddExpenseSheetContent(
                             SelectedAccountCard(
                                 account = selectedAccount,
                                 isDestination = false,
+                                roleTint = if (isTransfer) MaterialTheme.colorScheme.error.copy(alpha = 0.08f) else null,
                                 onClick = {
                                     com.example.vibefinance.util.VibeHaptics.lightTick(hapticView)
                                     isPickingDestination = false
@@ -4105,7 +4189,23 @@ internal fun AddExpenseSheetContent(
                                 modifier = Modifier.testTag("EntryAccount_card")
                             )
 
-                            // Destination Account Card in Transfer mode
+                            if (!isTransfer) {
+                                QuickAccountCarousel(
+                                    accounts = quickSourceAccounts,
+                                    selectedAccountId = selectedAccountId,
+                                    isDestination = false,
+                                    onSelect = { acc ->
+                                        selectedAccountId = acc.id
+                                        draft.userEditedSource.value = true
+                                    },
+                                    onOpenAll = {
+                                        isPickingDestination = false
+                                        showAccountPickerSheet = true
+                                    }
+                                )
+                            }
+
+                            // Destination Account Card in Transfer mode with spring-rotating Swap connector
                             AnimatedVisibility(
                                 visible = isTransfer,
                                 enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(
@@ -4121,6 +4221,18 @@ internal fun AddExpenseSheetContent(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    TransferAccountSwapDivider(
+                                        canSwap = selectedAccountId != null && selectedToAccountId != null,
+                                        swapCount = transferSwapCount,
+                                        onSwap = {
+                                            val prevSource = selectedAccountId
+                                            selectedAccountId = selectedToAccountId
+                                            selectedToAccountId = prevSource
+                                            draft.userEditedSource.value = true
+                                            draft.userEditedDestination.value = true
+                                            transferSwapCount++
+                                        }
+                                    )
                                     Text(
                                         text = stringResource(R.string.ui_main_destination_account),
                                         style = MaterialTheme.typography.labelMedium,
@@ -4130,6 +4242,7 @@ internal fun AddExpenseSheetContent(
                                     SelectedAccountCard(
                                         account = selectedToAccount,
                                         isDestination = true,
+                                        roleTint = Color(0xFF2E7D32).copy(alpha = 0.08f),
                                         onClick = {
                                             com.example.vibefinance.util.VibeHaptics.lightTick(hapticView)
                                             isPickingDestination = true
@@ -4180,6 +4293,7 @@ internal fun AddExpenseSheetContent(
                                     descriptionText.ifEmpty { "Purchase" }
                                 }
 
+                                val effectiveTimestamp = appliedReceiptDateMillis ?: System.currentTimeMillis()
                                 val loc = com.example.vibefinance.util.GnssLocationManager.getInstantLocation(context)
                                 if (isRepaymentActive) {
                                     onIntent(com.example.vibefinance.ui.FinanceIntent.RecordReimbursement(repaymentRequestId,
@@ -4197,7 +4311,9 @@ internal fun AddExpenseSheetContent(
                                             description = if (selectedCurrency != "HKD") descWithFx else descriptionText.ifEmpty { "CC Payment Transfer" },
                                             latitude = loc?.latitude,
                                             longitude = loc?.longitude,
-                                            locationName = loc?.locationName
+                                            locationName = loc?.locationName,
+                                            receiptImagePath = receiptImagePath,
+                                            timestamp = effectiveTimestamp
                                         )
                                     )
                                 } else if (transactionMode == TransactionMode.INCOME) {
@@ -4210,7 +4326,9 @@ internal fun AddExpenseSheetContent(
                                             latitude = loc?.latitude,
                                             longitude = loc?.longitude,
                                             locationName = loc?.locationName,
-                                            userEnteredIncome = true
+                                            userEnteredIncome = true,
+                                            receiptImagePath = receiptImagePath,
+                                            timestamp = effectiveTimestamp
                                         )
                                     )
                                 } else {
@@ -4224,10 +4342,15 @@ internal fun AddExpenseSheetContent(
                                             customIcon = expenseIcon,
                                             latitude = loc?.latitude,
                                             longitude = loc?.longitude,
-                                            locationName = loc?.locationName
+                                            locationName = loc?.locationName,
+                                            receiptImagePath = receiptImagePath,
+                                            timestamp = effectiveTimestamp
                                         )
                                     )
                                 }
+                                receiptImagePath = null
+                                lastScannedReceipt = null
+                                appliedReceiptDateMillis = null
                                 if (!isRepaymentActive) onDismissAddDialog()
                             }
                         },
@@ -4278,6 +4401,33 @@ internal fun AddExpenseSheetContent(
             onTakePhoto = { receiptCaptureController.launchCamera() },
             onChooseFromGallery = { receiptCaptureController.launchGallery() },
             onDismiss = { showReceiptCaptureSheet = false },
+        )
+    }
+    val activeCrop = pendingReceiptCrop
+    if (activeCrop != null) {
+        ReceiptCropAdjustDialog(
+            pending = activeCrop,
+            onDismiss = {
+                com.example.vibefinance.ai.ReceiptImagePreprocessor.cleanupTempFile(activeCrop.tempFile)
+                pendingReceiptCrop = null
+            },
+            onConfirmWarped = { storedPath, photoUri ->
+                com.example.vibefinance.ai.ReceiptImagePreprocessor.cleanupTempFile(activeCrop.tempFile)
+                pendingReceiptCrop = null
+                runOcrOnPreparedReceipt(storedPath, photoUri)
+            },
+        )
+    }
+    if (previewingReceiptPhoto) {
+        com.example.vibefinance.ui.components.ReceiptPhotoViewerDialog(
+            receiptImagePath = receiptImagePath,
+            onDismiss = { previewingReceiptPhoto = false }
+        )
+    }
+    if (viewingReceiptRawText) {
+        com.example.vibefinance.ui.components.ReceiptRawTextDialog(
+            rawText = lastScannedReceipt?.rawText,
+            onDismiss = { viewingReceiptRawText = false }
         )
     }
 
@@ -4371,143 +4521,31 @@ internal fun AddExpenseSheetContent(
                     }
                 }
 
-                val displayedAccounts = remember(selectableAccounts, selectedAccountFilterType) {
-                    if (selectedAccountFilterType == null) selectableAccounts
-                    else selectableAccounts.filter { it.type == selectedAccountFilterType }
-                }
-
-                val pickerGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-                AccountPickerScrollEdges(pickerGridState, Modifier.fillMaxWidth().heightIn(max = 420.dp)) { source ->
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        state = pickerGridState,
-                        modifier = source.fillMaxWidth().testTag("AccountPickerGrid"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 2.dp)
-                    ) {
-                        items(displayedAccounts, key = { it.id }) { acc ->
-                            val isSelected = acc.id == (if (isPickingDestination) selectedToAccountId else selectedAccountId)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        com.example.vibefinance.util.VibeHaptics.selection(hapticView)
-                                        if (isPickingDestination) {
-                                            selectedToAccountId = acc.id
-                                            draft.userEditedDestination.value = true
-                                        } else {
-                                            selectedAccountId = acc.id
-                                            draft.userEditedSource.value = true
-                                            if (isTransfer && selectedToAccountId == selectedAccountId) {
-                                                selectedToAccountId = null
-                                            }
-                                        }
-                                        val continueToDestination = guideStep == EntryGuideStep.SOURCE && isTransfer && !isPickingDestination
-                                        guideStep = if (continueToDestination) EntryGuideStep.DESTINATION else null
-                                        showAccountPickerSheet = continueToDestination
-                                        showInlineAddAccountInSheet = false
-                                    }
-                                    .testTag(if (isPickingDestination) "EntryDestination_row_${acc.id}" else "EntryAccount_row_${acc.id}")
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.size(34.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = getAccountIcon(acc.type),
-                                                        contentDescription = null,
-                                                        tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-                                            }
-                                            acc.linkedAppPackage?.let { pkg ->
-                                                LinkedAppIconBadge(
-                                                    packageName = pkg,
-                                                    size = 14.dp,
-                                                    shapeRadius = 4.dp,
-                                                    modifier = Modifier
-                                                        .align(Alignment.BottomEnd)
-                                                        .shadow(1.5.dp, RoundedCornerShape(4.dp))
-                                                )
-                                            }
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                            ) {
-                                                Text(
-                                                    text = accountTypeLabel(acc.type),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                            if (isSelected) {
-                                                Icon(
-                                                    Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = acc.nickname?.takeIf { it.isNotBlank() } ?: acc.name,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    val formattedBal = CurrencyEngine.formatSignedCompact(acc.balance, prefix = "HK$")
-                                    val balanceLabel = if (acc.type == AccountType.CC)
-                                        stringResource(R.string.ui_recurring_account_owing, formattedBal)
-                                    else
-                                        stringResource(R.string.ui_recurring_account_balance, formattedBal)
-                                    Text(
-                                        text = balanceLabel,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                GroupedAccountPickerList(
+                    selectableAccounts = selectableAccounts,
+                    accountFrequency = accountFrequency,
+                    selectedAccountId = if (isPickingDestination) selectedToAccountId else selectedAccountId,
+                    selectedFilterType = selectedAccountFilterType,
+                    isPickingDestination = isPickingDestination,
+                    transactionMode = transactionMode,
+                    onSelect = { acc ->
+                        com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                        if (isPickingDestination) {
+                            selectedToAccountId = acc.id
+                            draft.userEditedDestination.value = true
+                        } else {
+                            selectedAccountId = acc.id
+                            draft.userEditedSource.value = true
+                            if (isTransfer && selectedToAccountId == selectedAccountId) {
+                                selectedToAccountId = null
                             }
                         }
+                        val continueToDestination = guideStep == EntryGuideStep.SOURCE && isTransfer && !isPickingDestination
+                        guideStep = if (continueToDestination) EntryGuideStep.DESTINATION else null
+                        showAccountPickerSheet = continueToDestination
+                        showInlineAddAccountInSheet = false
                     }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -4684,94 +4722,105 @@ internal fun SelectedAccountCard(
     account: AccountEntity?,
     isDestination: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    roleTint: Color? = null,
 ) {
+    val baseColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val containerColor = if (roleTint != null) {
+        androidx.compose.ui.graphics.Color(
+            red = baseColor.red * (1f - roleTint.alpha) + roleTint.red * roleTint.alpha,
+            green = baseColor.green * (1f - roleTint.alpha) + roleTint.green * roleTint.alpha,
+            blue = baseColor.blue * (1f - roleTint.alpha) + roleTint.blue * roleTint.alpha,
+            alpha = 1f,
+        )
+    } else {
+        baseColor
+    }
+    val shape = RoundedCornerShape(18.dp)
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .bouncyClickable(shape = RoundedCornerShape(16.dp), onClick = onClick)
+            .clip(shape)
+            .bouncyClickable(shape = shape, onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier.size(42.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(38.dp)
+            MiniAccountCardThumbnail(
+                account = account,
+                width = 52.dp,
+                height = 34.dp,
+                cornerRadius = 10.dp,
+                showOverlayBadge = true,
+            )
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = getAccountIcon(account?.type),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                account?.linkedAppPackage?.let { pkg ->
-                    LinkedAppIconBadge(
-                        packageName = pkg,
-                        size = 17.dp,
-                        shapeRadius = 5.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .shadow(2.dp, RoundedCornerShape(5.dp))
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = account?.let { it.nickname?.takeIf { n -> n.isNotBlank() } ?: it.name }
+                        text = account?.let { accountDisplayTitle(it) }
                             ?: stringResource(if (isDestination) R.string.ui_main_destination_account else R.string.ui_main_asset_selection),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     account?.let { acc ->
-                        Spacer(modifier = Modifier.width(6.dp))
+                        accountMaskedLast4(acc)?.let { last4 ->
+                            Text(
+                                text = last4,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = com.example.vibefinance.theme.JetBrainsMonoFontFamily),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
                         ) {
                             Text(
                                 text = accountTypeLabel(acc.type),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
                 account?.let { acc ->
                     val formattedBal = CurrencyEngine.formatSignedCompact(acc.balance, prefix = "HK$")
-                    val balanceLabel = if (acc.type == AccountType.CC)
+                    val creditAvail = if (acc.type == AccountType.CC && acc.creditLimit != null && acc.creditLimit > 0.0) {
+                        (acc.creditLimit - acc.balance).coerceAtLeast(0.0)
+                    } else null
+                    val balanceLine = if (creditAvail != null) {
+                        "${stringResource(R.string.ui_recurring_account_owing, formattedBal)} · ${stringResource(R.string.entry_account_credit_left, CurrencyEngine.formatSignedCompact(creditAvail, prefix = "HK$"))}"
+                    } else if (acc.type == AccountType.CC) {
                         stringResource(R.string.ui_recurring_account_owing, formattedBal)
-                    else
+                    } else {
                         stringResource(R.string.ui_recurring_account_balance, formattedBal)
+                    }
                     Text(
-                        text = balanceLabel,
+                        text = balanceLine,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (acc.type == AccountType.CC && acc.balance > 0.0) {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

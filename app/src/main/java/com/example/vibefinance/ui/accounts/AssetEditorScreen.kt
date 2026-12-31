@@ -64,8 +64,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -728,7 +735,7 @@ internal fun AssetEditorScreen(
         enabled = paneStagger
     ) { paneEntranceState ->
     androidx.compose.runtime.CompositionLocalProvider(
-        com.example.vibefinance.ui.common.LocalContentEntranceDisabled provides paneStagger,
+        com.example.vibefinance.ui.common.LocalContentEntranceDisabled provides true,
         com.example.vibefinance.ui.motion.LocalPaneEntrance provides paneEntranceState.takeIf { paneStagger }
     ) {
     Scaffold(
@@ -738,9 +745,11 @@ internal fun AssetEditorScreen(
                 .then(if (inPane) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier)
                 .testTag("AssetEditorSheet"),
         containerColor = animatedContainerColor,
-        contentWindowInsets = if (inPane) WindowInsets(0) else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
+        contentWindowInsets = if (inPane) WindowInsets(0) else WindowInsets.safeDrawing.exclude(WindowInsets.ime),
         topBar = {
-            Column {
+            Column(
+                modifier = Modifier.background(if (inPane) Color.Transparent else MaterialTheme.colorScheme.surface)
+            ) {
                 TopAppBar(
                     windowInsets = if (inPane) WindowInsets(0) else androidx.compose.material3.TopAppBarDefaults.windowInsets,
                     colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
@@ -755,7 +764,12 @@ internal fun AssetEditorScreen(
                         } else {
                             Row(
                                 modifier = if (minimalMotion || inPane) Modifier
-                                    else Modifier.sharedTransitionBounds("asset-identity:${editingAccount.id}"),
+                                    else Modifier.sharedTransitionBounds(
+                                        key = "asset-identity:${editingAccount.id}",
+                                        boundsTransform = androidx.compose.animation.BoundsTransform { _, _ ->
+                                            com.example.vibefinance.theme.VibeMotion.slowEffects()
+                                        },
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -781,6 +795,8 @@ internal fun AssetEditorScreen(
                     actions = { if (!hasSections) saveButton() },
                 )
                 if (hasSections) {
+                    val topBarHorizontalInsets = if (inPane) Modifier
+                        else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                     ExpressiveConnectedButtonGroup(
                         items = AssetEditorSectionTab.entries,
                         selectedIndex = section.ordinal,
@@ -790,7 +806,7 @@ internal fun AssetEditorScreen(
                                 section = AssetEditorSectionTab.entries[index]
                             }
                         },
-                        modifier = Modifier.padding(horizontal = 16.dp).paneEntrance(1),
+                        modifier = topBarHorizontalInsets.padding(horizontal = 16.dp).paneEntrance(1),
                         itemModifierProvider = { index -> Modifier.testTag("AssetEditorTab:${AssetEditorSectionTab.entries[index].name}") },
                         labelProvider = { stringResource(it.label) },
                     )
@@ -798,7 +814,7 @@ internal fun AssetEditorScreen(
                         Text(
                             currentResult.message,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 16.dp).testTag("AssetEditorSaveError"),
+                            modifier = topBarHorizontalInsets.padding(horizontal = 16.dp).testTag("AssetEditorSaveError"),
                         )
                     }
                 }
@@ -806,7 +822,9 @@ internal fun AssetEditorScreen(
         },
         bottomBar = {
             if (hasSections) {
-                val insets = if (inPane) WindowInsets.ime else WindowInsets.navigationBars.union(WindowInsets.ime)
+                val insets = if (inPane) WindowInsets.ime
+                    else WindowInsets.navigationBars.union(WindowInsets.ime)
+                        .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 Surface(color = if (inPane) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface) {
                     Row(
                         Modifier.fillMaxWidth().windowInsetsPadding(insets).padding(horizontal = 16.dp, vertical = 4.dp),
@@ -823,6 +841,20 @@ internal fun AssetEditorScreen(
             }
         },
     ) { padding ->
+        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+        // When there is no bottomBar (Add Asset), pass the navigation-bar inset into the scrollable
+        // content rather than clipping the scroll viewport above the system navigation bar.
+        val edgeToEdgeContentBottomPadding = if (!hasSections && !inPane) padding.calculateBottomPadding() else 0.dp
+        val outerPadding = if (!hasSections && !inPane) {
+            PaddingValues(
+                start = padding.calculateStartPadding(layoutDirection),
+                top = padding.calculateTopPadding(),
+                end = padding.calculateEndPadding(layoutDirection),
+                bottom = 0.dp,
+            )
+        } else {
+            padding
+        }
         val entranceGate = androidx.compose.runtime.rememberUpdatedState(true)
         androidx.compose.runtime.CompositionLocalProvider(
             com.example.vibefinance.ui.common.LocalEntranceGate provides entranceGate
@@ -830,8 +862,8 @@ internal fun AssetEditorScreen(
         ContentEntranceViewport(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
+                .padding(outerPadding)
+                .consumeWindowInsets(outerPadding)
                 .imePadding(),
             tagPrefix = "AssetEditorArrival"
         ) {
@@ -3399,7 +3431,7 @@ internal fun AssetEditorScreen(
                             Modifier.weight(1f)
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
-                                .padding(top = 12.dp, bottom = 12.dp)
+                                .padding(top = 12.dp, bottom = 12.dp + edgeToEdgeContentBottomPadding)
                                 .graphicsLayer { alpha = closingFormAlpha }
                                 .testTag("AssetEditorAppearanceStudio"),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -3444,7 +3476,7 @@ internal fun AssetEditorScreen(
                                     start = if (isWide) 0.dp else 16.dp,
                                     end = if (isWide) 24.dp else 16.dp,
                                     top = 12.dp,
-                                    bottom = 12.dp,
+                                    bottom = 12.dp + edgeToEdgeContentBottomPadding,
                                 )
                                 .testTag("AssetEditorScrollContent"),
                         verticalArrangement = Arrangement.spacedBy(12.dp),

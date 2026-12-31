@@ -297,7 +297,7 @@ internal fun InvestmentQuoteSettingsSection(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
-                            QuoteProviderId.STOOQ_EOD to stringResource(R.string.inv_provider_stooq),
+                            QuoteProviderId.YAHOO_FINANCE to stringResource(R.string.inv_provider_yahoo),
                             QuoteProviderId.TWELVE_DATA to stringResource(R.string.inv_provider_twelve_data),
                             QuoteProviderId.FINNHUB to stringResource(R.string.inv_provider_finnhub),
                         ).forEach { (id, label) ->
@@ -428,12 +428,10 @@ internal fun AssetEditorInvestmentHoldingsSection(
         }
     }
 
-    // Load cached/live quotes for all current holdings.
+    // Refresh quotes for all current holdings whenever the 15-min cache TTL expires.
     LaunchedEffect(holdings) {
         holdings.forEach { h ->
-            if (repo.getCachedQuote(h.canonicalSymbol) == null) {
-                repo.loadQuote(h.canonicalSymbol, h.assetClass, forceRefresh = false)
-            }
+            repo.loadQuote(h.canonicalSymbol, h.assetClass, forceRefresh = false)
         }
     }
 
@@ -814,6 +812,7 @@ private fun assetClassBadgeLabel(assetClass: InvestmentAssetClass): String = whe
 
 @Composable
 private fun providerDisplayLabel(provider: QuoteProviderId): String = when (provider) {
+    QuoteProviderId.YAHOO_FINANCE -> "Yahoo Finance"
     QuoteProviderId.STOOQ_EOD -> "Stooq EOD"
     QuoteProviderId.COINGECKO -> "CoinGecko"
     QuoteProviderId.BINANCE_PUBLIC -> "Binance"

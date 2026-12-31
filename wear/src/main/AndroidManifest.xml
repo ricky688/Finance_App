@@ -23,6 +23,19 @@
         <service android:name=".BudgetTileService" android:exported="true" android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER" android:label="@string/budget_title">
             <intent-filter><action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" /></intent-filter>
             <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/tile_preview" />
+            <meta-data android:name="androidx.wear.tiles.GROUP" android:value="com.example.vibefinance.wear.BudgetTileService" />
+        </service>
+        <service
+            android:name=".BudgetGlanceWidgetService"
+            android:exported="true"
+            android:label="@string/budget_title"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.glance.wear.action.BIND_WIDGET_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.glance.wear.widget.provider"
+                android:resource="@xml/budget_widget_info" />
         </service>
         <service
             android:name=".BudgetComplicationService"

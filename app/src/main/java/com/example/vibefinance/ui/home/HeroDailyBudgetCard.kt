@@ -408,19 +408,41 @@ fun HeroDailyBudgetCard(
                     )
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val maxFont = calculateHeroAmountFontSize(formattedTarget)
-                        val amountStyle = MaterialTheme.typography.displayMedium.copy(fontSize = maxFont, fontWeight = FontWeight.Black)
+                        val amountStyle = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = maxFont,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.5).sp
+                        )
+                        val prefixBaseStyle = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = amountStyle.fontFamily,
+                            fontSize = (maxFont.value * 0.56f).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.sp
+                        )
+                        val prefixPart = formattedTarget.takeWhile { !it.isDigit() }
+                        val numberPart = formattedTarget.drop(prefixPart.length)
                         val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                         val density = androidx.compose.ui.platform.LocalDensity.current
-                        val amountFontSize = remember(formattedTarget, maxWidth, amountStyle, density) {
-                            val width = measurer.measure(formattedTarget, amountStyle, softWrap = false, maxLines = 1).size.width
-                            val available = with(density) { maxWidth.toPx() } - formattedTarget.length * 2f
-                            (maxFont.value * (available / width.coerceAtLeast(1)).coerceIn(0.1f, 1f)).sp
+                        val scaleFactor = remember(formattedTarget, maxWidth, amountStyle, prefixBaseStyle, density) {
+                            val prefixW = if (prefixPart.isNotEmpty()) {
+                                measurer.measure(prefixPart, prefixBaseStyle, softWrap = false, maxLines = 1).size.width
+                            } else 0
+                            val numberW = if (numberPart.isNotEmpty()) {
+                                measurer.measure(numberPart, amountStyle, softWrap = false, maxLines = 1).size.width
+                            } else 0
+                            val totalW = (prefixW + numberW).coerceAtLeast(1)
+                            val available = with(density) { maxWidth.toPx() } - formattedTarget.length * 1.5f
+                            (available / totalW).coerceIn(0.1f, 1f)
                         }
+                        val amountFontSize = (maxFont.value * scaleFactor).sp
+                        val prefixFontSize = (maxFont.value * 0.56f * scaleFactor).sp
                         com.example.vibefinance.ui.components.RollingNumberText(
                             text = formattedTarget,
                             style = amountStyle.copy(fontSize = amountFontSize),
-                            fontWeight = FontWeight.Black,
-                            color = amountTextColor
+                            fontWeight = FontWeight.Bold,
+                            color = amountTextColor,
+                            prefixStyle = prefixBaseStyle.copy(fontSize = prefixFontSize),
+                            prefixColor = amountTextColor.copy(alpha = 0.78f)
                         )
                     }
 

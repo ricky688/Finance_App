@@ -35,6 +35,10 @@ object InMemoryDatabase {
     val subscriptions = MutableStateFlow<List<SubscriptionEntity>>(emptyList())
     private val budgetUpdatedAt = mutableMapOf<String, Long>()
     private val subscriptionUpdatedAt = mutableMapOf<Long, Long>()
+    private val subscriptionDeletions = mutableMapOf<Long, Long>()
+
+    private fun nextSubscriptionTimestamp(id: Long, now: Long = System.currentTimeMillis()): Long =
+        maxOf(now, (subscriptionUpdatedAt[id] ?: 0L) + 1L, (subscriptionDeletions[id] ?: 0L) + 1L)
     val categoryMergeRules = MutableStateFlow(CategoryMergeRules())
     val discountShops = MutableStateFlow<List<DiscountShop>>(emptyList())
     val notificationTemplates = MutableStateFlow<List<NotificationTemplate>>(emptyList())
@@ -276,6 +280,7 @@ object InMemoryDatabase {
         subscriptions.value = emptyList()
         budgetUpdatedAt.clear()
         subscriptionUpdatedAt.clear()
+        subscriptionDeletions.clear()
         discountShops.value = emptyList()
         cashbackRules.value = emptyMap()
         categoryLimits.value = emptyMap()
@@ -328,7 +333,7 @@ object InMemoryDatabase {
                     if (it.id == expected.id) it.copy(nextPaymentDate = advanced, isPaid = false) else it
                 }
                 subscriptions.value = nextSubscriptions
-                subscriptionUpdatedAt[expected.id] = now
+                subscriptionUpdatedAt[expected.id] = nextSubscriptionTimestamp(expected.id, now)
                 persistToDisk()
                 return@synchronized true
             }
@@ -341,6 +346,7 @@ object InMemoryDatabase {
             description = "Auto-charge: ${expected.name}", groupId = "subscription:${expected.id}:${expected.nextPaymentDate}",
             sourceWasCreditCard = account.type == AccountType.CC)
         val nextSubscriptions = subscriptions.value.map { if (it.id == expected.id) it.copy(nextPaymentDate = advanced, isPaid = false, lastPaidDate = now) else it }
+        subscriptionUpdatedAt[expected.id] = nextSubscriptionTimestamp(expected.id, now)
         publishTransactionBatch(emptyList(), listOf(charge), transactions.value + charge, now, nextTransactionId + 1, nextSubscriptions)
         true
     }
@@ -350,7 +356,8 @@ object InMemoryDatabase {
         val id = nextSubscriptionId++
         val newSub = categoryMergeRules.value.normalize(sub.copy(id = id))
         subscriptions.update { it + newSub }
-        subscriptionUpdatedAt[id] = System.currentTimeMillis()
+        subscriptionUpdatedAt[id] = nextSubscriptionTimestamp(id)
+        subscriptionDeletions.remove(id)
         persistToDisk()
         id
     }
@@ -361,15 +368,18 @@ object InMemoryDatabase {
         subscriptions.update { list ->
             list.map { if (it.id == sub.id) normalized else it }
         }
-        subscriptionUpdatedAt[sub.id] = System.currentTimeMillis()
+        subscriptionUpdatedAt[sub.id] = nextSubscriptionTimestamp(sub.id)
+        subscriptionDeletions.remove(sub.id)
         persistToDisk()
     }
 
     fun deleteSubscription(sub: SubscriptionEntity) = synchronized(diskIoLock) {
+        val deletedAt = nextSubscriptionTimestamp(sub.id)
         subscriptions.update { list ->
             list.filter { it.id != sub.id }
         }
         subscriptionUpdatedAt.remove(sub.id)
+        subscriptionDeletions[sub.id] = deletedAt
         persistToDisk()
     }
 
@@ -394,7 +404,7 @@ object InMemoryDatabase {
             timestamp = now, accountId = account.id, description = "Subscription: ${expected.name}",
             groupId = "subscription_renewal:${expected.id}:$nextTransactionId", sourceWasCreditCard = account.type == AccountType.CC)
         val schedule = subscriptions.value.map { if (it.id == expected.id) updated else it }
-        subscriptionUpdatedAt[expected.id] = now
+        subscriptionUpdatedAt[expected.id] = nextSubscriptionTimestamp(expected.id, now)
         publishTransactionBatch(emptyList(), listOf(charge), transactions.value + charge, now, nextTransactionId + 1, schedule)
     }
 
@@ -451,7 +461,7 @@ object InMemoryDatabase {
             }
         }
 
-        subscriptionUpdatedAt[subscriptionId] = now
+        subscriptionUpdatedAt[subscriptionId] = nextSubscriptionTimestamp(subscriptionId, now)
         persistToDisk(
             accountsSnapshot = nextAccounts,
             transactionsSnapshot = nextTxs,
@@ -1119,6 +1129,11 @@ object InMemoryDatabase {
                 "A transfer needs two different existing accounts"
             }
         }
+        val canKeepAaSplit = newTx.amount > 0.0 && newTx.toAccountId == null && !newTx.isBalanceAdjustment && !newTx.isReimbursement
+        val normalizedAaCount = newTx.aaSplitCount?.takeIf { canKeepAaSplit && it in 2..20 }
+        val normalizedAaUserShare = if (normalizedAaCount != null) {
+            newTx.aaUserShare?.takeIf { it.isFinite() && it >= 0.0 }?.coerceIn(0.0, kotlin.math.abs(newTx.amount))
+        } else null
         val updated = withAccountTypeSnapshot(newTx.copy(
             statementCycleOffset = stored.statementCycleOffset.takeIf {
                 newTx.accountId == stored.accountId && newTx.toAccountId == null && !newTx.isBalanceAdjustment
@@ -1127,7 +1142,12 @@ object InMemoryDatabase {
             destinationWasCreditCard = if (newTx.toAccountId == oldTx.toAccountId) newTx.destinationWasCreditCard else null,
             notificationPackage = newTx.notificationPackage ?: stored.notificationPackage,
             notificationTitle = newTx.notificationTitle ?: stored.notificationTitle,
-            notificationText = newTx.notificationText ?: stored.notificationText
+            notificationText = newTx.notificationText ?: stored.notificationText,
+            receiptImagePath = newTx.receiptImagePath ?: stored.receiptImagePath,
+            aaSplitCount = normalizedAaCount,
+            aaTipPercent = if (normalizedAaCount != null) newTx.aaTipPercent.coerceIn(0, 100) else 0,
+            aaParticipantNames = if (normalizedAaCount != null) newTx.aaParticipantNames?.takeIf { it.isNotBlank() } else null,
+            aaUserShare = normalizedAaUserShare
         ))
         val now = System.currentTimeMillis()
         val deltas = mutableMapOf<Long, Double>()
@@ -1497,6 +1517,13 @@ object InMemoryDatabase {
                 tx.notificationPackage?.let { obj.put("notificationPackage", it) }
                 tx.notificationTitle?.let { obj.put("notificationTitle", it) }
                 tx.notificationText?.let { obj.put("notificationText", it) }
+                tx.receiptImagePath?.let { obj.put("receiptImagePath", it) }
+                tx.aaSplitCount?.takeIf { it in 2..20 }?.let { count ->
+                    obj.put("aaSplitCount", count)
+                    if (tx.aaTipPercent in 1..100) obj.put("aaTipPercent", tx.aaTipPercent)
+                    tx.aaParticipantNames?.takeIf { it.isNotBlank() }?.let { obj.put("aaParticipantNames", it) }
+                    tx.aaUserShare?.takeIf { it.isFinite() && it >= 0.0 }?.let { obj.put("aaUserShare", it) }
+                }
                 txArr.put(obj)
             }
             root.put("transactions", txArr)
@@ -1542,6 +1569,11 @@ object InMemoryDatabase {
                 subsArr.put(obj)
             }
             root.put("subscriptions", subsArr)
+            val subDeletionsObj = JSONObject()
+            for ((subId, deletedAt) in subscriptionDeletions) {
+                if (deletedAt > 0L) subDeletionsObj.put(subId.toString(), deletedAt)
+            }
+            root.put("subscriptionDeletions", subDeletionsObj)
 
             // categoryLimits
             val catLimitsObj = JSONObject()
@@ -1631,6 +1663,7 @@ object InMemoryDatabase {
         subscriptions.value = emptyList()
         budgetUpdatedAt.clear()
         subscriptionUpdatedAt.clear()
+        subscriptionDeletions.clear()
         discountShops.value = emptyList()
         notificationTemplates.value = emptyList()
         categoryLimits.value = emptyMap()
@@ -1761,7 +1794,12 @@ object InMemoryDatabase {
                             },
                             notificationPackage = if (obj.has("notificationPackage") && !obj.isNull("notificationPackage")) obj.getString("notificationPackage") else null,
                             notificationTitle = if (obj.has("notificationTitle") && !obj.isNull("notificationTitle")) obj.getString("notificationTitle") else null,
-                            notificationText = if (obj.has("notificationText") && !obj.isNull("notificationText")) obj.getString("notificationText") else null
+                            notificationText = if (obj.has("notificationText") && !obj.isNull("notificationText")) obj.getString("notificationText") else null,
+                            receiptImagePath = if (obj.has("receiptImagePath") && !obj.isNull("receiptImagePath")) obj.getString("receiptImagePath") else null,
+                            aaSplitCount = if (obj.has("aaSplitCount") && !obj.isNull("aaSplitCount")) obj.optInt("aaSplitCount", 0).takeIf { it in 2..20 } else null,
+                            aaTipPercent = obj.optInt("aaTipPercent", 0).coerceIn(0, 100),
+                            aaParticipantNames = if (obj.has("aaParticipantNames") && !obj.isNull("aaParticipantNames")) obj.optString("aaParticipantNames").takeIf { it.isNotBlank() } else null,
+                            aaUserShare = if (obj.has("aaUserShare") && !obj.isNull("aaUserShare")) obj.optDouble("aaUserShare", Double.NaN).takeIf { it.isFinite() && it >= 0.0 } else null
                         )
                     )
                 }
@@ -1798,6 +1836,25 @@ object InMemoryDatabase {
                     )
                 }
                 budgets.value = list
+            }
+
+            subscriptionDeletions.clear()
+            if (root.has("subscriptionDeletions")) {
+                val deletionsObj = root.optJSONObject("subscriptionDeletions")
+                if (deletionsObj != null) {
+                    val keys = deletionsObj.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val subId = key.toLongOrNull() ?: continue
+                        val deletedAt = deletionsObj.optLong(key, 0L)
+                        if (subId > 0L && deletedAt > 0L) {
+                            subscriptionDeletions[subId] = deletedAt
+                        }
+                    }
+                }
+            }
+            subscriptionDeletions.keys.maxOrNull()?.let { maxDeletedId ->
+                if (maxDeletedId >= nextSubscriptionId) nextSubscriptionId = maxDeletedId + 1
             }
 
             // subscriptions

@@ -1161,6 +1161,7 @@ object PendingPaymentStore {
         val txCategory: String
         val isExcluded: Boolean
 
+        var txCustomIcon: String? = null
         when {
             isOctopusTopUpTx -> {
                 txCategory = "Top-up"
@@ -1223,7 +1224,15 @@ object PendingPaymentStore {
             else -> {
                 toAccountId = null
                 txAmount = payment.amount
-                txCategory = PaymentNotificationListener.determineCategory(payment.merchant)
+                val classified = com.example.vibefinance.ai.TransactionAutoClassifier.classify(
+                    context = context,
+                    merchant = payment.merchant,
+                    rawTitle = payment.rawTitle,
+                    rawText = payment.rawText,
+                    sourcePackage = payment.sourcePackage
+                )
+                txCategory = classified.category
+                txCustomIcon = classified.customIcon
                 isExcluded = false
             }
         }
@@ -1236,6 +1245,7 @@ object PendingPaymentStore {
                 accountId = account.id,
                 toAccountId = toAccountId,
                 description = payment.merchant,
+                customIcon = txCustomIcon,
                 groupId = transactionKey,
                 isExcludedFromDailyBudget = isExcluded,
                 latitude = payment.latitude,
@@ -1383,7 +1393,15 @@ object PendingPaymentStore {
     fun changeCategory(context: Context, paymentId: String, category: String): Boolean {
         if (!PaymentLoggingNotification.isValidPaymentId(paymentId)) return false
         InMemoryDatabase.ensureInitialized(context)
-        return InMemoryDatabase.changeNotificationCategory("notification:$paymentId", category)
+        val groupKey = "notification:$paymentId"
+        val updated = InMemoryDatabase.changeNotificationCategory(groupKey, category)
+        if (updated) {
+            val tx = InMemoryDatabase.transactions.value.firstOrNull { it.groupId == groupKey }
+            if (tx != null && tx.description.isNotBlank()) {
+                com.example.vibefinance.ai.MerchantRuleEngine.learnRule(context, tx.description, category, tx.customIcon)
+            }
+        }
+        return updated
     }
 
     @Synchronized

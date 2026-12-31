@@ -103,6 +103,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
@@ -591,6 +596,10 @@ fun HomeScreen(
                     val rightColumnAlpha = animateFloatAsState(
                         if (showingEditor && plan.editorBeside) 0f else 1f, fade, label = "dailyInsights"
                     )
+                    val homeRefreshContext = androidx.compose.ui.platform.LocalContext.current
+                    val homeRefreshScope = rememberCoroutineScope()
+                    var isHomeRefreshing by remember { mutableStateOf(false) }
+                    val homePullRefreshState = rememberPullToRefreshState()
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter
@@ -602,6 +611,40 @@ fun HomeScreen(
                               .absolutePadding(left = plan.insetLeft, right = plan.insetRight)
                               .fillMaxWidth()
                       ) {
+                        PullToRefreshBox(
+                            isRefreshing = isHomeRefreshing,
+                            onRefresh = {
+                                if (isHomeRefreshing) return@PullToRefreshBox
+                                isHomeRefreshing = true
+                                com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                                homeRefreshScope.launch {
+                                    val startMs = System.currentTimeMillis()
+                                    runCatching {
+                                        com.example.vibefinance.data.repository.BudgetRepository.refreshForCurrentDate()
+                                    }
+                                    if (com.example.vibefinance.util.GoogleDriveSyncEngine.authState.value.isAuthenticated) {
+                                        runCatching {
+                                            com.example.vibefinance.util.GoogleDriveSyncEngine.sync(homeRefreshContext, silent = false)
+                                        }
+                                    }
+                                    val elapsed = System.currentTimeMillis() - startMs
+                                    if (elapsed < 450L) kotlinx.coroutines.delay(450L - elapsed)
+                                    isHomeRefreshing = false
+                                    com.example.vibefinance.util.VibeHaptics.successConfirm(hapticView)
+                                }
+                            },
+                            state = homePullRefreshState,
+                            indicator = {
+                                PullToRefreshDefaults.LoadingIndicator(
+                                    state = homePullRefreshState,
+                                    isRefreshing = isHomeRefreshing,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = topContentPadding)
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize().testTag("DailyPullToRefresh")
+                        ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -972,6 +1015,7 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.height(100.dp))
                             }
                         }
+                        }
                         // The editor owns its staggered exit. Keep one slot while resizing and
                         // never compose a second transaction form to animate between widths.
                         if (addPane != null) {
@@ -1275,10 +1319,13 @@ fun TotalExpensesRow(
 ) {
     val totalCount = state.transactions.size
     val totalExpenses = state.budgetInfo?.totalSpentThisMonth?.coerceAtLeast(0.0)
-        ?: state.transactions.filter {
-            it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment &&
-                (it.amount > 0 || it.isReimbursement)
-        }.sumOf { it.amount }.coerceAtLeast(0.0)
+        ?: run {
+            val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(state.transactions)
+            state.transactions.filter {
+                it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment &&
+                    (it.amount > 0 || it.isReimbursement)
+            }.sumOf { budgetAmounts[it] ?: it.amount }.coerceAtLeast(0.0)
+        }
     val totalBudget = state.budgetInfo?.totalMonthlyBudget?.takeIf { it > 0.0 } ?: 0.0
     val periodUsage = state.budgetInfo?.periodUsageRatio() ?: 0.0
     val budgetUsedRatio = periodUsage.toFloat()

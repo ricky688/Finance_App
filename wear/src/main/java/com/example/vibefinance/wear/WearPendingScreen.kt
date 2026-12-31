@@ -1,5 +1,6 @@
 package com.example.vibefinance.wear
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -12,10 +13,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.pager.PagerDefaults
+import androidx.wear.compose.foundation.pager.VerticalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.material3.*
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureAction
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickIndicator
+import androidx.wear.compose.material3.onehandedgesture.OneHandedGestureClickIndicatorState
 import androidx.wear.compose.material3.onehandedgesture.OneHandedGesturePriority
 import androidx.wear.compose.material3.onehandedgesture.oneHandedGesture
 import androidx.wear.compose.material3.onehandedgesture.rememberOneHandedGestureConfiguration
@@ -38,16 +45,64 @@ internal fun WearPendingScreen(
     onOpenOnPhone: suspend (String) -> Boolean,
     onClose: () -> Unit
 ) {
-    val listState = rememberTransformingLazyColumnState()
-    val transformation = rememberTransformationSpec()
-    val scope = rememberCoroutineScope()
-    var index by remember(items.size) { mutableIntStateOf(0) }
-    val item = items.getOrNull(index.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
-
-    if (item == null) {
+    if (items.isEmpty()) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
+    if (items.size == 1) {
+        WearPendingItemPage(
+            item = items.first(),
+            totalCount = 1,
+            pageNumber = 1,
+            fullMotion = fullMotion,
+            onSendCommand = onSendCommand,
+            onOpenOnPhone = onOpenOnPhone,
+            onClose = onClose
+        )
+    } else {
+        val pagerState = rememberPagerState(pageCount = { items.size })
+        VerticalPagerScaffold(pagerState = pagerState) {
+            VerticalPager(
+                state = pagerState,
+                flingBehavior = PagerDefaults.snapFlingBehavior(
+                    state = pagerState,
+                    maxFlingPages = 1,
+                    snapPositionalThreshold = PagerScaffoldDefaults.HighSnapPositionalThreshold,
+                    snapAnimationSpec = if (fullMotion) MaterialTheme.motionScheme.defaultSpatialSpec() else androidx.compose.animation.core.snap()
+                ),
+                rotaryScrollableBehavior = RotaryScrollableDefaults.snapBehavior(pagerState)
+            ) { page ->
+                AnimatedPage(pageIndex = page, pagerState = pagerState) {
+                    WearPendingItemPage(
+                        item = items[page],
+                        totalCount = items.size,
+                        pageNumber = page + 1,
+                        fullMotion = fullMotion,
+                        onSendCommand = onSendCommand,
+                        onOpenOnPhone = onOpenOnPhone,
+                        onClose = onClose
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WearPendingItemPage(
+    item: WearPendingItem,
+    totalCount: Int,
+    pageNumber: Int,
+    fullMotion: Boolean,
+    onSendCommand: suspend (WearCommand) -> WearCommandResult?,
+    onOpenOnPhone: suspend (String) -> Boolean,
+    onClose: () -> Unit
+) {
+    val listState = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
+    val scope = rememberCoroutineScope()
+    val confirmInteraction = remember { MutableInteractionSource() }
+    val confirmIndicatorState = remember { OneHandedGestureClickIndicatorState() }
 
     var selectedAccIndex by remember(item.id) {
         val defaultIdx = item.candidateAccounts.indexOfFirst { it.id == item.suggestedAccountId }.coerceAtLeast(0)
@@ -80,8 +135,8 @@ internal fun WearPendingScreen(
             val result = onSendCommand(command)
             busy = false
             dialogState = when (result?.status) {
-                WearCommandStatus.SUCCESS -> PendingDialogState.Success(doneText, closeAfter = items.size <= 1)
-                WearCommandStatus.ALREADY_HANDLED -> PendingDialogState.Success(alreadyText, closeAfter = items.size <= 1)
+                WearCommandStatus.SUCCESS -> PendingDialogState.Success(doneText, closeAfter = totalCount <= 1)
+                WearCommandStatus.ALREADY_HANDLED -> PendingDialogState.Success(alreadyText, closeAfter = totalCount <= 1)
                 null -> PendingDialogState.Failure(failedText)
                 else -> PendingDialogState.Failure(result.message.ifBlank { failedText })
             }
@@ -111,12 +166,14 @@ internal fun WearPendingScreen(
     )
 
     ScreenScaffold(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
         scrollState = listState,
-        scrollIndicator = { ScrollIndicator(listState) },
+        scrollIndicator = { if (totalCount <= 1) ScrollIndicator(listState) },
         edgeButton = {
             if (selectedAccount != null) {
                 EdgeButton(
                     onClick = confirmPrimary,
+                    interactionSource = confirmInteraction,
                     enabled = !busy,
                     modifier = Modifier
                         .testTag(if (item.canConfirmIncome) "ConfirmIncomeBtn" else "ConfirmExpenseBtn")
@@ -124,17 +181,23 @@ internal fun WearPendingScreen(
                             if (!busy) {
                                 Modifier.oneHandedGesture(
                                     gestureConfiguration = pinchConfig,
+                                    interactionSource = confirmInteraction,
                                     onGestureLabel = primaryLabel,
+                                    onGestureAvailable = {
+                                        scope.launch { confirmIndicatorState.showIndicator() }
+                                    },
                                     onGesture = { confirmPrimary() }
                                 )
                             } else Modifier
                         )
                 ) {
-                    Text(
-                        text = if (busy) stringResource(R.string.pending_waiting_phone) else primaryLabel,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OneHandedGestureClickIndicator(pinchConfig, confirmIndicatorState) {
+                        Text(
+                            text = if (busy) stringResource(R.string.pending_waiting_phone) else primaryLabel,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -149,7 +212,10 @@ internal fun WearPendingScreen(
                         modifier = Modifier.then(if (fullMotion) Modifier.transformedHeight(this, transformation) else Modifier),
                         transformation = if (fullMotion) SurfaceTransformation(transformation) else null
                     ) {
-                        Text(stringResource(R.string.pending_screen_title, items.size))
+                        Text(
+                            if (totalCount > 1) "${stringResource(R.string.pending_screen_title, totalCount)} · $pageNumber/$totalCount"
+                            else stringResource(R.string.pending_screen_title, totalCount)
+                        )
                     }
                 }
 

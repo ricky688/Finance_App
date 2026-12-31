@@ -324,7 +324,7 @@ fun selectedDatesFormatted(state: CalendarState, locale: Locale): String {
 
 // --- COMPOSE COMPONENTS ---
 
-val CELL_SIZE = 48.dp
+val CELL_SIZE = 44.dp
 
 @Composable
 fun DatePicker(
@@ -339,8 +339,9 @@ fun DatePicker(
     LazyColumn(
         modifier = modifier
             .onGloballyPositioned {
-                dayWidth.value = with(localDensity) { it.size.width.toDp() / 7 }
+                dayWidth.value = with(localDensity) { (it.size.width.toDp() - 8.dp).coerceAtLeast(0.dp) / 7 }
             },
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
     ) {
         calendarState.listMonths.forEach { month ->
             itemsCalendarMonth(calendarUiState, onDayClicked, month, dayWidth.value)
@@ -356,7 +357,7 @@ private fun LazyListScope.itemsCalendarMonth(
 ) {
     item(month.yearMonth.month.name + month.yearMonth.year + "header") {
         MonthHeader(
-            modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
+            modifier = Modifier.padding(top = 18.dp, bottom = 6.dp),
             yearMonth = month.yearMonth
         )
     }
@@ -374,22 +375,25 @@ private fun LazyListScope.itemsCalendarMonth(
         val beginningWeek = week.yearMonth.atDay(1).plusWeeks(week.number.toLong())
         val currentDay = beginningWeek.with(TemporalAdjusters.previousOrSame(getWeek(locale)[0]))
 
-        if (calendarUiState.hasSelectedPeriodOverlap(currentDay, currentDay.plusDays(6))) {
-            WeekSelectionPill(
-                state = calendarUiState,
-                currentWeekStart = currentDay,
-                widthPerDay = dayWidth,
-                heightPerDay = CELL_SIZE,
+        Box(modifier = Modifier.fillMaxWidth().height(CELL_SIZE)) {
+            if (calendarUiState.hasSelectedPeriodOverlap(currentDay, currentDay.plusDays(6))) {
+                WeekSelectionPill(
+                    state = calendarUiState,
+                    currentWeekStart = currentDay,
+                    widthPerDay = dayWidth,
+                    heightPerDay = CELL_SIZE,
+                    week = week,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+            Week(
+                calendarUiState = calendarUiState,
+                modifier = contentModifier,
                 week = week,
+                onDayClicked = onDayClicked
             )
         }
-        Week(
-            calendarUiState = calendarUiState,
-            modifier = contentModifier,
-            week = week,
-            onDayClicked = onDayClicked
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
     }
 }
 
@@ -399,7 +403,7 @@ internal fun MonthHeader(modifier: Modifier = Modifier, yearMonth: YearMonth) {
     Row(modifier = modifier, verticalAlignment = Alignment.Bottom) {
         Text(
             modifier = Modifier
-                .padding(start = 24.dp)
+                .padding(start = 8.dp)
                 .weight(1f),
             text = prettyYearMonth(yearMonth, locale),
             style = MaterialTheme.typography.titleMedium,
@@ -428,8 +432,7 @@ internal fun DaysOfWeek(modifier: Modifier = Modifier) {
 internal fun DayOfWeekHeading(day: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .height(CELL_SIZE)
-            .widthIn(min = CELL_SIZE)
+            .height(36.dp)
             .fillMaxWidth()
             .background(Color.Transparent),
         contentAlignment = Alignment.Center
@@ -469,7 +472,7 @@ internal fun Week(
                     )
                 } else {
                     Box(modifier = Modifier
-                        .size(CELL_SIZE)
+                        .height(CELL_SIZE)
                         .weight(1f))
                 }
                 currentDay = currentDay.plusDays(1)
@@ -489,7 +492,6 @@ private fun DayContainer(
     Box(
         modifier = modifier
             .height(CELL_SIZE)
-            .widthIn(min = CELL_SIZE)
             .fillMaxWidth()
             .background(Color.Transparent)
             .clickable(
@@ -506,9 +508,8 @@ private fun DayContainer(
     ) {
         if (current) {
             Box(
-                modifier = modifier
-                    .height(CELL_SIZE - 8.dp)
-                    .width(CELL_SIZE - 8.dp)
+                modifier = Modifier
+                    .size(CELL_SIZE - 8.dp)
                     .background(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         shape = CircleShape,
@@ -560,66 +561,65 @@ fun WeekSelectionPill(
     currentWeekStart: LocalDate,
     state: CalendarUiState,
     modifier: Modifier = Modifier,
-    widthPerDay: Dp = 48.dp,
-    heightPerDay: Dp = 48.dp,
+    widthPerDay: Dp = CELL_SIZE,
+    heightPerDay: Dp = CELL_SIZE,
     pillColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    val widthPerDayPx = with(LocalDensity.current) { widthPerDay.toPx() }
     val heightPerDayPx = with(LocalDensity.current) { heightPerDay.toPx() }
-    val cornerRadiusPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val minEdgeInsetPx = with(LocalDensity.current) { 2.dp.toPx() }
 
     Canvas(
         modifier = modifier.fillMaxWidth(),
         onDraw = {
-            val (offset, size) = getOffsetAndSize(
-                this.size.width,
-                state,
-                currentWeekStart,
-                week,
-                widthPerDayPx,
-                heightPerDayPx,
-                cornerRadiusPx,
+            val (offset, pillSize) = computeWeekSelectionPillBounds(
+                canvasWidth = this.size.width,
+                canvasHeight = heightPerDayPx,
+                state = state,
+                currentWeekStart = currentWeekStart,
+                week = week,
+                minEdgeInsetPx = minEdgeInsetPx,
             )
-
-            drawRoundRect(
-                color = pillColor,
-                topLeft = offset,
-                size = Size(size, heightPerDayPx),
-                cornerRadius = CornerRadius(cornerRadiusPx)
-            )
+            if (pillSize.width > 0f && pillSize.height > 0f) {
+                val radius = pillSize.height / 2f
+                drawRoundRect(
+                    color = pillColor,
+                    topLeft = offset,
+                    size = pillSize,
+                    cornerRadius = CornerRadius(radius, radius)
+                )
+            }
         }
     )
 }
 
-private fun getOffsetAndSize(
-    width: Float,
+internal fun computeWeekSelectionPillBounds(
+    canvasWidth: Float,
+    canvasHeight: Float,
     state: CalendarUiState,
     currentWeekStart: LocalDate,
     week: Week,
-    widthPerDayPx: Float,
-    heightPerDayPx: Float,
-    cornerRadiusPx: Float,
-): Pair<Offset, Float> {
+    minEdgeInsetPx: Float = 0f,
+): Pair<Offset, Size> {
+    if (canvasWidth <= 0f || canvasHeight <= 0f) return Offset.Zero to Size.Zero
     val numberDaysSelected = state.getNumberSelectedDaysInWeek(currentWeekStart, week.yearMonth)
-    val monthOverlapDelay = state.monthOverlapSelectionDelay(currentWeekStart, week)
-    val dayDelay = state.dayDelay(currentWeekStart)
-    val edgePadding = (width - widthPerDayPx * CalendarState.DAYS_IN_WEEK + ((widthPerDayPx - heightPerDayPx)) / 2F) + 1
+    if (numberDaysSelected <= 0) return Offset.Zero to Size.Zero
 
-    val sideSize = edgePadding + cornerRadiusPx
+    val colWidth = canvasWidth / CalendarState.DAYS_IN_WEEK
+    val startCol = state.selectedStartOffset(currentWeekStart, week.yearMonth)
+        .coerceIn(0, CalendarState.DAYS_IN_WEEK - 1)
+    val endCol = (startCol + numberDaysSelected - 1)
+        .coerceIn(startCol, CalendarState.DAYS_IN_WEEK - 1)
 
-    val leftSize = if (state.isLeftHighlighted(currentWeekStart, week.yearMonth)) sideSize else 0f
-    val rightSize = if (state.isRightHighlighted(currentWeekStart, week.yearMonth)) sideSize else 0f
+    // Keep the pill strictly within the 7-column calendar grid so rounded ends never collide
+    // with the enclosing AlertDialog border on narrow screens, and single-day selections remain circular.
+    val maxCircularSize = (colWidth - minEdgeInsetPx * 2f).coerceAtLeast(1f)
+    val pillHeight = minOf(canvasHeight, maxCircularSize).coerceAtLeast(1f)
+    val topOffset = ((canvasHeight - pillHeight) / 2f).coerceAtLeast(0f)
+    val cellHorizontalInset = ((colWidth - pillHeight) / 2f).coerceAtLeast(minEdgeInsetPx)
 
-    var totalSize = (numberDaysSelected * widthPerDayPx) + (leftSize + rightSize) - ((widthPerDayPx - heightPerDayPx))
-    if (dayDelay + monthOverlapDelay == 0 && numberDaysSelected >= 1) {
-        totalSize = totalSize.coerceAtLeast(heightPerDayPx)
-    }
+    val left = (startCol * colWidth + cellHorizontalInset).coerceIn(minEdgeInsetPx, canvasWidth)
+    val right = ((endCol + 1) * colWidth - cellHorizontalInset).coerceIn(left, (canvasWidth - minEdgeInsetPx).coerceAtLeast(left))
+    val pillWidth = (right - left).coerceAtLeast(0f)
 
-    totalSize = totalSize.coerceAtLeast(0F)
-
-    val startOffset = state.selectedStartOffset(currentWeekStart, week.yearMonth) * widthPerDayPx
-
-    val offset = Offset(startOffset + edgePadding - leftSize, 0f)
-
-    return offset to totalSize
+    return Offset(left, topOffset) to Size(pillWidth, pillHeight)
 }

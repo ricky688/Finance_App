@@ -100,6 +100,7 @@ object HeatmapCalculator {
         today: LocalDate = LocalDate.now(),
         weeksCount: Int = 16
     ): HeatmapMatrix {
+        val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(transactions)
         val validTxs = transactions.filter {
             it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && (it.amount > 0 || it.isReimbursement)
         }
@@ -109,7 +110,7 @@ object HeatmapCalculator {
         val dayTxCountMap = mutableMapOf<LocalDate, Int>()
         validTxs.forEach { tx ->
             val date = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-            daySpentMap[date] = (daySpentMap[date] ?: 0.0) + tx.amount
+            daySpentMap[date] = (daySpentMap[date] ?: 0.0) + (budgetAmounts[tx] ?: tx.amount)
             if (!tx.isReimbursement) {
                 dayTxCountMap[date] = (dayTxCountMap[date] ?: 0) + 1
             }
@@ -906,10 +907,11 @@ private fun InspectionCalloutCard(
     onViewTransactions: () -> Unit
 ) {
     val daySpent = remember(transactions, date) {
+        val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(transactions)
         transactions.filter {
             it.toAccountId == null && !it.isExcludedFromDailyBudget && !it.isBalanceAdjustment && (it.amount > 0 || it.isReimbursement) &&
                     Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() == date
-        }.sumOf { it.amount }.coerceAtLeast(0.0)
+        }.sumOf { budgetAmounts[it] ?: it.amount }.coerceAtLeast(0.0)
     }
 
     val txCount = remember(transactions, date) {

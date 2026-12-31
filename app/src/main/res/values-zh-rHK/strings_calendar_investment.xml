@@ -42,10 +42,11 @@
 
     <!-- 投資報價連動與 Google Finance (#8) -->
     <string name="inv_settings_title">投資報價連動（港股／美股／ETF／加密貨幣）</string>
-    <string name="inv_settings_subtitle">預設免金鑰使用 Stooq（港美股／ETF 收盤價）與 CoinGecko（加密貨幣），亦可選配自備免費 BYOK 金鑰取得盤中報價；僅傳送公開代碼，不外洩持股資料。</string>
+    <string name="inv_settings_subtitle">預設免金鑰使用 Yahoo Finance（港美股／ETF）與 CoinGecko（加密貨幣），亦可選配自備免費 BYOK 金鑰取得盤中報價；僅傳送公開代碼，不外洩持股資料。</string>
     <string name="inv_settings_enable_quotes">啟用投資報價同步</string>
     <string name="inv_provider_label">股票與 ETF 報價來源</string>
     <string name="inv_provider_stooq">Stooq（免金鑰收盤價）</string>
+    <string name="inv_provider_yahoo">Yahoo Finance（免金鑰）</string>
     <string name="inv_provider_twelve_data">Twelve Data（BYOK）</string>
     <string name="inv_provider_finnhub">Finnhub（BYOK·美股）</string>
     <string name="inv_crypto_keyless_note">加密貨幣自動使用免金鑰 CoinGecko，限流時自動退回 Binance 公開行情。</string>

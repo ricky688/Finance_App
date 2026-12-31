@@ -62,6 +62,7 @@ internal fun TransactionEntryHost(
     reimbursementResult: com.example.vibefinance.ui.BatchTransactionResult? = null,
     sharedDraft: AddTransactionDraft? = null,
     useSideSheet: Boolean = false,
+    autoLaunchReceiptScanner: Boolean = false,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -135,6 +136,7 @@ internal fun TransactionEntryHost(
                             selectorNavigationReady = transition.currentState && transition.targetState && !transition.isRunning,
                             modifier = Modifier.fillMaxSize(),
                             reimbursementResult = reimbursementResult,
+                            autoLaunchReceiptScanner = autoLaunchReceiptScanner,
                         )
                     }
                 }
@@ -162,6 +164,7 @@ internal fun TransactionEntryHost(
                         selectorNavigationReady = transition.currentState && transition.targetState && !transition.isRunning,
                         modifier = Modifier.widthIn(max = 840.dp).fillMaxSize(),
                         reimbursementResult = reimbursementResult,
+                        autoLaunchReceiptScanner = autoLaunchReceiptScanner,
                     )
                 }
             }

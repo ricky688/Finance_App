@@ -61,8 +61,9 @@ object ReceiptLayoutParser {
             .takeIf { it in supportedCurrencyCodes } ?: "HKD"
 
         val documentCurrency = detectDocumentCurrency(rows, fullText)
-        val totalSelection = extractBestTotal(rows, effectiveWidth, effectiveHeight, medianHeight)
+        val totalResult = extractTotals(rows, effectiveWidth, effectiveHeight, medianHeight)
             ?: return null
+        val totalSelection = totalResult.best
 
         val currencyCode = resolveCurrencyCode(
             candidateCurrency = totalSelection.explicitCurrency,
@@ -99,7 +100,8 @@ object ReceiptLayoutParser {
             currencyCode = currencyCode,
             receiptDateMillis = receiptDateMillis,
             rawText = fullText,
-            confidence = confidence
+            confidence = confidence,
+            candidateAmounts = totalResult.alternatives
         )
     }
 
@@ -464,12 +466,17 @@ object ReceiptLayoutParser {
         return 0
     }
 
-    private fun extractBestTotal(
+    private data class TotalResult(
+        val best: TotalCandidate,
+        val alternatives: List<Double>,
+    )
+
+    private fun extractTotals(
         rows: List<ReceiptRow>,
         pageWidth: Float,
         pageHeight: Float,
         medianHeight: Float
-    ): TotalCandidate? {
+    ): TotalResult? {
         val normalizedRows = rows.map { normalizeFullWidth(it.text) }
         val rowAmounts = rows.map { extractAmountsFromRow(it) }
         val receiptHasChange = normalizedRows.any { changeLineRegex.containsMatchIn(it) }
@@ -564,18 +571,31 @@ object ReceiptLayoutParser {
         val bestAnchored = candidates
             .filter { it.score >= 30f && it.anchorStrength >= 1 }
             .maxWithOrNull(compareBy<TotalCandidate> { it.score }.thenBy { it.rowIndex }.thenBy { it.amount })
-        if (bestAnchored != null) return bestAnchored
 
-        // Fallback: largest plausible non-excluded amount in bottom half (or anywhere on short receipts)
-        val nonExcluded = candidates.filter { it.score >= 0f }
-        val bottomHalf = nonExcluded.filter { rows[it.rowIndex].centerY / pageHeight >= 0.40f }
-        val pool = if (bottomHalf.isNotEmpty()) bottomHalf else nonExcluded
-        return pool.maxWithOrNull(
-            compareBy<TotalCandidate> { it.hasCurrencySymbol || it.hasDecimalPart }
-                .thenBy { it.amount }
-                .thenBy { it.score }
-        )
+        val best = bestAnchored ?: run {
+            val nonExcluded = candidates.filter { it.score >= 0f }
+            val bottomHalf = nonExcluded.filter { rows[it.rowIndex].centerY / pageHeight >= 0.40f }
+            val pool = if (bottomHalf.isNotEmpty()) bottomHalf else nonExcluded
+            pool.maxWithOrNull(
+                compareBy<TotalCandidate> { it.hasCurrencySymbol || it.hasDecimalPart }
+                    .thenBy { it.amount }
+                    .thenBy { it.score }
+            )
+        } ?: return null
+
+        val rankedAmounts = linkedListOfDistinct(best.amount)
+        candidates
+            .filter { it.score >= -10f }
+            .sortedWith(compareByDescending<TotalCandidate> { it.score }.thenByDescending { it.amount })
+            .forEach { c ->
+                if (rankedAmounts.size < 4 && rankedAmounts.none { abs(it - c.amount) < 0.005 }) {
+                    rankedAmounts.add(c.amount)
+                }
+            }
+        return TotalResult(best = best, alternatives = rankedAmounts)
     }
+
+    private fun linkedListOfDistinct(first: Double): MutableList<Double> = mutableListOf(first)
 
     private data class MerchantResult(
         val name: String,

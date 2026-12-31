@@ -174,9 +174,11 @@ object InvestmentHoldingsStore {
 
     private fun readSettings(context: Context): InvestmentSettingsState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val provider = runCatching {
-            QuoteProviderId.valueOf(prefs.getString(KEY_EQUITY_PROVIDER, null) ?: QuoteProviderId.STOOQ_EOD.name)
-        }.getOrDefault(QuoteProviderId.STOOQ_EOD)
+        val rawProvider = runCatching {
+            QuoteProviderId.valueOf(prefs.getString(KEY_EQUITY_PROVIDER, null) ?: QuoteProviderId.YAHOO_FINANCE.name)
+        }.getOrDefault(QuoteProviderId.YAHOO_FINANCE)
+        // Stooq EOD endpoints now return HTTP 404 / JS PoW anti-bot pages; upgrade legacy defaults automatically.
+        val provider = if (rawProvider == QuoteProviderId.STOOQ_EOD) QuoteProviderId.YAHOO_FINANCE else rawProvider
         return InvestmentSettingsState(
             quoteSyncEnabled = prefs.getBoolean(KEY_SYNC_ENABLED, false),
             disclaimerAccepted = prefs.getBoolean(KEY_DISCLAIMER_ACCEPTED, false),

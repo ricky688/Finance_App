@@ -12,6 +12,7 @@ enum class InvestmentAssetClass {
 }
 
 enum class QuoteProviderId {
+    YAHOO_FINANCE,
     STOOQ_EOD,
     COINGECKO,
     BINANCE_PUBLIC,
@@ -76,7 +77,7 @@ data class InvestmentSymbolSuggestion(
 data class InvestmentSettingsState(
     val quoteSyncEnabled: Boolean = false,
     val disclaimerAccepted: Boolean = false,
-    val preferredEquityProvider: QuoteProviderId = QuoteProviderId.STOOQ_EOD,
+    val preferredEquityProvider: QuoteProviderId = QuoteProviderId.YAHOO_FINANCE,
     val googleFinanceInterceptionEnabled: Boolean = false,
     val hasTwelveDataKey: Boolean = false,
     val hasFinnhubKey: Boolean = false,
@@ -183,6 +184,21 @@ object SymbolNormalizer {
     fun defaultCurrencyFor(symbol: String, assetClass: InvestmentAssetClass): String = when {
         symbol.endsWith(".HK", ignoreCase = true) || assetClass == InvestmentAssetClass.HK_EQUITY -> "HKD"
         else -> "USD"
+    }
+
+    fun toYahooSymbol(canonicalSymbol: String, assetClass: InvestmentAssetClass): String? {
+        if (assetClass == InvestmentAssetClass.MANUAL) return null
+        val upper = canonicalSymbol.trim().uppercase(Locale.ROOT)
+        if (upper.isEmpty()) return null
+        return when {
+            assetClass == InvestmentAssetClass.CRYPTO ->
+                if (upper.endsWith("-USD")) upper else "$upper-USD"
+            upper.endsWith(".HK") -> {
+                val digits = upper.removeSuffix(".HK").trimStart('0').ifEmpty { "0" }.padStart(4, '0')
+                "$digits.HK"
+            }
+            else -> upper.replace('.', '-')
+        }
     }
 
     fun toStooqSymbol(canonicalSymbol: String, assetClass: InvestmentAssetClass): String? {

@@ -8,14 +8,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
@@ -29,12 +30,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.example.vibefinance.ui.components.drawCalendarFlipStampFrame
-import com.example.vibefinance.ui.components.drawRecurringFlipRollFrame
-import com.example.vibefinance.ui.home.drawReceiptPaperFrame
-import com.example.vibefinance.ui.home.drawWalletCoinFrame
+import com.example.vibefinance.theme.MotionTokens
+import com.example.vibefinance.ui.components.drawMsReceiptRollFrame
+import com.example.vibefinance.ui.components.drawRecurringScrollOverlay
+import com.example.vibefinance.ui.components.drawTodayPageFlipOverlay
+import com.example.vibefinance.ui.components.drawWalletCoinsBehindBody
+import com.example.vibefinance.ui.components.navStage
 import com.example.vibefinance.ui.preferences.LocalExperience
 import com.example.vibefinance.ui.preferences.MotionLevel
+import kotlin.math.PI
+import kotlin.math.sin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
@@ -153,26 +158,163 @@ internal fun BottomNavigationIcon(
             }
         }
     }
+    val isMsPair = filledIcon.viewportWidth == 960f
     Box(Modifier.size(24.dp).testTag("BottomNavIcon_${tab.name}")) {
-        Crossfade(
-            targetState = if (selected) filledIcon else outlinedIcon,
-            animationSpec = tween(if (motion == MotionLevel.FULL) 180 else 0),
-            label = "Bottom navigation icon fill",
-        ) { vector ->
-            val isLayeredMs = vector.viewportWidth == 960f
+        if (isMsPair) {
+            val vector = if (selected) filledIcon else outlinedIcon
+            val isAnimatedLayer = selected
             val iconInk = LocalContentColor.current
-            val iconSurface = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
-            if (tab == TabItem.RECURRING && isLayeredMs) {
+            if (tab == TabItem.RECURRING && isAnimatedLayer && vectorLayerCount(vector) >= 2) {
+                val body = remember(vector) { vectorLayer(vector, 0) }
+                val arrow = remember(vector) { vectorLayer(vector, 1) }
+                Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
+                    Icon(
+                        body,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp).drawWithCache {
+                            onDrawWithContent {
+                                drawRecurringScrollOverlay(physicalProgress.value, iconInk)
+                            }
+                        }
+                    )
+                    Icon(
+                        arrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp).graphicsLayer {
+                            val t = physicalProgress.value
+                            transformOrigin = TransformOrigin(760f / 960f, 760f / 960f)
+                            if (t > 0.001f && t < 0.999f) {
+                                val spin = MotionTokens.FancyTransitionEasing.transform(navStage(t, 0f, 0.90f))
+                                val pop = 1f + 0.08f * sin(PI * navStage(t, 0.65f, 0.33f)).toFloat()
+                                rotationZ = -360f * spin
+                                scaleX = pop
+                                scaleY = pop
+                            }
+                        }
+                    )
+                }
+            } else if (tab == TabItem.ACCOUNTS && isAnimatedLayer && vectorLayerCount(vector) >= 2) {
+                val body = remember(vector) { vectorLayer(vector, 0) }
+                val flap = remember(vector) { vectorLayer(vector, 1) }
+                Box(
+                    Modifier
+                        .size(24.dp)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .semantics { contentDescription = title }
+                ) {
+                    Spacer(
+                        Modifier.matchParentSize().drawWithCache {
+                            onDrawBehind {
+                                drawWalletCoinsBehindBody(physicalProgress.value, iconInk)
+                            }
+                        }
+                    )
+                    Icon(
+                        body,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp).graphicsLayer {
+                            val t = physicalProgress.value
+                            transformOrigin = TransformOrigin(0.5f, 840f / 960f)
+                            if (t > 0.001f && t < 0.999f) {
+                                val opening = MotionTokens.Standard.transform(navStage(t, 0f, 0.22f))
+                                val closing = MotionTokens.FancyTransitionEasing.transform(navStage(t, 0.62f, 0.32f))
+                                val open = (opening * (1f - closing)).coerceIn(0f, 1f)
+                                val impact = sin(PI * navStage(t, 0.38f, 0.16f)).toFloat() +
+                                    sin(PI * navStage(t, 0.54f, 0.18f)).toFloat()
+                                scaleY = 1f - 0.15f * open + 0.035f * impact
+                                scaleX = 1f + 0.045f * impact
+                                translationY = size.height * (48f * open + 18f * impact) / 960f
+                            }
+                        }
+                    )
+                    Icon(
+                        flap,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp).graphicsLayer {
+                            val t = physicalProgress.value
+                            transformOrigin = TransformOrigin(840f / 960f, 480f / 960f)
+                            if (t > 0.001f && t < 0.999f) {
+                                val opening = MotionTokens.Standard.transform(navStage(t, 0f, 0.22f))
+                                val closing = MotionTokens.FancyTransitionEasing.transform(navStage(t, 0.62f, 0.32f))
+                                val open = (opening * (1f - closing)).coerceIn(0f, 1f)
+                                val slide = (opening * (1f - MotionTokens.FancyTransitionEasing.transform(navStage(t, 0.68f, 0.30f)))).coerceIn(0f, 1f)
+                                val impact = sin(PI * navStage(t, 0.38f, 0.16f)).toFloat() +
+                                    sin(PI * navStage(t, 0.54f, 0.18f)).toFloat()
+                                translationX = size.width * (84f * slide) / 960f
+                                translationY = size.height * (28f * open + 14f * impact) / 960f
+                                rotationZ = -7f * slide
+                            }
+                        }
+                    )
+                }
+            } else if (tab == TabItem.HISTORY && isAnimatedLayer) {
                 Icon(
                     vector,
                     contentDescription = title,
                     modifier = Modifier.size(24.dp).drawWithCache {
+                        val paper = Path()
+                        val rtl = layoutDirection == LayoutDirection.Rtl
                         onDrawWithContent {
-                            drawRecurringFlipRollFrame(physicalProgress.value, iconInk, iconSurface)
+                            drawMsReceiptRollFrame(paper, physicalProgress.value, iconInk, rtl)
                         }
                     }
                 )
-            } else if (tab == TabItem.RECURRING) {
+            } else if (tab == TabItem.HOME && isAnimatedLayer && vectorLayerCount(vector) >= 2) {
+                val body = remember(vector) { vectorLayer(vector, 0) }
+                val dot = remember(vector) { vectorLayer(vector, 1) }
+                Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
+                    Icon(
+                        body,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                            .graphicsLayer {
+                                val t = physicalProgress.value
+                                if (t > 0.001f && t < 0.999f) {
+                                    val recoil = sin(PI * navStage(t, 0.62f, 0.28f)).toFloat()
+                                    translationY = size.height * (28f / 960f) * recoil
+                                }
+                            }
+                            .drawWithCache {
+                                onDrawWithContent {
+                                    drawTodayPageFlipOverlay(physicalProgress.value, iconInk)
+                                }
+                            }
+                    )
+                    Icon(
+                        dot,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp).graphicsLayer {
+                            val t = physicalProgress.value
+                            transformOrigin = TransformOrigin(360f / 960f, 560f / 960f)
+                            if (t > 0.001f && t < 0.999f) {
+                                if (t < 0.34f) {
+                                    val peel = MotionTokens.Standard.transform(navStage(t, 0f, 0.32f))
+                                    alpha = (1f - peel).coerceIn(0f, 1f)
+                                    translationY = -size.height * (140f / 960f) * peel
+                                    scaleY = (1f - 0.65f * peel).coerceAtLeast(0.2f)
+                                } else {
+                                    val stampDrop = MotionTokens.FancyTransitionEasing.transform(navStage(t, 0.36f, 0.38f))
+                                    val recoil = sin(PI * navStage(t, 0.62f, 0.28f)).toFloat()
+                                    alpha = navStage(t, 0.34f, 0.14f)
+                                    val s = 1.32f - 0.32f * stampDrop - 0.08f * recoil
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = -size.height * (135f / 960f) * (1f - stampDrop) +
+                                        size.height * (28f / 960f) * recoil
+                                }
+                            }
+                        }
+                    )
+                }
+            } else {
+                Icon(vector, contentDescription = title, modifier = Modifier.size(24.dp))
+            }
+        } else Crossfade(
+            targetState = if (selected) filledIcon else outlinedIcon,
+            animationSpec = tween(if (motion == MotionLevel.FULL) 180 else 0),
+            label = "Bottom navigation icon fill",
+        ) { vector ->
+            if (tab == TabItem.RECURRING) {
                 val fixed = remember(vector) { autoModeLayer(vector, arrows = false) }
                 val arrows = remember(vector) { autoModeLayer(vector, arrows = true) }
                 val arrowPivot = TransformOrigin.Center
@@ -181,16 +323,6 @@ internal fun BottomNavigationIcon(
                     transformOrigin = arrowPivot
                     rotationZ = rotation.value
                 })
-            } else if (tab == TabItem.ACCOUNTS && isLayeredMs) {
-                Icon(
-                    vector,
-                    contentDescription = title,
-                    modifier = Modifier.size(24.dp).drawWithCache {
-                        onDrawWithContent {
-                            drawWalletCoinFrame(physicalProgress.value, iconInk, iconSurface)
-                        }
-                    }
-                )
             } else if (tab == TabItem.ACCOUNTS) {
                 Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
                     listOf(roofY, baseY).forEachIndexed { index, offset ->
@@ -214,18 +346,6 @@ internal fun BottomNavigationIcon(
                             })
                     }
                 }
-            } else if (tab == TabItem.HISTORY && isLayeredMs) {
-                Icon(
-                    vector,
-                    contentDescription = title,
-                    modifier = Modifier.size(24.dp).drawWithCache {
-                        val paper = Path()
-                        val rtl = layoutDirection == LayoutDirection.Rtl
-                        onDrawWithContent {
-                            drawReceiptPaperFrame(paper, physicalProgress.value, iconInk, rtl)
-                        }
-                    }
-                )
             } else if (tab == TabItem.HISTORY) {
                 Box(Modifier.size(24.dp).semantics { contentDescription = title }) {
                     // Slice the original vector between rows, without redrawing its bullets or lines.
@@ -242,16 +362,6 @@ internal fun BottomNavigationIcon(
                         }
                     }
                 }
-            } else if (tab == TabItem.HOME && isLayeredMs) {
-                Icon(
-                    vector,
-                    contentDescription = title,
-                    modifier = Modifier.size(24.dp).drawWithCache {
-                        onDrawWithContent {
-                            drawCalendarFlipStampFrame(physicalProgress.value, iconInk, iconSurface)
-                        }
-                    }
-                )
             } else {
                 Icon(vector, contentDescription = title,
                     modifier = Modifier.size(24.dp).graphicsLayer {

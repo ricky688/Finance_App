@@ -37,6 +37,9 @@ import com.example.vibefinance.theme.MotionTokens
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -199,6 +202,10 @@ internal fun MorphingTransactionDialog(
             val window = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
             if (window != null) {
                 androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+                window.setLayout(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 @Suppress("DEPRECATION")
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
                 @Suppress("DEPRECATION")
@@ -226,14 +233,10 @@ internal fun MorphingTransactionDialog(
                                     scaleOut(com.example.vibefinance.theme.VibeMotion.defaultSpatial(), targetScale = 0.96f)) using
                                 SizeTransform(clip = false) { _, _ -> com.example.vibefinance.theme.VibeMotion.defaultSpatial() }
                         } else {
-                            val toEdit = targetState == PhoneTransactionDialogStage.EDIT
-                            val enter = slideInVertically(com.example.vibefinance.theme.VibeMotion.slowSpatial()) { h -> if (toEdit) h / 8 else -h / 8 } +
-                                fadeIn(com.example.vibefinance.theme.VibeMotion.slowEffects())
-                            val exit = slideOutVertically(com.example.vibefinance.theme.VibeMotion.slowSpatial()) { h -> if (toEdit) -h / 8 else h / 8 } +
-                                fadeOut(com.example.vibefinance.theme.VibeMotion.defaultEffects())
-                            (enter togetherWith exit).using(
-                                SizeTransform(clip = false) { _, _ -> com.example.vibefinance.theme.VibeMotion.slowSpatial() }
-                            )
+                            // Keep the outer full-size stage stationary during DETAIL <-> EDIT so
+                            // sharedTransitionBounds targets never drift/oscillate vertically on phones.
+                            fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()) togetherWith
+                                fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects())
                         }
                     },
                     label = "transactionDetailToEditOrMap"
@@ -264,7 +267,17 @@ internal fun MorphingTransactionDialog(
                                         .fillMaxWidth(0.95f)
                                         .widthIn(max = 560.dp)
                                         .padding(vertical = 24.dp)
-                                        .sharedTransitionBounds("tx-morph-dialog-card", remeasure = true)
+                                        .sharedTransitionBounds(
+                                            key = "tx-morph-dialog-card",
+                                            remeasure = true,
+                                            enter = fadeIn(com.example.vibefinance.theme.VibeMotion.defaultEffects()),
+                                            exit = fadeOut(com.example.vibefinance.theme.VibeMotion.fastEffects()),
+                                            boundsTransform = androidx.compose.animation.BoundsTransform { _, _ ->
+                                                com.example.vibefinance.theme.VibeMotion.slowEffects()
+                                            },
+                                            zIndexInOverlay = -1f,
+                                            clipShape = RoundedCornerShape(32.dp),
+                                        )
                                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
                                         .testTag("TransactionMorphDialog"),
                                     shape = RoundedCornerShape(32.dp),
@@ -327,6 +340,7 @@ internal fun TransactionDetailPage(
     val context = LocalContext.current
     var currentTx by remember(transaction) { mutableStateOf(transaction) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var viewingReceiptPhotoPath by remember { mutableStateOf<String?>(null) }
     var showPresetSheet by remember { mutableStateOf(false) }
     var showSplitSheet by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
     var showQuickMoneyBack by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
@@ -351,6 +365,7 @@ internal fun TransactionDetailPage(
     val isIncome = currentTx.amount < 0 && !isTransfer
     val isExpense = currentTx.amount >= 0 && !isTransfer
     val isReimbursement = currentTx.isReimbursement
+    var detailToolbarExpanded by remember(currentTx.id) { mutableStateOf(true) }
 
     val displayAmount = abs(currentTx.amount)
     val amountPrefix = when {
@@ -906,7 +921,7 @@ internal fun TransactionDetailPage(
                             }
                         }
 
-                        if (isExpense && !isReimbursement && linkedReimbursements.isNotEmpty()) {
+                        if (isExpense && !isReimbursement && (currentTx.isAaSplit || linkedReimbursements.isNotEmpty())) {
                             ExpenseReimbursementSummaryCard(
                                 expense = currentTx,
                                 linkedReimbursements = linkedReimbursements,
@@ -915,10 +930,20 @@ internal fun TransactionDetailPage(
                             )
                         }
 
+                        com.example.vibefinance.ui.components.ReceiptPhotoDetailCard(
+                            receiptImagePath = currentTx.receiptImagePath,
+                            onViewFull = { viewingReceiptPhotoPath = currentTx.receiptImagePath },
+                            modifier = Modifier.paneEntrance(3).fillMaxWidth()
+                        )
+
                         NotificationSourceCard(
                             transaction = currentTx,
                             accountName = accounts.firstOrNull { it.id == currentTx.accountId }?.name,
                             modifier = Modifier.paneEntrance(3).fillMaxWidth()
+                        )
+                        com.example.vibefinance.ui.components.ReceiptPhotoViewerDialog(
+                            receiptImagePath = viewingReceiptPhotoPath,
+                            onDismiss = { viewingReceiptPhotoPath = null }
                         )
 
                         if (isExpense && !isReimbursement && !currentTx.isBalanceAdjustment && currentTx.timestamp <= System.currentTimeMillis()) {
@@ -936,7 +961,13 @@ internal fun TransactionDetailPage(
                                 ) {
                                     Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
                                     Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.split_bill_action), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(
+                                        text = currentTx.aaSplitCount?.takeIf { it > 1 }?.let {
+                                            stringResource(R.string.split_bill_action_marked, it)
+                                        } ?: stringResource(R.string.split_bill_action),
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
                                 }
                                 if (onRecordReimbursement != null) {
                                     CompletePressOutlinedButton(
@@ -968,6 +999,33 @@ internal fun TransactionDetailPage(
                             }
                         }
                     }
+                    val detailScrollState = rememberScrollState()
+                    val isMinimalMotion = com.example.vibefinance.ui.preferences.LocalExperience.current.motion ==
+                        com.example.vibefinance.ui.preferences.MotionLevel.MINIMAL
+                    LaunchedEffect(detailScrollState, isMinimalMotion) {
+                        if (isMinimalMotion) {
+                            detailToolbarExpanded = true
+                            return@LaunchedEffect
+                        }
+                        var anchorScroll = detailScrollState.value
+                        androidx.compose.runtime.snapshotFlow { detailScrollState.value to detailScrollState.maxValue }
+                            .collect { (pos, _) ->
+                                when {
+                                    pos <= 24 -> {
+                                        detailToolbarExpanded = true
+                                        anchorScroll = pos
+                                    }
+                                    pos - anchorScroll > 36 && pos > 48 -> {
+                                        detailToolbarExpanded = false
+                                        anchorScroll = pos
+                                    }
+                                    anchorScroll - pos > 20 -> {
+                                        detailToolbarExpanded = true
+                                        anchorScroll = pos
+                                    }
+                                }
+                            }
+                    }
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         if (maxWidth >= 720.dp) {
                             // Wide pane: amount and map on the left, the record's fields on the right.
@@ -987,11 +1045,22 @@ internal fun TransactionDetailPage(
                                 ) { infoSection() }
                             }
                         } else {
-                            Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                    .padding(horizontal = contentHorizontalPadding).padding(top = 8.dp, bottom = 96.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
-                            ) { heroSection(); locationSection(); infoSection() }
+                            com.example.vibefinance.ui.common.ScrollBlurContainer(
+                                scrollState = detailScrollState,
+                                modifier = Modifier.fillMaxSize(),
+                                vertical = true,
+                                tagPrefix = "TransactionDetailScroll"
+                            ) { sourceModifier ->
+                                Column(
+                                    sourceModifier
+                                        .fillMaxSize()
+                                        .verticalScroll(detailScrollState)
+                                        .padding(horizontal = contentHorizontalPadding)
+                                        .padding(top = 8.dp, bottom = 96.dp)
+                                        .testTag("TransactionDetailScrollColumn"),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) { heroSection(); locationSection(); infoSection() }
+                            }
                         }
                     }
                 }
@@ -1005,6 +1074,7 @@ internal fun TransactionDetailPage(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp)
         ) {
@@ -1045,9 +1115,22 @@ internal fun TransactionDetailPage(
                     }
                 } else {
                     HorizontalFloatingToolbar(
-                        expanded = true,
+                        expanded = detailToolbarExpanded,
+                        floatingActionButton = {
+                            CompletePressButton(
+                                onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onEdit(currentTx) },
+                                shapes = AppButtonDefaults.shapes(),
+                                modifier = Modifier.testTag("DetailEditButton")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.btn_edit), fontWeight = FontWeight.Bold)
+                            }
+                        },
                         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
-                        modifier = Modifier.testTag("TransactionViewToolbar")
+                        modifier = Modifier
+                            .testTag("TransactionViewToolbar")
+                            .semantics { stateDescription = if (detailToolbarExpanded) "expanded" else "collapsed" }
                     ) {
                         IconButton(
                             onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); showDeleteConfirm = true },
@@ -1080,16 +1163,6 @@ internal fun TransactionDetailPage(
                                     )
                                 }
                             }
-                        }
-                        Spacer(Modifier.width(4.dp))
-                        CompletePressButton(
-                            onClick = { com.example.vibefinance.util.VibeHaptics.selection(view); onEdit(currentTx) },
-                            shapes = AppButtonDefaults.shapes(),
-                            modifier = Modifier.testTag("DetailEditButton")
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.btn_edit), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1270,7 +1343,19 @@ internal fun TransactionDetailPage(
             accounts = accounts,
             linkedReimbursements = linkedReimbursements,
             reimbursementResult = reimbursementResult,
-            onRecordReimbursement = onRecordReimbursement
+            onRecordReimbursement = onRecordReimbursement,
+            onSaveAaPlan = onUpdateTransaction?.let { update ->
+                { count, tip, participantsJson, customUserShare ->
+                    update(
+                        currentTx.copy(
+                            aaSplitCount = count,
+                            aaTipPercent = if (count != null) tip else 0,
+                            aaParticipantNames = if (count != null) participantsJson else null,
+                            aaUserShare = if (count != null) customUserShare else null
+                        )
+                    )
+                }
+            }
         )
     }
     if (showQuickMoneyBack && onRecordReimbursement != null) {
@@ -1305,6 +1390,7 @@ fun TransactionDetailDialog(
     val context = LocalContext.current
     var currentTx by remember(transaction) { mutableStateOf(transaction) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var viewingReceiptPhotoPath by remember { mutableStateOf<String?>(null) }
     var showPresetSheet by remember { mutableStateOf(false) }
     var showSplitSheet by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
     var showQuickMoneyBack by androidx.compose.runtime.saveable.rememberSaveable(transaction.id) { mutableStateOf(false) }
@@ -1329,6 +1415,7 @@ fun TransactionDetailDialog(
     val isIncome = currentTx.amount < 0 && !isTransfer
     val isExpense = currentTx.amount >= 0 && !isTransfer
     val isReimbursement = currentTx.isReimbursement
+    var detailToolbarExpanded by remember(currentTx.id) { mutableStateOf(true) }
 
     val displayAmount = abs(currentTx.amount)
     val amountPrefix = when {
@@ -1850,7 +1937,7 @@ fun TransactionDetailDialog(
                         }
                     }
                 }
-                if (isExpense && !isReimbursement && linkedReimbursements.isNotEmpty()) {
+                if (isExpense && !isReimbursement && (currentTx.isAaSplit || linkedReimbursements.isNotEmpty())) {
                     ExpenseReimbursementSummaryCard(
                         expense = currentTx,
                         linkedReimbursements = linkedReimbursements,
@@ -1858,10 +1945,19 @@ fun TransactionDetailDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                com.example.vibefinance.ui.components.ReceiptPhotoDetailCard(
+                    receiptImagePath = currentTx.receiptImagePath,
+                    onViewFull = { viewingReceiptPhotoPath = currentTx.receiptImagePath },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 NotificationSourceCard(
                     transaction = currentTx,
                     accountName = accounts.firstOrNull { it.id == currentTx.accountId }?.name,
                     modifier = Modifier.fillMaxWidth()
+                )
+                com.example.vibefinance.ui.components.ReceiptPhotoViewerDialog(
+                    receiptImagePath = viewingReceiptPhotoPath,
+                    onDismiss = { viewingReceiptPhotoPath = null }
                 )
                 if (isExpense && !isReimbursement && !currentTx.isBalanceAdjustment && currentTx.timestamp <= System.currentTimeMillis()) {
                     Row(
@@ -1878,7 +1974,13 @@ fun TransactionDetailDialog(
                         ) {
                             Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.split_bill_action), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(
+                                text = currentTx.aaSplitCount?.takeIf { it > 1 }?.let {
+                                    stringResource(R.string.split_bill_action_marked, it)
+                                } ?: stringResource(R.string.split_bill_action),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
                         }
                         if (onRecordReimbursement != null) {
                             CompletePressOutlinedButton(
@@ -2134,7 +2236,19 @@ fun TransactionDetailDialog(
             accounts = accounts,
             linkedReimbursements = linkedReimbursements,
             reimbursementResult = reimbursementResult,
-            onRecordReimbursement = onRecordReimbursement
+            onRecordReimbursement = onRecordReimbursement,
+            onSaveAaPlan = onUpdateTransaction?.let { update ->
+                { count, tip, participantsJson, customUserShare ->
+                    update(
+                        currentTx.copy(
+                            aaSplitCount = count,
+                            aaTipPercent = if (count != null) tip else 0,
+                            aaParticipantNames = if (count != null) participantsJson else null,
+                            aaUserShare = if (count != null) customUserShare else null
+                        )
+                    )
+                }
+            }
         )
     }
     if (showQuickMoneyBack && onRecordReimbursement != null) {
@@ -2171,13 +2285,33 @@ private fun ExpenseReimbursementSummaryCard(
             sum.add(java.math.BigDecimal.valueOf(abs(tx.amount)).setScale(2, java.math.RoundingMode.HALF_UP))
         }.toDouble()
     }
+    val aaBreakdown = remember(
+        expense.id,
+        expense.amount,
+        expense.aaSplitCount,
+        expense.aaTipPercent,
+        expense.aaUserShare,
+        expense.aaParticipantNames
+    ) {
+        calculateSavedAaBreakdown(expense)
+    }
+    val aaNamedParticipants = remember(expense.id, expense.aaParticipantNames) {
+        decodeAaParticipants(expense.aaParticipantNames)
+    }
     val originalAmt = abs(expense.amount)
     val net = originalAmt - recovered
+    val aaRemaining = aaBreakdown?.let { (it.owedToYou - recovered).coerceAtLeast(0.0) }
+    val isAaPending = aaRemaining != null && aaRemaining >= 0.005
     Surface(
         modifier = modifier.testTag("ExpenseReimbursementSummaryCard"),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f))
+        color = if (isAaPending) MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+        else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+        border = BorderStroke(
+            1.dp,
+            if (isAaPending) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
+            else MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+        )
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -2190,46 +2324,111 @@ private fun ExpenseReimbursementSummaryCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.AssignmentReturn,
+                        imageVector = if (aaBreakdown != null) Icons.Default.GroupAdd else Icons.AutoMirrored.Outlined.AssignmentReturn,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = if (isAaPending) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = stringResource(R.string.reimbursement_title),
+                        text = stringResource(if (aaBreakdown != null) R.string.split_bill_action else R.string.reimbursement_title),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = if (isAaPending) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary
                     )
                 }
                 Text(
-                    text = if (net >= -0.005) {
-                        stringResource(R.string.reimbursement_net_cost, net.coerceAtLeast(0.0))
-                    } else {
-                        stringResource(R.string.reimbursement_over_recovered, abs(net))
+                    text = when {
+                        aaBreakdown != null && isAaPending -> "${stringResource(R.string.split_bill_to_collect)} HK$${String.format(Locale.US, "%,.2f", aaRemaining)}"
+                        aaBreakdown != null -> stringResource(R.string.split_bill_badge_settled)
+                        net >= -0.005 -> stringResource(R.string.reimbursement_net_cost, net.coerceAtLeast(0.0))
+                        else -> stringResource(R.string.reimbursement_over_recovered, abs(net))
                     },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                    color = if (isAaPending) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
                 )
             }
-            Text(
-                text = stringResource(
-                    R.string.reimbursement_summary_line,
-                    originalAmt,
-                    recovered,
-                    linkedReimbursements.size
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            linkedReimbursements.take(4).forEach { rep ->
-                val accName = accounts.firstOrNull { it.id == rep.accountId }?.name ?: "#${rep.accountId}"
+            if (aaBreakdown != null) {
+                val count = expense.aaSplitCount ?: 2
+                val selfLabel = stringResource(R.string.split_bill_you)
+                val formattedNames = formatAaParticipantDisplayNames(aaNamedParticipants, selfLabel)
+                val breakdownLine = buildString {
+                    append(
+                        stringResource(
+                            if (expense.aaUserShare != null) R.string.split_bill_card_custom_breakdown
+                            else R.string.split_bill_card_breakdown,
+                            count,
+                            aaBreakdown.yourShare
+                        )
+                    )
+                    if (expense.aaTipPercent > 0) append(" (+${expense.aaTipPercent}%)")
+                    if (formattedNames.isNotBlank()) {
+                        append(" · ")
+                        append(formattedNames)
+                    }
+                }
                 Text(
-                    text = "+HK$${String.format(Locale.US, "%,.2f", abs(rep.amount))} · $accName${rep.description.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = breakdownLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                if (aaNamedParticipants.any { !it.groupId.isNullOrBlank() }) {
+                    val selfParticipant = SplitParticipant(id = "self", name = selfLabel, isSelf = true)
+                    val detailParticipants = listOf(selfParticipant) + aaNamedParticipants
+                    val detailGroups = buildSplitSeatGroups(detailParticipants, aaBreakdown)
+                    val isDarkSurface = MaterialTheme.colorScheme.surface.let {
+                        (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f
+                    }
+                    val detailPalette = com.example.vibefinance.theme.ChartColors.getFallbackPalette(isDarkSurface)
+                    val detailPrimary = MaterialTheme.colorScheme.primary
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        detailGroups.take(5).forEachIndexed { idx, grp ->
+                            val accent = if (grp.isSelfGroup) detailPrimary
+                            else detailPalette[(idx - 1).mod(detailPalette.size)]
+                            MergedContactAvatarBadge(
+                                members = grp.members,
+                                accentColor = accent,
+                                memberAccentFor = { p, mIdx ->
+                                    if (p.isSelf) detailPrimary
+                                    else resolveParticipantColor(p, detailPalette[(idx + mIdx).mod(detailPalette.size)], isDarkSurface)
+                                },
+                                size = 26.dp,
+                                isDark = isDarkSurface,
+                                showCountBadge = false
+                            )
+                        }
+                    }
+                }
+            }
+            if (linkedReimbursements.isEmpty() && aaBreakdown != null) {
+                Text(
+                    text = stringResource(R.string.split_bill_card_pending_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else if (linkedReimbursements.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.reimbursement_summary_line,
+                        recovered,
+                        aaBreakdown?.owedToYou ?: originalAmt,
+                        linkedReimbursements.size
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                linkedReimbursements.take(4).forEach { rep ->
+                    val accName = accounts.firstOrNull { it.id == rep.accountId }?.name ?: "#${rep.accountId}"
+                    Text(
+                        text = "+HK$${String.format(Locale.US, "%,.2f", abs(rep.amount))} · $accName${rep.description.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
         }
     }
@@ -2258,7 +2457,15 @@ private fun QuickMoneyBackDialog(
         )
     }
     val outstanding = remember(expense, linkedReimbursements) {
-        com.example.vibefinance.util.Reimbursements.outstanding(expense, linkedReimbursements).toDouble()
+        val aaOwed = calculateSavedAaBreakdown(expense)?.owedToYou
+        if (aaOwed != null) {
+            val recovered = linkedReimbursements.fold(java.math.BigDecimal.ZERO) { sum, tx ->
+                sum.add(java.math.BigDecimal.valueOf(abs(tx.amount)).setScale(2, java.math.RoundingMode.HALF_UP))
+            }.toDouble()
+            (aaOwed - recovered).coerceAtLeast(0.0)
+        } else {
+            com.example.vibefinance.util.Reimbursements.outstanding(expense, linkedReimbursements).toDouble()
+        }
     }
     val initialAmt = if (outstanding > 0.0) outstanding else abs(expense.amount)
     val initialNote = expense.description.ifBlank { com.example.vibefinance.ui.home.getCategoryDisplayName(expense.category) }

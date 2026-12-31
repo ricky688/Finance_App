@@ -325,6 +325,70 @@ class AssetEditorContractTest {
         assertEquals(investment.cardBgScale, request.account.cardBgScale)
     }
 
+    @Test
+    fun assetOverviewAndEditorDialog_configuresEdgeToEdgeWindow() {
+        val account = PREFILL.copy(id = 91, name = "Edge Bank", balance = 500.0)
+        var dialogWindow: android.view.Window? = null
+        rule.setContent {
+            editor = rememberAssetEditorState()
+            LaunchedEffect(Unit) {
+                editor.showOverview(account.id)
+            }
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                Box(Modifier.fillMaxSize()) {
+                    val isEditing = editor.isOpen && editor.accountId == account.id
+                    AssetOverviewDialog(
+                        account = account,
+                        transactions = emptyList(),
+                        hideAmounts = false,
+                        editing = isEditing,
+                        editor = {
+                            val v = LocalView.current
+                            SideEffect {
+                                dialogWindow = (v.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                                    ?: generateSequence(v) { it.parent as? View }
+                                        .filterIsInstance<androidx.compose.ui.window.DialogWindowProvider>()
+                                        .firstOrNull()?.window
+                            }
+                            AssetEditorScreen(
+                                draft = rememberAssetEditorDraft(
+                                    FinanceUiState(isLoading = false, accounts = listOf(account)),
+                                    editor,
+                                ),
+                                state = FinanceUiState(isLoading = false, accounts = listOf(account)),
+                                editorState = editor,
+                                onIntent = { requests += it },
+                            )
+                        },
+                        onClose = editor::closeOverview,
+                        onEdit = { editor.open(accountId = account.id) },
+                        onHistory = null,
+                    )
+                }
+            }
+        }
+        rule.onNodeWithTag("AssetOverviewDialog").assertIsDisplayed()
+        rule.onNodeWithTag("AssetOverviewEdit").performClick()
+        waitOpen(true)
+        rule.runOnIdle {
+            val window = requireNotNull(dialogWindow) { "Expected DialogWindowProvider window" }
+            assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, window.attributes.width)
+            assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, window.attributes.height)
+            assertEquals(0f, window.attributes.dimAmount, 0.001f)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                assertFalse(window.isNavigationBarContrastEnforced)
+                assertFalse(window.isStatusBarContrastEnforced)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                assertEquals(
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+                    window.attributes.layoutInDisplayCutoutMode,
+                )
+                assertEquals(0, window.attributes.fitInsetsTypes)
+            }
+        }
+    }
+
     private companion object {
         val PREFILL =
             AccountEntity(

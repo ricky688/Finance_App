@@ -74,13 +74,13 @@ internal fun rememberInstalledAppIcon(packageName: String?): Bitmap? {
 @Composable
 internal fun SubscriptionAvatar(
     packageName: String?,
-    fallbackEmoji: String?,
+    fallbackEmoji: String? = null,
     category: String,
     shape: Shape,
-    containerColor: Color,
-    iconTint: Color,
-    size: Dp = 42.dp,
-    border: BorderStroke? = null,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+    iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    size: Dp = 44.dp,
+    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
     modifier: Modifier = Modifier
 ) {
     val appIcon = rememberInstalledAppIcon(packageName)
@@ -295,8 +295,6 @@ internal fun SubscriptionAppIconEditorTrigger(
                     fallbackEmoji = fallbackEmoji,
                     category = category,
                     shape = shape,
-                    containerColor = accentColor.copy(alpha = 0.14f),
-                    iconTint = accentColor,
                     size = 44.dp
                 )
                 Surface(

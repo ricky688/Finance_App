@@ -34,6 +34,7 @@ internal class WearBudgetTransport(private val context: Context) {
         if (changed) {
             androidx.wear.tiles.TileService.getUpdater(context).requestUpdate(BudgetTileService::class.java)
             BudgetComplicationService.requestUpdate(context)
+            runCatching { BudgetGlanceWidget().triggerUpdateAll(context) }
         }
     }
 

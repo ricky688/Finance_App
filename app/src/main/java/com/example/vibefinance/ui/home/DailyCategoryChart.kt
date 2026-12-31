@@ -81,11 +81,12 @@ internal fun dailySlices(
     val start = (if (month) today.withDayOfMonth(1) else today.minusDays(6))
         .atStartOfDay(zone).toInstant().toEpochMilli()
     val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+    val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(transactions)
     return transactions.filter {
         it.timestamp in start until end && it.toAccountId == null && !it.isBalanceAdjustment &&
             !it.isExcludedFromDailyBudget && (it.amount > 0 || it.isReimbursement)
     }.groupBy { categoryAnalyticsKey(it.category) }.values.mapNotNull { rows ->
-        val net = rows.sumOf { it.amount }.coerceAtLeast(0.0)
+        val net = rows.sumOf { budgetAmounts[it] ?: it.amount }.coerceAtLeast(0.0)
         if (net <= 0.0) null else CategorySlice(rows.first().category, net, rows.count { !it.isReimbursement })
     }.sortedByDescending { it.amount }
 }

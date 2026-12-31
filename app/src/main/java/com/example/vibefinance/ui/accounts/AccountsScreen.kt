@@ -75,6 +75,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -163,6 +166,11 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.nonInteractiveScrollbar
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.graphics.asImageBitmap
@@ -383,7 +391,7 @@ private fun accountThumbnailSpec(ratio: String?, compact: Boolean): AccountThumb
     }
 
 @Composable
-private fun rememberAccountThumbnail(filePath: String?): ImageBitmap? {
+internal fun rememberAccountThumbnail(filePath: String?): ImageBitmap? {
     if (filePath.isNullOrBlank()) return null
     val context = LocalContext.current
     return key(context, filePath) {
@@ -880,6 +888,11 @@ fun AccountsScreen(
     var accountForAppPicker by remember { mutableStateOf<AccountEntity?>(null) }
     var selectedAssetFilter by rememberSaveable { mutableStateOf(AssetFilter.ALL) }
     val context = LocalContext.current
+    LaunchedEffect(context) {
+        runCatching {
+            com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.syncAllLinkedAccounts(context)
+        }
+    }
     val displayPreferences = remember(context) {
         com.example.vibefinance.util.CoordinatedPreferences.get(context, "assets_display")
     }
@@ -952,6 +965,44 @@ fun AccountsScreen(
             if (isLoading) {
                 com.example.vibefinance.ui.components.AccountsScreenSkeleton()
             } else {
+                val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                val pullRefreshScope = rememberCoroutineScope()
+                var isPullRefreshing by remember { mutableStateOf(false) }
+                val pullRefreshState = rememberPullToRefreshState()
+                PullToRefreshBox(
+                    isRefreshing = isPullRefreshing,
+                    onRefresh = {
+                        if (isPullRefreshing) return@PullToRefreshBox
+                        isPullRefreshing = true
+                        com.example.vibefinance.util.VibeHaptics.selection(hapticView)
+                        pullRefreshScope.launch {
+                            val startMs = System.currentTimeMillis()
+                            runCatching {
+                                com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.syncAllLinkedAccounts(context)
+                            }
+                            if (com.example.vibefinance.util.GoogleDriveSyncEngine.authState.value.isAuthenticated) {
+                                runCatching {
+                                    com.example.vibefinance.util.GoogleDriveSyncEngine.sync(context, silent = false)
+                                }
+                            }
+                            val elapsed = System.currentTimeMillis() - startMs
+                            if (elapsed < 450L) kotlinx.coroutines.delay(450L - elapsed)
+                            isPullRefreshing = false
+                            com.example.vibefinance.util.VibeHaptics.successConfirm(hapticView)
+                        }
+                    },
+                    state = pullRefreshState,
+                    indicator = {
+                        PullToRefreshDefaults.LoadingIndicator(
+                            state = pullRefreshState,
+                            isRefreshing = isPullRefreshing,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = topContentPadding)
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize().testTag("AssetsPullToRefresh")
+                ) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize()
@@ -961,7 +1012,7 @@ fun AccountsScreen(
                             } ?: Modifier
                         )
                         .testTag("AssetsList"),
-                    contentPadding = PaddingValues(top = topContentPadding),
+                    contentPadding = PaddingValues(top = topContentPadding, bottom = navBarBottomPadding),
                     verticalArrangement = Arrangement.Top
                 ) {
             if (!dualPane) {
@@ -1603,6 +1654,7 @@ fun AccountsScreen(
                 Spacer(modifier = Modifier.height(140.dp))
             }
         }
+        }
     }
     }
 
@@ -1635,6 +1687,7 @@ fun AccountsScreen(
             onDualPaneChanged = { assetsDualPane = it },
             placeholderContent = {
                 if (!state.isLoading) {
+                    val paneBottomPadding = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     ContentEntranceViewport(
                         Modifier.fillMaxSize().testTag("AssetsPortfolioPane"),
                         topVisibilityInset = topVisibilityInset,
@@ -1644,7 +1697,7 @@ fun AccountsScreen(
                     ) {
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .padding(top = topContentPadding, bottom = 96.dp),
+                                .padding(top = topContentPadding, bottom = paneBottomPadding),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
@@ -1673,6 +1726,7 @@ fun AccountsScreen(
         ) { id ->
           Box(Modifier.fillMaxSize()) {
             state.accounts.firstOrNull { it.id == id }?.let { account ->
+                val inspectBottomPadding = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 ContentEntranceViewport(
                     modifier = Modifier.fillMaxSize(),
                     topVisibilityInset = topVisibilityInset,
@@ -1684,7 +1738,7 @@ fun AccountsScreen(
                         Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(top = topContentPadding, bottom = 96.dp),
+                            .padding(top = topContentPadding, bottom = inspectBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         PageContentEntrance("inspect-card:${account.id}") {
@@ -1721,15 +1775,18 @@ fun AccountsScreen(
                     }
                 }
             }
-            if (editorShowing) Box(
-                Modifier.fillMaxSize().padding(top = topContentPadding, end = 16.dp, bottom = 16.dp)
-                    .testTag("AssetEditorPane")
-            ) {
+            if (editorShowing) {
+                val editorBottomInset = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                Box(
+                    Modifier.fillMaxSize().padding(top = topContentPadding, end = 16.dp, bottom = editorBottomInset)
+                        .testTag("AssetEditorPane")
+                ) {
                 if (editorPane != null) editorPane()
                 else if (renderEditor) AssetEditorHost(
                     state, editorState, onIntent, saveResult, onAccountCreated, onDismissCreate,
                     inPane = true, onViewAccountHistory = onViewAccountHistory, draft = localDraft
                 )
+                }
             }
           }
         }

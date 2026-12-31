@@ -17,7 +17,8 @@ data class ScannedReceipt(
     val currencyCode: String = "HKD",
     val receiptDateMillis: Long? = null,
     val rawText: String = "",
-    val confidence: Float = 0f
+    val confidence: Float = 0f,
+    val candidateAmounts: List<Double> = emptyList()
 )
 
 object ReceiptScannerEngine {

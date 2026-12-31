@@ -511,8 +511,14 @@ fun SettingsSheet(
                         }
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("SettingsAppearanceGroupedList")
+                            ) {
                             // Item 1: 色彩方案 (Color scheme) -> Opens AppearancePickerSheet
-                            SettingsActionCard(
+                            SettingsGroupedRowCard(
+                                isFirst = true,
+                                isLast = false,
                                 onClick = { showPaletteSheet = true },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -615,17 +621,14 @@ fun SettingsSheet(
                             }
 
                             // Item 2: 動態色彩 (Dynamic color)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        VibeHaptics.toggle(view)
-                                        viewModel.dispatch(FinanceIntent.SetDynamicColorEnabled(!state.dynamicColorEnabled))
-                                    }
+                            SettingsGroupedRowCard(
+                                isFirst = false,
+                                isLast = false,
+                                hapticToggle = true,
+                                onClick = {
+                                    viewModel.dispatch(FinanceIntent.SetDynamicColorEnabled(!state.dynamicColorEnabled))
+                                },
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(horizontal = 14.dp, vertical = 16.dp),
@@ -668,10 +671,13 @@ fun SettingsSheet(
                             }
 
                             // Item 3: 純黑深色模式 (Pure black dark mode)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                            SettingsGroupedRowCard(
+                                isFirst = false,
+                                isLast = false,
+                                hapticToggle = true,
+                                onClick = {
+                                    viewModel.dispatch(FinanceIntent.SetPureBlackDarkMode(!state.pureBlackDarkMode))
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -712,10 +718,13 @@ fun SettingsSheet(
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+                            SettingsGroupedRowCard(
+                                isFirst = false,
+                                isLast = false,
+                                hapticToggle = true,
+                                onClick = {
+                                    viewModel.dispatch(FinanceIntent.SetLaunchAnimationEnabled(!state.launchAnimationEnabled))
+                                },
                                 modifier = Modifier.fillMaxWidth().testTag("LaunchAnimationSetting")
                             ) {
                                 Row(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -745,18 +754,14 @@ fun SettingsSheet(
                                 }
                             }
 
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        VibeHaptics.toggle(view)
-                                        viewModel.dispatch(FinanceIntent.SetHapticFeedbackEnabled(!state.hapticFeedbackEnabled))
-                                    }
-                                    .testTag("HapticFeedbackSetting")
+                            SettingsGroupedRowCard(
+                                isFirst = false,
+                                isLast = true,
+                                hapticToggle = true,
+                                onClick = {
+                                    viewModel.dispatch(FinanceIntent.SetHapticFeedbackEnabled(!state.hapticFeedbackEnabled))
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("HapticFeedbackSetting")
                             ) {
                                 Row(Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(
@@ -785,6 +790,7 @@ fun SettingsSheet(
                                         }
                                     )
                                 }
+                            }
                             }
 
                             com.example.vibefinance.ui.preferences.HapticStrengthSettings(state, viewModel::dispatch)

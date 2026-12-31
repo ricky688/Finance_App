@@ -57,7 +57,30 @@ data class TransactionEntity(
     val statementCycleOffset: Int? = null, // Relative to the cycle of the original transaction date
     val notificationPackage: String? = null,
     val notificationTitle: String? = null,
-    val notificationText: String? = null
+    val notificationText: String? = null,
+    val receiptImagePath: String? = null,
+    val aaSplitCount: Int? = null, // When > 1, marks this expense as an AA split (even before any repayment arrives)
+    val aaTipPercent: Int = 0, // Optional service/tip % saved with the AA plan
+    val aaParticipantNames: String? = null, // Optional JSON array of seated participants [{id,name,presetIcon,colorIndex,customAmount}]
+    val aaUserShare: Double? = null // Optional custom amount for the user's own AA share (counted toward daily budget)
 ) {
     val isReimbursement: Boolean get() = reimbursementOf != null || isUnlinkedReimbursement
+    val isAaSplit: Boolean get() = (aaSplitCount ?: 0) > 1
+
+    /**
+     * Effective amount of this expense that belongs to the user (used for daily & period budget usage).
+     * When marked as AA, only the user's own share counts toward budget usage instead of the full bill.
+     */
+    fun effectiveAaUserShare(): Double {
+        val total = kotlin.math.abs(amount)
+        if (!isAaSplit) return total
+        val explicit = aaUserShare?.takeIf { it.isFinite() && it >= 0.0 }
+        if (explicit != null) return explicit.coerceIn(0.0, total)
+        val count = aaSplitCount?.takeIf { it in 2..20 } ?: return total
+        val totalCents = java.math.BigDecimal.valueOf(total).setScale(2, java.math.RoundingMode.HALF_UP)
+            .movePointRight(2).toLong().coerceAtLeast(0L)
+        val baseCents = totalCents / count
+        val remainder = if (totalCents % count > 0L) 1L else 0L
+        return java.math.BigDecimal.valueOf(baseCents + remainder, 2).toDouble()
+    }
 }

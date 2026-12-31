@@ -129,12 +129,28 @@ class CalendarAndInvestmentFeatureTest {
     fun symbolNormalizer_andProviderParsers_handleHkUsEtfAndCrypto() {
         assertEquals("0700.HK" to InvestmentAssetClass.HK_EQUITY, SymbolNormalizer.normalize("700"))
         assertEquals("0700.HK" to InvestmentAssetClass.HK_EQUITY, SymbolNormalizer.normalize("00700.hk"))
+        assertEquals("0700.HK", SymbolNormalizer.toYahooSymbol("0700.HK", InvestmentAssetClass.HK_EQUITY))
+        assertEquals("BRK-B", SymbolNormalizer.toYahooSymbol("BRK.B", InvestmentAssetClass.US_EQUITY))
+        assertEquals("AAPL", SymbolNormalizer.toYahooSymbol("AAPL", InvestmentAssetClass.US_EQUITY))
         assertEquals("700.hk", SymbolNormalizer.toStooqSymbol("0700.HK", InvestmentAssetClass.HK_EQUITY))
         assertEquals("aapl.us", SymbolNormalizer.toStooqSymbol("AAPL", InvestmentAssetClass.US_EQUITY))
         assertEquals("0700:HKEX", SymbolNormalizer.toTwelveDataQuery("0700.HK", InvestmentAssetClass.HK_EQUITY))
         assertEquals("bitcoin", SymbolNormalizer.toCoinGeckoId("BTC"))
 
         val now = 1_700_000_000_000L
+        val yahooUsJson = """{"chart":{"result":[{"meta":{"currency":"USD","symbol":"AAPL","regularMarketPrice":344.28,"chartPreviousClose":340.0,"regularMarketTime":1798500000}}]}}"""
+        val yahooUs = InvestmentQuoteRepository.parseYahooChartJson("AAPL", InvestmentAssetClass.US_EQUITY, yahooUsJson, now)
+        assertEquals(344.28, yahooUs.unitPrice, 0.001)
+        assertEquals("USD", yahooUs.quoteCurrency)
+        assertEquals(QuoteProviderId.YAHOO_FINANCE, yahooUs.provider)
+        assertEquals(((344.28 - 340.0) / 340.0) * 100.0, yahooUs.changePercent!!, 0.01)
+
+        val yahooHkJson = """{"chart":{"result":[{"meta":{"currency":"HKD","symbol":"0700.HK","regularMarketPrice":351.80,"chartPreviousClose":350.0,"regularMarketTime":1798500000}}]}}"""
+        val yahooHk = InvestmentQuoteRepository.parseYahooChartJson("0700.HK", InvestmentAssetClass.HK_EQUITY, yahooHkJson, now)
+        assertEquals(351.80, yahooHk.unitPrice, 0.001)
+        assertEquals("HKD", yahooHk.quoteCurrency)
+        assertEquals(QuoteProviderId.YAHOO_FINANCE, yahooHk.provider)
+
         val stooqCsv = "Symbol,Date,Time,Open,High,Low,Close,Volume\n700.HK,2026-12-05,16:08:00,400.0,415.0,398.0,412.6,12000000"
         val stooqQuote = InvestmentQuoteRepository.parseStooqCsv("0700.HK", InvestmentAssetClass.HK_EQUITY, stooqCsv, now)
         assertEquals(412.6, stooqQuote.unitPrice, 0.001)
@@ -271,5 +287,31 @@ class CalendarAndInvestmentFeatureTest {
         assertNotNull(implied)
         assertEquals(83.70, implied!!, 0.0001)
         assertNull(com.example.vibefinance.ui.accounts.computeImpliedUnitPrice(8370.0, 0.0))
+
+        // Auto-sync runs for linked holdings unless the user explicitly opted out after accepting disclaimer.
+        assertFalse(
+            com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.shouldAutoSync(
+                com.example.vibefinance.data.investment.InvestmentSettingsState(),
+                emptyList(),
+            )
+        )
+        assertTrue(
+            com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.shouldAutoSync(
+                com.example.vibefinance.data.investment.InvestmentSettingsState(quoteSyncEnabled = false, disclaimerAccepted = false),
+                listOf(holding),
+            )
+        )
+        assertFalse(
+            com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.shouldAutoSync(
+                com.example.vibefinance.data.investment.InvestmentSettingsState(quoteSyncEnabled = false, disclaimerAccepted = true),
+                listOf(holding),
+            )
+        )
+        assertTrue(
+            com.example.vibefinance.data.investment.InvestmentQuoteSyncEngine.shouldAutoSync(
+                com.example.vibefinance.data.investment.InvestmentSettingsState(quoteSyncEnabled = true, disclaimerAccepted = true),
+                listOf(holding),
+            )
+        )
     }
 }

@@ -102,16 +102,20 @@ internal fun StatementCycleSheet(
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.statement_cycle_title), style = MaterialTheme.typography.titleLarge)
             Text(account.nickname?.takeIf { it.isNotBlank() } ?: account.name, style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                periods.forEachIndexed { index, label ->
-                    FilterChip(selected = period == index - 1, onClick = {
-                        if (period != index - 1) {
-                            VibeHaptics.selection(view)
-                            period = index - 1
-                        }
-                    }, label = { Text(stringResource(label), maxLines = 1, softWrap = false) })
-                }
-            }
+            com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup(
+                items = periods,
+                selectedIndex = (period + 1).coerceIn(0, periods.lastIndex),
+                onItemSelected = { index ->
+                    val nextPeriod = index - 1
+                    if (period != nextPeriod) {
+                        VibeHaptics.selection(view)
+                        period = nextPeriod
+                    }
+                },
+                compact = true,
+                labelProvider = { labelRes -> stringResource(labelRes) },
+                modifier = Modifier.fillMaxWidth().testTag("StatementCyclePeriodGroup")
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { VibeHaptics.selection(view); period-- }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.statement_cycle_previous))

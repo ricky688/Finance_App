@@ -21,12 +21,13 @@ internal fun spendingTrendDays(
 ): List<SpendingTrendDay> {
     val daily = days.associateWith { 0.0 }.toMutableMap()
     val nonDaily = days.associateWith { 0.0 }.toMutableMap()
+    val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(transactions)
     transactions.forEach { tx ->
         if (tx.toAccountId != null || tx.isBalanceAdjustment || !tx.amount.isFinite() || (tx.amount <= 0 && !tx.isReimbursement)) return@forEach
         val date = Instant.ofEpochMilli(tx.timestamp).atZone(zone).toLocalDate()
         if (date !in daily) return@forEach
         val target = if (tx.isExcludedFromDailyBudget) nonDaily else daily
-        target[date] = target.getValue(date) + tx.amount
+        target[date] = target.getValue(date) + (budgetAmounts[tx] ?: tx.amount)
     }
     return days.map { SpendingTrendDay(it, daily.getValue(it).coerceAtLeast(0.0), nonDaily.getValue(it).coerceAtLeast(0.0)) }
 }

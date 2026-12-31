@@ -10,6 +10,7 @@ data class MergeResult(
 )
 
 object SyncMergeEngine {
+    private const val SUBSCRIPTION_DELETIONS = "subscriptionDeletions"
 
     /**
      * Merges local and remote database snapshots.
@@ -31,9 +32,7 @@ object SyncMergeEngine {
         val (mergedBudgets, budLocalChanged, budRemoteChanged) = mergeBudgets(localBudgets, remoteBudgets)
         merged.put("budgets", mergedBudgets)
 
-        val localSubs = local.optJSONArray("subscriptions") ?: JSONArray()
-        val remoteSubs = remote.optJSONArray("subscriptions") ?: JSONArray()
-        val (mergedSubs, subsLocalChanged, subsRemoteChanged) = mergeSubscriptions(localSubs, remoteSubs)
+        val (mergedSubs, subsLocalChanged, subsRemoteChanged) = mergeSubscriptions(local, remote, merged)
         merged.put("subscriptions", mergedSubs)
 
         val localLimits = local.optJSONObject("categoryLimits") ?: JSONObject()
@@ -51,7 +50,7 @@ object SyncMergeEngine {
         // Keep highest generator IDs
         val maxTxId = findMaxId(mergedTx)
         val maxAccId = findMaxId(mergedAcc)
-        val maxSubId = findMaxId(mergedSubs)
+        val maxSubId = maxOf(findMaxId(mergedSubs), readSubscriptionDeletions(merged).keys.maxOrNull() ?: 0L)
         merged.put("nextTransactionId", maxOf(maxTxId + 1, local.optLong("nextTransactionId"), remote.optLong("nextTransactionId")))
         merged.put("nextAccountId", maxOf(maxAccId + 1, local.optLong("nextAccountId"), remote.optLong("nextAccountId")))
         merged.put("nextSubscriptionId", maxOf(maxSubId + 1, local.optLong("nextSubscriptionId"), remote.optLong("nextSubscriptionId")))
@@ -357,42 +356,86 @@ object SyncMergeEngine {
         return Triple(res, localChanged, remoteChanged)
     }
 
-    private fun mergeSubscriptions(local: JSONArray, remote: JSONArray): Triple<JSONArray, Boolean, Boolean> {
+    private fun readSubscriptionDeletions(root: JSONObject): Map<Long, Long> {
+        val obj = root.optJSONObject(SUBSCRIPTION_DELETIONS) ?: return emptyMap()
+        val result = mutableMapOf<Long, Long>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val id = k.toLongOrNull() ?: continue
+            val at = obj.optLong(k, 0L)
+            if (id > 0L && at > 0L) {
+                result[id] = at
+            }
+        }
+        return result
+    }
+
+    private fun mergeSubscriptions(
+        localRoot: JSONObject,
+        remoteRoot: JSONObject,
+        mergedRoot: JSONObject
+    ): Triple<JSONArray, Boolean, Boolean> {
+        val local = localRoot.optJSONArray("subscriptions") ?: JSONArray()
+        val remote = remoteRoot.optJSONArray("subscriptions") ?: JSONArray()
+        val localDeletions = readSubscriptionDeletions(localRoot)
+        val remoteDeletions = readSubscriptionDeletions(remoteRoot)
+        val mergedDeletions = localDeletions.toMutableMap()
+        remoteDeletions.forEach { (id, at) ->
+            mergedDeletions[id] = maxOf(at, mergedDeletions.getOrDefault(id, 0L))
+        }
+
+        val localMap = mutableMapOf<Long, JSONObject>()
+        val remoteMap = mutableMapOf<Long, JSONObject>()
         val mergedMap = mutableMapOf<Long, JSONObject>()
-        var localChanged = false
-        var remoteChanged = false
+        val chosenFromRemote = mutableSetOf<Long>()
+        val chosenFromLocal = mutableSetOf<Long>()
 
         for (i in 0 until local.length()) {
             val s = local.getJSONObject(i)
-            mergedMap[s.optLong("id")] = s
+            val id = s.optLong("id")
+            localMap[id] = s
+            mergedMap[id] = s
         }
 
         for (i in 0 until remote.length()) {
             val s = remote.getJSONObject(i)
             val id = s.optLong("id")
+            remoteMap[id] = s
             val existing = mergedMap[id]
             if (existing == null) {
                 mergedMap[id] = s
-                localChanged = true
+                chosenFromRemote += id
             } else {
                 val localUpdated = existing.optLong("updatedAt", 0L)
                 val remoteUpdated = s.optLong("updatedAt", 0L)
                 if (remoteUpdated > localUpdated) {
                     mergedMap[id] = s
-                    localChanged = true
+                    chosenFromRemote += id
                 } else if (localUpdated > remoteUpdated) {
-                    remoteChanged = true
+                    chosenFromLocal += id
                 }
             }
         }
 
-        val remoteIds = (0 until remote.length()).map { remote.getJSONObject(it).optLong("id") }.toSet()
-        if (mergedMap.keys.any { it !in remoteIds }) {
-            remoteChanged = true
+        mergedMap.entries.removeAll { (id, sub) ->
+            val deletedAt = mergedDeletions[id] ?: return@removeAll false
+            deletedAt >= sub.optLong("updatedAt", 0L)
         }
 
+        val deletionsJson = JSONObject()
+        mergedDeletions.forEach { (id, at) -> deletionsJson.put(id.toString(), at) }
+        mergedRoot.put(SUBSCRIPTION_DELETIONS, deletionsJson)
+
+        val localChanged = localDeletions != mergedDeletions ||
+            localMap.keys != mergedMap.keys ||
+            mergedMap.keys.any { it in chosenFromRemote }
+        val remoteChanged = remoteDeletions != mergedDeletions ||
+            remoteMap.keys != mergedMap.keys ||
+            mergedMap.keys.any { it in chosenFromLocal }
+
         val res = JSONArray()
-        mergedMap.values.forEach { res.put(it) }
+        mergedMap.values.forEach { res.put(JSONObject(it.toString())) }
         return Triple(res, localChanged, remoteChanged)
     }
 

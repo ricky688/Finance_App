@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -137,6 +138,167 @@ class SplitAmountMoneyBackTest {
             assertEquals(1, recorded.size)
             assertEquals(200.0, recorded.single().first, 0.001)
             assertEquals(1L, recorded.single().second)
+        }
+    }
+
+    @Test
+    fun markExpenseAsAaFirstWithoutRecordingPaymentAndShowPendingSummaryCard() {
+        var savedCount: Int? = null
+        var savedTip = -1
+        var recordedPayment = false
+        var dismissed = false
+
+        rule.setContent {
+            CompositionLocalProvider(LocalExperience provides ExperiencePreferences(motion = MotionLevel.REDUCED)) {
+                MaterialTheme {
+                    SplitAmountSheet(
+                        transaction = expense788,
+                        onDismiss = { dismissed = true },
+                        accounts = accounts,
+                        linkedReimbursements = emptyList(),
+                        onRecordReimbursement = { _, _, _, _ -> recordedPayment = true },
+                        onSaveAaPlan = { count, tip, _, _ ->
+                            savedCount = count
+                            savedTip = tip
+                        }
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("SplitPeopleCount_3").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitSaveAaMarkButton").performScrollTo().assertIsEnabled().performClick()
+
+        rule.runOnIdle {
+            assertEquals(3, savedCount)
+            assertEquals(0, savedTip)
+            assertEquals(false, recordedPayment)
+            assertTrue(dismissed)
+        }
+    }
+
+    @Test
+    fun addManualFriendWithPresetAvatarIconAndColor() {
+        var savedJson: String? = null
+        rule.setContent {
+            CompositionLocalProvider(LocalExperience provides ExperiencePreferences(motion = MotionLevel.REDUCED)) {
+                MaterialTheme {
+                    SplitAmountSheet(
+                        transaction = expense788,
+                        onDismiss = {},
+                        accounts = accounts,
+                        linkedReimbursements = emptyList(),
+                        onSaveAaPlan = { _, _, json, _ -> savedJson = json }
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("SplitAddPersonButton").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitAvatarNameField").performTextReplacement("Momo")
+        rule.onNodeWithTag("SplitPresetIcon_🦊").performClick()
+        rule.onNodeWithTag("SplitAvatarColor_3").performClick()
+        rule.onNodeWithTag("SplitAvatarSaveButton").performClick()
+
+        rule.onNodeWithTag("SplitSaveAaMarkButton").performScrollTo().performClick()
+        rule.runOnIdle {
+            val decoded = decodeAaParticipants(savedJson)
+            assertEquals(1, decoded.size)
+            assertEquals("Momo", decoded.single().name)
+            assertEquals("🦊", decoded.single().presetIcon)
+            assertEquals(3, decoded.single().colorIndex)
+        }
+    }
+
+    @Test
+    fun customAmountSplitSavesCustomUserShareAndPerFriendShares() {
+        var savedUserShare: Double? = null
+        var savedJson: String? = null
+
+        rule.setContent {
+            CompositionLocalProvider(LocalExperience provides ExperiencePreferences(motion = MotionLevel.REDUCED)) {
+                MaterialTheme {
+                    SplitAmountSheet(
+                        transaction = expense788,
+                        onDismiss = {},
+                        accounts = accounts,
+                        linkedReimbursements = emptyList(),
+                        onSaveAaPlan = { _, _, json, userShare ->
+                            savedJson = json
+                            savedUserShare = userShare
+                        }
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("SplitPeopleCount_3").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitModeCustomChip").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitCustomAmount_self").performScrollTo().performTextReplacement("188.00")
+        rule.onNodeWithTag("SplitCustomAmount_guest:1").performScrollTo().performTextReplacement("350.00")
+        rule.onNodeWithTag("SplitCustomAmount_guest:2").performScrollTo().performTextReplacement("250.00")
+        rule.onNodeWithTag("SplitSaveAaMarkButton").performScrollTo().performClick()
+
+        rule.runOnIdle {
+            assertEquals(188.0, savedUserShare!!, 0.001)
+            val decoded = decodeAaParticipants(savedJson)
+            assertEquals(2, decoded.size)
+            assertEquals(350.0, decoded.first { it.id == "guest:1" }.customAmount!!, 0.001)
+            assertEquals(250.0, decoded.first { it.id == "guest:2" }.customAmount!!, 0.001)
+        }
+    }
+
+    @Test
+    fun groupingTwoContactsMergesPayerAndPrefillsCombinedTwoPersonShare() {
+        var savedCount: Int? = null
+        var savedJson: String? = null
+        var recordedAmount: Double? = null
+        val dinner400 = expense788.copy(id = 400L, amount = 400.0, description = "Group Dinner")
+
+        rule.setContent {
+            CompositionLocalProvider(LocalExperience provides ExperiencePreferences(motion = MotionLevel.REDUCED)) {
+                MaterialTheme {
+                    SplitAmountSheet(
+                        transaction = dinner400,
+                        onDismiss = {},
+                        accounts = accounts,
+                        linkedReimbursements = emptyList(),
+                        onRecordReimbursement = { _, amount, _, _ -> recordedAmount = amount },
+                        onSaveAaPlan = { count, _, json, _ ->
+                            savedCount = count
+                            savedJson = json
+                        }
+                    )
+                }
+            }
+        }
+
+        // 4 people ($100 each): merge guest:1 + guest:2 -> still 4 people total, merged payer owes $200
+        rule.onNodeWithTag("SplitPeopleCount_4").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitMergeGroupButton").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitGroupPick_guest:1").performClick()
+        rule.onNodeWithTag("SplitGroupPick_guest:2").performClick()
+        rule.onNodeWithTag("SplitGroupConfirmButton").performClick()
+
+        // Selecting the merged group chip in Money Back must prefill $200.00 (2 shares out of 4)
+        rule.onNode(
+            androidx.compose.ui.test.SemanticsMatcher("merged payer chip") { node ->
+                val tag = node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+                tag != null && tag.startsWith("SplitPayerChip_group:")
+            }
+        ).performScrollTo().performClick()
+
+        rule.onNodeWithTag("SplitRecordReimbursementButton").performScrollTo().performClick()
+        rule.onNodeWithTag("SplitSaveAaMarkButton").performScrollTo().performClick()
+
+        rule.runOnIdle {
+            assertEquals(200.0, recordedAmount!!, 0.001)
+            assertEquals(4, savedCount)
+            val decoded = decodeAaParticipants(savedJson)
+            val g1 = decoded.first { it.id == "guest:1" }.groupId
+            val g2 = decoded.first { it.id == "guest:2" }.groupId
+            assertEquals(g1, g2)
+            assert(g1 != null && g1.isNotBlank())
         }
     }
 }

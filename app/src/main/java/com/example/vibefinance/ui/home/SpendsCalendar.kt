@@ -455,11 +455,12 @@ fun SpendsCalendar(
 
     val daySpending = remember(state.transactions, startLocal, endLocal) {
         val map = mutableMapOf<LocalDate, Double>()
+        val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(state.transactions)
         state.transactions.forEach { tx ->
             if (tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && (tx.amount > 0 || tx.isReimbursement)) {
                 val date = Instant.ofEpochMilli(tx.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
                 if (!date.isBefore(startLocal) && !date.isAfter(endLocal)) {
-                    map[date] = (map[date] ?: 0.0) + tx.amount
+                    map[date] = (map[date] ?: 0.0) + (budgetAmounts[tx] ?: tx.amount)
                 }
             }
         }
@@ -708,7 +709,10 @@ fun SpendsCalendar(
                 txDate == date && tx.toAccountId == null && !tx.isExcludedFromDailyBudget && !tx.isBalanceAdjustment && (tx.amount > 0 || tx.isReimbursement)
             }
         }
-        val dateSpent = remember(dayTxList) { dayTxList.sumOf { it.amount }.coerceAtLeast(0.0) }
+        val dateSpent = remember(state.transactions, dayTxList) {
+            val budgetAmounts = com.example.vibefinance.util.Reimbursements.effectiveBudgetAmounts(state.transactions)
+            dayTxList.sumOf { budgetAmounts[it] ?: it.amount }.coerceAtLeast(0.0)
+        }
         val sheetState = rememberModalBottomSheetState()
         val dismissDetails = rememberSheetDismissAction(sheetState)
 

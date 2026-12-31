@@ -276,3 +276,11 @@ fun AdaptiveContainer(
 - **Official M3E 1.5.0+ Components:** See [m3e-1.5-components.md](./references/m3e-1.5-components.md) for `MaterialExpressiveTheme`, `MotionScheme.expressive()`, `FloatingToolbar`, `SplitButtonLayout`, `ToggleFloatingActionButton`, `ButtonGroup`, and `LoadingIndicator`.
 - **Tactile & Interactive Recipes:** See [expressive-interactions.md](./references/expressive-interactions.md) for Elastic Neighbor-Push rows, Morphing Icon Buttons, Wavy Sliders, Expressive Segmented Settings tiles, and Staggered Pill-Capsule Bar Chart Entrances.
 - **Semantic Icon Animations, Waves & Unexpected-Place Motion:** See [semantic-icons-and-waves.md](./references/semantic-icons-and-waves.md) for Material Symbols Outlined (`FILL 0` / `FILL 1`) multi-path vector layer animations, `evenOdd` cutout rules, single-clock diagonal heatmap ripples, two-phase curve-riding sparklines, and pure M3 chart color-role pairings.
+
+### Verbatim Vector Micro-Story Pattern
+- Render the real static `Icon(...)` via `drawWithContent` + `CompositingStrategy.Offscreen`, animating clipped sub-regions (`clipRect` + `withTransform`) while keeping secondary sparks/ripples at `0f` alpha at both endpoints (`t = 0`, `t = 1`). Always guard with an instrumentation pixel-diff test (`0 px` diff at rest and post-settle, `> 0 px` mid-motion).
+
+### Shared-Element Dialog / Pane Anti-Shake Checklist
+1. Outer `AnimatedContent` between shared stages uses pure effects fades (no parent slide/scale/size transform that shifts target coordinates mid-flight).
+2. Outer morphing container uses `remeasure = true` with critically damped `VibeMotion.slowEffects()`, `zIndexInOverlay = -1f`, and matching `clipShape`.
+3. No inner `animateContentSize` fighting `RemeasureToBounds` on the same compact surface.

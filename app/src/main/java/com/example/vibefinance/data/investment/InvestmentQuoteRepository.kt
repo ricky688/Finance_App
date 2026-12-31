@@ -66,11 +66,11 @@ class InvestmentQuoteRepository(
         val requiresKey = provider == QuoteProviderId.TWELVE_DATA || provider == QuoteProviderId.FINNHUB
         val apiKey = if (requiresKey) apiKeyLookup(provider) else null
         if (requiresKey && apiKey.isNullOrBlank()) {
-            // Fall back smoothly to keyless Stooq if user picked BYOK without entering a key yet.
+            // Fall back smoothly to keyless Yahoo Finance / CoinGecko if user picked BYOK without entering a key yet.
             val fallbackProvider = if (assetClass == InvestmentAssetClass.CRYPTO) {
                 QuoteProviderId.COINGECKO
             } else {
-                QuoteProviderId.STOOQ_EOD
+                QuoteProviderId.YAHOO_FINANCE
             }
             return@withContext fetchAndCache(sym, assetClass, fallbackProvider, null, cached, requiresApiKey = true)
         }
@@ -143,12 +143,21 @@ class InvestmentQuoteRepository(
             InvestmentQuoteResult(cached, rateLimited = true, requiresApiKey = requiresApiKey)
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()
-            if (provider == QuoteProviderId.COINGECKO) {
-                runCatching {
-                    val binanceQuote = fetchBinanceCrypto(sym, clock())
-                    cacheLock.withLock { runCatching { writeCache(binanceQuote) } }
-                    updateInMemory(binanceQuote)
-                    return InvestmentQuoteResult(binanceQuote)
+            if (customFetch == null) {
+                if (provider == QuoteProviderId.COINGECKO) {
+                    runCatching {
+                        val binanceQuote = fetchBinanceCrypto(sym, clock())
+                        cacheLock.withLock { runCatching { writeCache(binanceQuote) } }
+                        updateInMemory(binanceQuote)
+                        return InvestmentQuoteResult(binanceQuote)
+                    }
+                } else if (provider != QuoteProviderId.YAHOO_FINANCE && assetClass != InvestmentAssetClass.CRYPTO) {
+                    runCatching {
+                        val yahooQuote = fetchYahooFinanceChart(sym, assetClass, clock())
+                        cacheLock.withLock { runCatching { writeCache(yahooQuote) } }
+                        updateInMemory(yahooQuote)
+                        return InvestmentQuoteResult(yahooQuote, requiresApiKey = requiresApiKey)
+                    }
                 }
             }
             InvestmentQuoteResult(cached, offline = true, requiresApiKey = requiresApiKey)
@@ -159,8 +168,8 @@ class InvestmentQuoteRepository(
         if (assetClass == InvestmentAssetClass.CRYPTO) return QuoteProviderId.COINGECKO
         val preferred = preferredEquityProvider()
         if (preferred == QuoteProviderId.FINNHUB && symbol.endsWith(".HK", ignoreCase = true)) {
-            // Finnhub free tier does not cover HKEX; fall back cleanly to Stooq EOD.
-            return QuoteProviderId.STOOQ_EOD
+            // Finnhub free tier does not cover HKEX; fall back cleanly to keyless Yahoo Finance.
+            return QuoteProviderId.YAHOO_FINANCE
         }
         return preferred
     }
@@ -224,7 +233,7 @@ class InvestmentQuoteRepository(
         private const val DAY_MILLIS = 86_400_000L
         private const val REFRESH_MILLIS = 15 * 60_000L
         private const val MAX_CACHE_AGE_MILLIS = 7 * DAY_MILLIS
-        private const val MAX_RESPONSE_BYTES = 32_768
+        private const val MAX_RESPONSE_BYTES = 65_536
 
         @Volatile
         private var instance: InvestmentQuoteRepository? = null
@@ -277,12 +286,67 @@ class InvestmentQuoteRepository(
             apiKey: String?,
             nowMillis: Long,
         ): InvestmentQuote = when (provider) {
+            QuoteProviderId.YAHOO_FINANCE -> fetchYahooFinanceChart(canonicalSymbol, assetClass, nowMillis)
             QuoteProviderId.STOOQ_EOD -> fetchStooqEod(canonicalSymbol, assetClass, nowMillis)
             QuoteProviderId.COINGECKO -> fetchCoinGeckoCrypto(canonicalSymbol, nowMillis)
             QuoteProviderId.BINANCE_PUBLIC -> fetchBinanceCrypto(canonicalSymbol, nowMillis)
             QuoteProviderId.TWELVE_DATA -> fetchTwelveData(canonicalSymbol, assetClass, requireNotNull(apiKey), nowMillis)
             QuoteProviderId.FINNHUB -> fetchFinnhub(canonicalSymbol, assetClass, requireNotNull(apiKey), nowMillis)
             else -> throw IOException("Unsupported network provider: $provider")
+        }
+
+        private fun fetchYahooFinanceChart(
+            canonicalSymbol: String,
+            assetClass: InvestmentAssetClass,
+            nowMillis: Long,
+        ): InvestmentQuote {
+            val yahooSym = SymbolNormalizer.toYahooSymbol(canonicalSymbol, assetClass)
+                ?: throw IOException("Symbol not supported on Yahoo Finance")
+            val encoded = URLEncoder.encode(yahooSym, "UTF-8")
+            val primaryUrl = "https://query1.finance.yahoo.com/v8/finance/chart/$encoded?interval=1d&range=5d"
+            val fallbackUrl = "https://query2.finance.yahoo.com/v8/finance/chart/$encoded?interval=1d&range=5d"
+            val text = try {
+                httpGetText(primaryUrl)
+            } catch (e: RateLimitedException) {
+                throw e
+            } catch (_: Exception) {
+                httpGetText(fallbackUrl)
+            }
+            return parseYahooChartJson(canonicalSymbol, assetClass, text, nowMillis)
+        }
+
+        internal fun parseYahooChartJson(
+            canonicalSymbol: String,
+            assetClass: InvestmentAssetClass,
+            text: String,
+            nowMillis: Long,
+        ): InvestmentQuote {
+            val chart = JSONObject(text).optJSONObject("chart")
+                ?: throw IOException("Yahoo chart missing root")
+            val results = chart.optJSONArray("result")
+            val first = results?.optJSONObject(0) ?: throw IOException("Yahoo chart empty result")
+            val meta = first.optJSONObject("meta") ?: throw IOException("Yahoo chart missing meta")
+            val price = meta.optDouble("regularMarketPrice", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                ?: meta.optDouble("chartPreviousClose", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                ?: throw IOException("Yahoo chart missing valid price")
+            val prevClose = meta.optDouble("chartPreviousClose", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                ?: meta.optDouble("previousClose", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+            val changePct = if (prevClose != null) ((price - prevClose) / prevClose) * 100.0 else null
+            val rawCurrency = meta.optString("currency", "").trim().uppercase(Locale.ROOT)
+            val currency = if (rawCurrency.length == 3) rawCurrency else SymbolNormalizer.defaultCurrencyFor(canonicalSymbol, assetClass)
+            val marketTimeSec = meta.optLong("regularMarketTime", 0L)
+            val quoteDate = if (marketTimeSec > 0L) isoDate(marketTimeSec * 1000L) else isoDate(nowMillis)
+            return InvestmentQuote(
+                canonicalSymbol = canonicalSymbol,
+                assetClass = assetClass,
+                unitPrice = price,
+                quoteCurrency = currency,
+                quoteDate = quoteDate,
+                fetchedAtMillis = nowMillis,
+                provider = QuoteProviderId.YAHOO_FINANCE,
+                isDelayedOrEod = true,
+                changePercent = changePct,
+            )
         }
 
         private fun fetchStooqEod(

@@ -63,6 +63,7 @@ class AddTransactionBentoUnitTest {
             evaluated.value = true
             description.value = "Dinner split 🍜"
             currency.value = "USD"
+            receiptImagePath.value = "receipt_photos/sample.jpg"
         }
 
         // Save
@@ -70,7 +71,7 @@ class AddTransactionBentoUnitTest {
             mockSaverScope().save(original)
         } as List<*>
         assertNotNull(saved)
-        assertEquals(7, saved.size)
+        assertEquals(8, saved.size)
         assertEquals("TRANSFER", saved[0])
         assertEquals("150.50", saved[1])
         assertEquals(true, saved[2])
@@ -78,6 +79,7 @@ class AddTransactionBentoUnitTest {
         assertEquals("USD", saved[4])
         assertEquals(5L, saved[5])
         assertEquals(8L, saved[6])
+        assertEquals("receipt_photos/sample.jpg", saved[7])
 
         // Restore
         val restored = AddTransactionDraft.Saver.restore(saved)
@@ -89,6 +91,7 @@ class AddTransactionBentoUnitTest {
         assertEquals("USD", restored.currency.value)
         assertEquals(5L, restored.sourceAccountId.value)
         assertEquals(8L, restored.destinationAccountId.value)
+        assertEquals("receipt_photos/sample.jpg", restored.receiptImagePath.value)
     }
 
     @Test

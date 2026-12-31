@@ -202,6 +202,9 @@ fun VibeFinanceTheme(
                 SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
             }
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            activity?.window?.isNavigationBarContrastEnforced = false
+        }
     }
 
     CompositionLocalProvider(

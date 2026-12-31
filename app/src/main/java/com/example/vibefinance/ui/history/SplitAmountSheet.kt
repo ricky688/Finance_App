@@ -6,15 +6,15 @@ import com.example.vibefinance.ui.components.CompletePressTextButton
 import com.example.vibefinance.ui.components.postPressIconBounce
 import com.example.vibefinance.ui.common.horizontalFadingEdge
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.GroupWork
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
@@ -141,7 +142,11 @@ data class SplitParticipant(
     val id: String,
     val name: String,
     val photoPath: String? = null,
-    val isSelf: Boolean = false
+    val isSelf: Boolean = false,
+    val presetIcon: String? = null,
+    val colorIndex: Int? = null,
+    val customAmount: Double? = null,
+    val groupId: String? = null
 )
 
 data class SplitBreakdown(
@@ -211,8 +216,201 @@ internal fun suggestRoundUpTargets(expectedAmount: Double): List<Double> {
     return out.toList()
 }
 
+/**
+ * Computes a custom-amount split where each participant pays a user-specified amount.
+ * [owedToYou] sums all non-self participants' custom amounts (or falls back to total - yourShare
+ * when no friend custom amounts were entered).
+ */
+fun calculateCustomSplitShares(
+    baseAmount: Double,
+    tipPercent: Int,
+    participantIds: List<String>,
+    customAmounts: Map<String, Double>
+): SplitBreakdown {
+    if (!baseAmount.isFinite() || baseAmount <= 0.0 || participantIds.isEmpty()) {
+        return SplitBreakdown(0.0, 0.0, 0.0, emptyMap())
+    }
+    val totalCents = BigDecimal.valueOf(baseAmount)
+        .multiply(BigDecimal(100 + tipPercent.coerceAtLeast(0)))
+        .divide(BigDecimal(100), 2, RoundingMode.HALF_UP)
+        .movePointRight(2)
+        .toLong()
+        .coerceAtLeast(0L)
+    val totalAmount = BigDecimal.valueOf(totalCents, 2).toDouble()
+    val shares = linkedMapOf<String, Double>()
+    participantIds.forEach { id ->
+        val raw = customAmounts[id]?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        shares[id] = BigDecimal.valueOf(raw).setScale(2, RoundingMode.HALF_UP).toDouble()
+    }
+    val selfId = participantIds.first()
+    val yourShare = (shares[selfId] ?: 0.0).coerceAtLeast(0.0)
+    val friendsSum = shares.filterKeys { it != selfId }.values.sum()
+    val owedToYou = BigDecimal.valueOf(friendsSum.coerceAtLeast(0.0))
+        .setScale(2, RoundingMode.HALF_UP)
+        .toDouble()
+    return SplitBreakdown(
+        totalAmount = totalAmount,
+        yourShare = yourShare,
+        owedToYou = owedToYou,
+        sharesByParticipantId = shares
+    )
+}
+
+/**
+ * Computes the expected AA split breakdown for a transaction that was marked as AA beforehand.
+ * Respects custom user share ([TransactionEntity.aaUserShare]) and saved per-friend custom amounts.
+ */
+internal fun calculateSavedAaBreakdown(transaction: TransactionEntity): SplitBreakdown? {
+    val count = transaction.aaSplitCount?.takeIf { it in 2..20 } ?: return null
+    val base = abs(transaction.amount)
+    val decoded = decodeAaParticipants(transaction.aaParticipantNames)
+    val hasFriendCustom = decoded.any { it.customAmount != null }
+    val hasSelfGroup = decoded.any { it.groupId == SELF_GROUP_ID }
+    val hasCustom = hasFriendCustom || (transaction.aaUserShare != null && !hasSelfGroup)
+    if (!hasCustom) {
+        val friendSlots = (count - 1).coerceAtLeast(1)
+        val friendParticipants = buildList {
+            decoded.take(friendSlots).forEach { add(it) }
+            var g = 1
+            while (size < friendSlots) {
+                val gid = "$GUEST_PREFIX$g"
+                if (none { it.id == gid }) add(SplitParticipant(id = gid, name = gid))
+                g++
+            }
+        }
+        val all = listOf(SplitParticipant(id = "self", name = "self", isSelf = true)) + friendParticipants
+        val equal = calculateExactSplitShares(base, transaction.aaTipPercent, all.map { it.id })
+        return applyGroupOwnership(equal, all)
+    }
+    val totalAmount = BigDecimal.valueOf(base)
+        .multiply(BigDecimal(100 + transaction.aaTipPercent.coerceAtLeast(0)))
+        .divide(BigDecimal(100), 2, RoundingMode.HALF_UP)
+        .toDouble()
+    val savedGroupUserShare = transaction.aaUserShare?.takeIf { it.isFinite() && it >= 0.0 }
+        ?.coerceIn(0.0, totalAmount)
+        ?: transaction.effectiveAaUserShare().coerceIn(0.0, totalAmount)
+    val friendSlots = (count - 1).coerceAtLeast(1)
+    val friendIds = buildList {
+        decoded.take(friendSlots).forEach { add(it.id) }
+        var g = 1
+        while (size < friendSlots) {
+            val gid = "$GUEST_PREFIX$g"
+            if (gid !in this) add(gid)
+            g++
+        }
+    }
+    val decodedById = decoded.associateBy { it.id }
+    val selfGroupedCustomSum = friendIds.sumOf { fid ->
+        val p = decodedById[fid]
+        if (p?.groupId == SELF_GROUP_ID) p.customAmount?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0 else 0.0
+    }
+    val individualSelfShare = if (hasSelfGroup && hasFriendCustom) {
+        (savedGroupUserShare - selfGroupedCustomSum).coerceAtLeast(0.0)
+    } else {
+        savedGroupUserShare
+    }
+    val shares = linkedMapOf<String, Double>(
+        "self" to BigDecimal.valueOf(individualSelfShare).setScale(2, RoundingMode.HALF_UP).toDouble()
+    )
+    var assignedNonSelf = 0.0
+    val unassigned = mutableListOf<String>()
+    friendIds.forEach { fid ->
+        val custom = decodedById[fid]?.customAmount?.takeIf { it.isFinite() && it >= 0.0 }
+        if (custom != null) {
+            val rounded = BigDecimal.valueOf(custom).setScale(2, RoundingMode.HALF_UP).toDouble()
+            shares[fid] = rounded
+            assignedNonSelf += rounded
+        } else {
+            unassigned += fid
+        }
+    }
+    val remainingForUnassigned = (totalAmount - individualSelfShare - assignedNonSelf).coerceAtLeast(0.0)
+    if (unassigned.isNotEmpty()) {
+        val remCents = BigDecimal.valueOf(remainingForUnassigned).setScale(2, RoundingMode.HALF_UP).movePointRight(2).toLong()
+        val each = remCents / unassigned.size
+        val extra = (remCents % unassigned.size).toInt()
+        unassigned.forEachIndexed { idx, fid ->
+            val amt = BigDecimal.valueOf(each + if (idx < extra) 1L else 0L, 2).toDouble()
+            shares[fid] = amt
+            assignedNonSelf += amt
+        }
+    }
+    val allForOwnership = listOf(SplitParticipant(id = "self", name = "self", isSelf = true)) +
+        friendIds.map { fid -> decodedById[fid] ?: SplitParticipant(id = fid, name = fid) }
+    val owedSum = friendIds
+        .filter { fid -> decodedById[fid]?.groupId != SELF_GROUP_ID }
+        .sumOf { shares[it] ?: 0.0 }
+    val baseBreakdown = SplitBreakdown(
+        totalAmount = totalAmount,
+        yourShare = BigDecimal.valueOf(savedGroupUserShare).setScale(2, RoundingMode.HALF_UP).toDouble(),
+        owedToYou = BigDecimal.valueOf(
+            if (hasFriendCustom || hasSelfGroup) owedSum else (totalAmount - savedGroupUserShare).coerceAtLeast(0.0)
+        ).setScale(2, RoundingMode.HALF_UP).toDouble(),
+        sharesByParticipantId = shares
+    )
+    return if (hasSelfGroup) applyGroupOwnership(baseBreakdown, allForOwnership) else baseBreakdown
+}
+
+internal fun encodeAaParticipants(
+    participants: List<SplitParticipant>,
+    customAmounts: Map<String, Double>? = null
+): String? {
+    val others = participants.filter { p ->
+        !p.isSelf && (
+            !p.id.startsWith(GUEST_PREFIX) ||
+                customAmounts?.get(p.id) != null ||
+                p.customAmount != null ||
+                !p.groupId.isNullOrBlank()
+            )
+    }
+    if (others.isEmpty()) return null
+    val arr = JSONArray()
+    others.forEach { p ->
+        arr.put(JSONObject().apply {
+            put("id", p.id)
+            put("name", p.name)
+            p.presetIcon?.takeIf { it.isNotBlank() }?.let { put("presetIcon", it) }
+            p.colorIndex?.let { put("colorIndex", it) }
+            val amt = customAmounts?.get(p.id) ?: p.customAmount
+            amt?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                put("customAmount", BigDecimal.valueOf(it).setScale(2, RoundingMode.HALF_UP).toDouble())
+            }
+            p.groupId?.takeIf { it.isNotBlank() }?.let { put("groupId", it) }
+        })
+    }
+    return arr.toString()
+}
+
+internal fun decodeAaParticipants(raw: String?): List<SplitParticipant> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val arr = JSONArray(raw)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = obj.optString("id").takeIf { it.isNotBlank() && it != "self" } ?: return@mapNotNull null
+            val name = obj.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val presetIcon = obj.optString("presetIcon").takeIf { it.isNotBlank() && !obj.isNull("presetIcon") }
+            val colorIndex = if (obj.has("colorIndex") && !obj.isNull("colorIndex")) obj.optInt("colorIndex") else null
+            val customAmount = if (obj.has("customAmount") && !obj.isNull("customAmount")) {
+                obj.optDouble("customAmount", Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
+            } else null
+            val groupId = obj.optString("groupId").takeIf { it.isNotBlank() && !obj.isNull("groupId") }
+            SplitParticipant(
+                id = id,
+                name = name,
+                isSelf = false,
+                presetIcon = presetIcon,
+                colorIndex = colorIndex,
+                customAmount = customAmount,
+                groupId = groupId
+            )
+        }
+    }.getOrDefault(emptyList())
+}
+
 private const val SPLIT_BENCH_PREFS = "split_amount_bench"
 private const val SPLIT_BENCH_KEY = "participants_v1"
+private const val SPLIT_CONTACTS_ASKED_KEY = "asked_contacts_permission_once"
 
 private fun loadSavedBench(context: Context): List<SplitParticipant> {
     val prefs = CoordinatedPreferences.get(context, SPLIT_BENCH_PREFS)
@@ -225,7 +423,16 @@ private fun loadSavedBench(context: Context): List<SplitParticipant> {
             val name = obj.optString("name")
             if (id.isBlank() || name.isBlank() || id.startsWith(GUEST_PREFIX)) return@mapNotNull null
             val photoPath = obj.optString("photoPath").takeIf { it.isNotBlank() && File(it).exists() }
-            SplitParticipant(id = id, name = name, photoPath = photoPath, isSelf = false)
+            val presetIcon = obj.optString("presetIcon").takeIf { it.isNotBlank() && !obj.isNull("presetIcon") }
+            val colorIndex = if (obj.has("colorIndex") && !obj.isNull("colorIndex")) obj.optInt("colorIndex") else null
+            SplitParticipant(
+                id = id,
+                name = name,
+                photoPath = photoPath,
+                isSelf = false,
+                presetIcon = presetIcon,
+                colorIndex = colorIndex
+            )
         }
     }.getOrDefault(emptyList())
 }
@@ -237,6 +444,8 @@ private fun saveBench(context: Context, participants: List<SplitParticipant>) {
             put("id", p.id)
             put("name", p.name)
             put("photoPath", p.photoPath.orEmpty())
+            p.presetIcon?.takeIf { it.isNotBlank() }?.let { put("presetIcon", it) }
+            p.colorIndex?.let { put("colorIndex", it) }
         })
     }
     CoordinatedPreferences.get(context, SPLIT_BENCH_PREFS)
@@ -245,112 +454,18 @@ private fun saveBench(context: Context, participants: List<SplitParticipant>) {
         .apply()
 }
 
-/**
- * Resolves display name and high-fidelity contact photo matching the user's Contacts app (handling
- * Samsung/Android PHOTO_URI & PHOTO_THUMBNAIL_URI streams as well as legacy Contact photo streams).
- */
-private suspend fun resolvePickedContact(context: Context, contactUri: Uri): SplitParticipant? =
-    withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
-        val canonicalUri = runCatching {
-            ContactsContract.Contacts.lookupContact(resolver, contactUri) ?: contactUri
-        }.getOrDefault(contactUri)
-
-        var contactId: String? = null
-        var displayName: String? = null
-        var photoUriStr: String? = null
-        var thumbnailUriStr: String? = null
-
-        val projection = arrayOf(
-            ContactsContract.Contacts._ID,
-            ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
-            ContactsContract.Contacts.DISPLAY_NAME,
-            ContactsContract.Contacts.PHOTO_URI,
-            ContactsContract.Contacts.PHOTO_THUMBNAIL_URI
-        )
-
-        fun readFromUri(target: Uri) {
-            runCatching {
-                resolver.query(target, projection, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        fun optStr(col: String): String? {
-                            val idx = cursor.getColumnIndex(col)
-                            return if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
-                        }
-                        if (contactId == null) contactId = optStr(ContactsContract.Contacts._ID)
-                        if (displayName == null) {
-                            displayName = optStr(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
-                                ?: optStr(ContactsContract.Contacts.DISPLAY_NAME)
-                        }
-                        if (photoUriStr == null) photoUriStr = optStr(ContactsContract.Contacts.PHOTO_URI)
-                        if (thumbnailUriStr == null) thumbnailUriStr = optStr(ContactsContract.Contacts.PHOTO_THUMBNAIL_URI)
-                    }
-                }
-            }
-        }
-
-        readFromUri(canonicalUri)
-        if (displayName == null && canonicalUri != contactUri) {
-            readFromUri(contactUri)
-        }
-
-        val safeName = displayName?.trim()?.takeIf { it.isNotBlank() } ?: return@withContext null
-        val stableId = "contact:${contactId ?: safeName}"
-        val dir = File(context.filesDir, "split_contacts").apply { if (!exists()) mkdirs() }
-        val filePrefix = "avatar_${stableId.hashCode()}"
-        val outFile = File(dir, "${filePrefix}_${System.currentTimeMillis()}.png")
-
-        var savedPhotoPath: String? = dir.listFiles()
-            ?.firstOrNull { it.name.startsWith(filePrefix) && it.length() > 0L }
-            ?.absolutePath
-
-        val rawPhotoBytes: ByteArray? = listOfNotNull(
-            photoUriStr?.let { uri -> runCatching { resolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() } }.getOrNull() },
-            thumbnailUriStr?.let { uri -> runCatching { resolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() } }.getOrNull() },
-            runCatching {
-                ContactsContract.Contacts.openContactPhotoInputStream(resolver, canonicalUri, true)
-                    ?.use { it.readBytes() }
-            }.getOrNull(),
-            runCatching {
-                ContactsContract.Contacts.openContactPhotoInputStream(resolver, contactUri, false)
-                    ?.use { it.readBytes() }
-            }.getOrNull()
-        ).firstOrNull { it.isNotEmpty() }
-
-        if (rawPhotoBytes != null) {
-            runCatching {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(rawPhotoBytes, 0, rawPhotoBytes.size, bounds)
-                var sampleSize = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > 512) {
-                    sampleSize *= 2
-                }
-                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val bmp = BitmapFactory.decodeByteArray(rawPhotoBytes, 0, rawPhotoBytes.size, decodeOpts)
-                if (bmp != null) {
-                    // Replace stale avatar files so contact photo updates reflect immediately
-                    dir.listFiles()?.filter { it.name.startsWith(filePrefix) }?.forEach { it.delete() }
-                    FileOutputStream(outFile).use { out ->
-                        bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
-                    }
-                    bmp.recycle()
-                    if (outFile.exists() && outFile.length() > 0L) {
-                        savedPhotoPath = outFile.absolutePath
-                    }
-                }
-            }
-        }
-
-        SplitParticipant(id = stableId, name = safeName, photoPath = savedPhotoPath, isSelf = false)
-    }
-
 @Composable
-private fun ContactAvatarBadge(
+internal fun ContactAvatarBadge(
     participant: SplitParticipant,
     accentColor: Color,
     size: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDark: Boolean = MaterialTheme.colorScheme.surface.let {
+        (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f
+    }
 ) {
+    val resolvedAccent = if (participant.isSelf) MaterialTheme.colorScheme.primary
+        else resolveParticipantColor(participant, accentColor, isDark)
     val bitmap = remember(participant.photoPath) {
         participant.photoPath?.let { path ->
             runCatching {
@@ -362,10 +477,10 @@ private fun ContactAvatarBadge(
     Surface(
         modifier = modifier.size(size),
         shape = CircleShape,
-        color = if (participant.isSelf) MaterialTheme.colorScheme.primary else accentColor.copy(alpha = 0.20f),
+        color = if (participant.isSelf) MaterialTheme.colorScheme.primary else resolvedAccent.copy(alpha = 0.20f),
         border = BorderStroke(
             width = 2.dp,
-            color = if (participant.isSelf) MaterialTheme.colorScheme.primary else accentColor
+            color = resolvedAccent
         )
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -376,13 +491,19 @@ private fun ContactAvatarBadge(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().clip(CircleShape)
                 )
+            } else if (!participant.presetIcon.isNullOrBlank()) {
+                Text(
+                    text = participant.presetIcon,
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = (size.value * 0.46f).sp),
+                    color = Color.Unspecified
+                )
             } else {
                 val initial = participant.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
                 Text(
                     text = initial,
                     style = MaterialTheme.typography.titleSmall.copy(fontSize = (size.value * 0.42f).sp),
                     fontWeight = FontWeight.ExtraBold,
-                    color = if (participant.isSelf) MaterialTheme.colorScheme.onPrimary else accentColor
+                    color = if (participant.isSelf) MaterialTheme.colorScheme.onPrimary else resolvedAccent
                 )
             }
         }
@@ -397,7 +518,8 @@ fun SplitAmountSheet(
     accounts: List<AccountEntity> = emptyList(),
     linkedReimbursements: List<TransactionEntity> = emptyList(),
     reimbursementResult: BatchTransactionResult? = null,
-    onRecordReimbursement: ((requestId: String, amount: Double, accountId: Long, description: String) -> Unit)? = null
+    onRecordReimbursement: ((requestId: String, amount: Double, accountId: Long, description: String) -> Unit)? = null,
+    onSaveAaPlan: ((splitCount: Int?, tipPercent: Int, participantNamesJson: String?, customUserShare: Double?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -416,12 +538,29 @@ fun SplitAmountSheet(
             addAll(loadSavedBench(context))
         }
     }
-    val seatedIds = remember(transaction.id) {
-        mutableStateListOf("self")
+    val savedNamedParticipants = remember(transaction.id, transaction.aaParticipantNames) {
+        decodeAaParticipants(transaction.aaParticipantNames)
     }
-    var tipPercent by remember(transaction.id) { mutableIntStateOf(0) }
+    val seatedIds = remember(transaction.id, transaction.aaSplitCount, transaction.aaParticipantNames) {
+        mutableStateListOf<String>().apply {
+            add("self")
+            val targetCount = transaction.aaSplitCount?.takeIf { it in 2..20 } ?: 1
+            savedNamedParticipants.take(targetCount - 1).forEach { p ->
+                if (p.id !in this) add(p.id)
+            }
+            var guestIdx = 1
+            while (size < targetCount) {
+                val gid = "$GUEST_PREFIX$guestIdx"
+                if (gid !in this) add(gid)
+                guestIdx++
+            }
+        }
+    }
+    var tipPercent by remember(transaction.id, transaction.aaTipPercent) {
+        mutableIntStateOf(transaction.aaTipPercent.coerceIn(0, 100))
+    }
     var showAddNameDialog by remember { mutableStateOf(false) }
-    var manualNameInput by remember { mutableStateOf("") }
+    var editingBenchParticipant by remember { mutableStateOf<SplitParticipant?>(null) }
     var showCustomPeopleDialog by remember { mutableStateOf(false) }
     var customPeopleInput by remember { mutableStateOf("") }
 
@@ -461,17 +600,27 @@ fun SplitAmountSheet(
                 if (picked != null) {
                     VibeHaptics.successConfirm(view)
                     val existingIdx = benchParticipants.indexOfFirst { it.id == picked.id }
-                    if (existingIdx >= 0) {
-                        benchParticipants[existingIdx] = picked
+                    val merged = if (existingIdx >= 0) {
+                        val prev = benchParticipants[existingIdx]
+                        picked.copy(
+                            photoPath = picked.photoPath ?: prev.photoPath,
+                            presetIcon = if (picked.photoPath != null) null else prev.presetIcon,
+                            colorIndex = prev.colorIndex ?: picked.colorIndex
+                        )
                     } else {
-                        benchParticipants.add(0, picked)
+                        picked
+                    }
+                    if (existingIdx >= 0) {
+                        benchParticipants[existingIdx] = merged
+                    } else {
+                        benchParticipants.add(0, merged)
                     }
                     saveBench(context, benchParticipants)
-                    if (picked.id !in seatedIds) {
+                    if (merged.id !in seatedIds) {
                         // Replace a generic guest placeholder if present so chosen total count stays intact
                         val firstGuestIdx = seatedIds.indexOfFirst { it.startsWith(GUEST_PREFIX) }
-                        if (firstGuestIdx > 0) seatedIds[firstGuestIdx] = picked.id
-                        else seatedIds.add(picked.id)
+                        if (firstGuestIdx > 0) seatedIds[firstGuestIdx] = merged.id
+                        else seatedIds.add(merged.id)
                     }
                 } else {
                     Toast.makeText(context, contactErrorMsg, Toast.LENGTH_SHORT).show()
@@ -479,10 +628,27 @@ fun SplitAmountSheet(
             }
         }
     }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        contactPickerLauncher.launch(null)
+    }
 
-    val allParticipantsById = remember(selfParticipant, benchParticipants.toList(), seatedIds.toList()) {
+    fun launchContactPickerWithFirstTimePermission() {
+        val prefs = CoordinatedPreferences.get(context, SPLIT_BENCH_PREFS)
+        val askedOnce = prefs.getBoolean(SPLIT_CONTACTS_ASKED_KEY, false)
+        if (!hasReadContactsPermission(context) && !askedOnce) {
+            prefs.edit().putBoolean(SPLIT_CONTACTS_ASKED_KEY, true).apply()
+            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        } else {
+            contactPickerLauncher.launch(null)
+        }
+    }
+
+    val allParticipantsById = remember(selfParticipant, savedNamedParticipants, benchParticipants.toList(), seatedIds.toList()) {
         buildMap {
             put(selfParticipant.id, selfParticipant)
+            savedNamedParticipants.forEach { put(it.id, it) }
             benchParticipants.forEach { put(it.id, it) }
             seatedIds.filter { it.startsWith(GUEST_PREFIX) }.forEach { gid ->
                 val num = gid.removePrefix(GUEST_PREFIX).toIntOrNull() ?: 1
@@ -490,10 +656,87 @@ fun SplitAmountSheet(
             }
         }
     }
-    val seatedParticipants = seatedIds.mapNotNull { allParticipantsById[it] }
+    val participantGroups = remember(transaction.id, transaction.aaParticipantNames) {
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+            savedNamedParticipants.forEach { p ->
+                p.groupId?.takeIf { it.isNotBlank() }?.let { put(p.id, it) }
+            }
+        }
+    }
+    var showMergeGroupDialog by remember { mutableStateOf(false) }
+    var mergeDialogInitialIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    val normalizedGroups = remember(seatedIds.toList(), participantGroups.toMap()) {
+        normalizeGroupAssignments(seatedIds.toList(), participantGroups.toMap())
+    }
+    val hasSelfGroup = normalizedGroups.values.any { it == SELF_GROUP_ID }
+    val seatedParticipants = seatedIds.mapNotNull { id ->
+        val p = allParticipantsById[id] ?: return@mapNotNull null
+        val gid = if (p.isSelf) {
+            if (hasSelfGroup) SELF_GROUP_ID else null
+        } else {
+            normalizedGroups[id]
+        }
+        if (p.groupId == gid) p else p.copy(groupId = gid)
+    }
     val baseAmount = abs(transaction.amount)
-    val breakdown = remember(baseAmount, tipPercent, seatedIds.toList()) {
+    val initialSavedBreakdown = remember(transaction.id, transaction.aaUserShare, transaction.aaParticipantNames, transaction.aaSplitCount, transaction.aaTipPercent) {
+        calculateSavedAaBreakdown(transaction)
+    }
+    var isCustomSplitMode by remember(transaction.id, transaction.aaUserShare, transaction.aaParticipantNames) {
+        val savedHasFriendCustom = savedNamedParticipants.any { it.customAmount != null }
+        val savedHasSelfGroup = savedNamedParticipants.any { it.groupId == SELF_GROUP_ID }
+        mutableStateOf(savedHasFriendCustom || (transaction.aaUserShare != null && !savedHasSelfGroup))
+    }
+    val customAmountInputs = remember(transaction.id, transaction.aaUserShare, transaction.aaParticipantNames) {
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
+            if (isCustomSplitMode && initialSavedBreakdown != null) {
+                initialSavedBreakdown.sharesByParticipantId.forEach { (id, amt) ->
+                    put(id, String.format(Locale.US, "%.2f", amt))
+                }
+            }
+        }
+    }
+    val equalBreakdown = remember(baseAmount, tipPercent, seatedIds.toList()) {
         calculateExactSplitShares(baseAmount, tipPercent, seatedParticipants.map { it.id })
+    }
+    fun seedCustomInputsFromEqual() {
+        customAmountInputs.clear()
+        equalBreakdown.sharesByParticipantId.forEach { (id, amt) ->
+            customAmountInputs[id] = String.format(Locale.US, "%.2f", amt)
+        }
+    }
+    LaunchedEffect(isCustomSplitMode, seatedIds.toList()) {
+        if (isCustomSplitMode) {
+            if (customAmountInputs.isEmpty()) {
+                seedCustomInputsFromEqual()
+            } else {
+                seatedIds.forEach { id ->
+                    if (id !in customAmountInputs) {
+                        val fallback = equalBreakdown.sharesByParticipantId[id] ?: 0.0
+                        customAmountInputs[id] = String.format(Locale.US, "%.2f", fallback)
+                    }
+                }
+            }
+        }
+    }
+    val parsedCustomAmounts = remember(customAmountInputs.toMap(), seatedIds.toList()) {
+        seatedIds.associateWith { id ->
+            customAmountInputs[id]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+        }
+    }
+    val breakdown = remember(isCustomSplitMode, equalBreakdown, baseAmount, tipPercent, seatedParticipants, parsedCustomAmounts) {
+        val raw = if (isCustomSplitMode && seatedParticipants.size > 1) {
+            calculateCustomSplitShares(baseAmount, tipPercent, seatedParticipants.map { it.id }, parsedCustomAmounts)
+        } else {
+            equalBreakdown
+        }
+        applyGroupOwnership(raw, seatedParticipants)
+    }
+    val seatGroups = remember(seatedParticipants, breakdown) {
+        buildSplitSeatGroups(seatedParticipants, breakdown)
+    }
+    val collectibleGroups = remember(seatGroups) {
+        seatGroups.filterNot { it.isSelfGroup }
     }
 
     val alreadyRecoveredTotal = remember(linkedReimbursements) {
@@ -518,10 +761,18 @@ fun SplitAmountSheet(
     }
 
     val remainingCollect = (breakdown.owedToYou - alreadyRecoveredTotal).coerceAtLeast(0.0)
-    val selectedExpectedAmount = remember(selectedPayerId, breakdown, remainingCollect) {
+    val selectedExpectedAmount = remember(selectedPayerId, collectibleGroups, breakdown, remainingCollect) {
         val pid = selectedPayerId
-        if (pid != null) breakdown.sharesByParticipantId[pid] ?: remainingCollect
-        else remainingCollect
+        if (pid != null) {
+            collectibleGroups.firstOrNull { it.key == pid }?.totalShare
+                ?: breakdown.sharesByParticipantId[pid]
+                ?: remainingCollect
+        } else remainingCollect
+    }
+    LaunchedEffect(collectibleGroups) {
+        if (selectedPayerId != null && collectibleGroups.none { it.key == selectedPayerId }) {
+            selectedPayerId = null
+        }
     }
 
     var collectedInputText by remember(transaction.id) {
@@ -564,51 +815,71 @@ fun SplitAmountSheet(
     fun sliceColorFor(index: Int, isSelf: Boolean): Color =
         if (isSelf) primaryColor else slicePalette[(index - 1).mod(slicePalette.size)]
 
-    if (showAddNameDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddNameDialog = false },
-            title = { Text(stringResource(R.string.split_bill_add_person)) },
-            text = {
-                OutlinedTextField(
-                    value = manualNameInput,
-                    onValueChange = { manualNameInput = it },
-                    placeholder = { Text(stringResource(R.string.split_bill_add_person_hint)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+    fun participantAccent(person: SplitParticipant, index: Int): Color =
+        if (person.isSelf) primaryColor else resolveParticipantColor(person, sliceColorFor(index, false), isDark)
+
+    fun ungroupById(groupId: String) {
+        val toRemove = participantGroups.filterValues { it == groupId }.keys.toList()
+        toRemove.forEach { participantGroups.remove(it) }
+    }
+
+    if (showMergeGroupDialog) {
+        SplitMergeGroupDialog(
+            participants = seatedParticipants,
+            initialSelectedIds = mergeDialogInitialIds,
+            isDark = isDark,
+            accentFor = ::participantAccent,
+            onDismiss = {
+                showMergeGroupDialog = false
+                mergeDialogInitialIds = emptyList()
             },
-            confirmButton = {
-                CompletePressButton(
-                    onClick = {
-                        val trimmed = manualNameInput.trim()
-                        if (trimmed.isNotEmpty()) {
-                            val person = SplitParticipant(
-                                id = "manual:${UUID.randomUUID()}",
-                                name = trimmed
-                            )
-                            benchParticipants.add(0, person)
-                            saveBench(context, benchParticipants)
-                            val firstGuestIdx = seatedIds.indexOfFirst { it.startsWith(GUEST_PREFIX) }
-                            if (firstGuestIdx > 0) seatedIds[firstGuestIdx] = person.id
-                            else seatedIds.add(person.id)
-                            manualNameInput = ""
-                            showAddNameDialog = false
-                        }
-                    },
-                    shapes = AppButtonDefaults.shapes()
-                ) {
-                    Text(stringResource(R.string.btn_save))
+            onConfirmGroup = { pickedIds ->
+                val includesSelf = "self" in pickedIds
+                val targetGroupId = if (includesSelf) SELF_GROUP_ID else "grp_${UUID.randomUUID().toString().take(8)}"
+                pickedIds.filter { it != "self" }.forEach { memberId ->
+                    participantGroups[memberId] = targetGroupId
                 }
-            },
-            dismissButton = {
-                CompletePressTextButton(
-                    onClick = { showAddNameDialog = false },
-                    shapes = AppButtonDefaults.shapes()
-                ) {
-                    Text(stringResource(R.string.btn_cancel))
-                }
+                // Dissolve any leftover singleton group automatically
+                val cleaned = normalizeGroupAssignments(seatedIds.toList(), participantGroups.toMap())
+                participantGroups.clear()
+                participantGroups.putAll(cleaned)
+                showMergeGroupDialog = false
+                mergeDialogInitialIds = emptyList()
             }
+        )
+    }
+
+    if (showAddNameDialog || editingBenchParticipant != null) {
+        val editing = editingBenchParticipant
+        SplitParticipantAvatarDialog(
+            initialParticipant = editing,
+            isDark = isDark,
+            onDismiss = {
+                showAddNameDialog = false
+                editingBenchParticipant = null
+            },
+            onSave = { saved ->
+                val existingIdx = benchParticipants.indexOfFirst { it.id == saved.id }
+                if (existingIdx >= 0) {
+                    benchParticipants[existingIdx] = saved
+                } else {
+                    benchParticipants.add(0, saved)
+                    if (saved.id !in seatedIds) {
+                        val firstGuestIdx = seatedIds.indexOfFirst { it.startsWith(GUEST_PREFIX) }
+                        if (firstGuestIdx > 0) seatedIds[firstGuestIdx] = saved.id
+                        else seatedIds.add(saved.id)
+                    }
+                }
+                saveBench(context, benchParticipants)
+                showAddNameDialog = false
+                editingBenchParticipant = null
+            },
+            onRemove = if (editing != null) { target ->
+                benchParticipants.removeAll { it.id == target.id }
+                seatedIds.removeAll { it == target.id }
+                saveBench(context, benchParticipants)
+                editingBenchParticipant = null
+            } else null
         )
     }
 
@@ -811,46 +1082,91 @@ fun SplitAmountSheet(
                         )
                     }
                 }
+
+                if (currentCount > 1) {
+                    val splitModes = listOf(false, true)
+                    com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup(
+                        items = splitModes,
+                        selectedIndex = if (isCustomSplitMode) 1 else 0,
+                        onItemSelected = { idx ->
+                            val nextCustom = splitModes[idx]
+                            if (nextCustom && !isCustomSplitMode) {
+                                seedCustomInputsFromEqual()
+                            }
+                            isCustomSplitMode = nextCustom
+                        },
+                        compact = true,
+                        itemModifierProvider = { idx ->
+                            Modifier.testTag(if (idx == 0) "SplitModeEqualChip" else "SplitModeCustomChip")
+                        },
+                        labelProvider = { custom ->
+                            stringResource(
+                                if (custom) R.string.split_bill_mode_custom else R.string.split_bill_mode_equal
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
-            // Remold UI Circular Table with animated arc slices & spring-positioned avatars
+            // Remold UI Circular Table with animated proportional arc slices & merged group avatars
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(256.dp),
+                    .height(262.dp),
                 contentAlignment = Alignment.Center
             ) {
                 val density = LocalDensity.current
                 val tableDiameter = minOf(maxWidth - 96.dp, 168.dp).coerceAtLeast(132.dp)
                 val avatarSize = 44.dp
-                val orbitRadiusDp = tableDiameter / 2f + 34.dp
-                val count = seatedParticipants.size.coerceAtLeast(1)
-                val gapDeg = if (count > 1) 4f else 0f
-                val sliceSweepDeg by animateFloatAsState(
-                    targetValue = (360f / count) - gapDeg,
-                    animationSpec = VibeMotion.defaultSpatial(),
-                    label = "tableSliceSweep"
-                )
+                val orbitRadiusDp = tableDiameter / 2f + 35.dp
+                val totalHeadcount = seatedParticipants.size.coerceAtLeast(1)
+                val visualSeatCount = seatGroups.size.coerceAtLeast(1)
+                val gapDeg = if (visualSeatCount > 1) 5f else 0f
+                val totalShareSum = seatGroups.sumOf { it.totalShare }
+                val usableDeg = (360f - gapDeg * visualSeatCount).coerceAtLeast(36f)
+                val rawWeights = seatGroups.map { seat ->
+                    if (!isCustomSplitMode || totalShareSum <= 0.0) seat.headcount.toFloat() / totalHeadcount
+                    else (seat.totalShare / totalShareSum).toFloat().coerceAtLeast(0.04f)
+                }
+                val weightSum = rawWeights.sum().coerceAtLeast(0.001f)
+                val animatedSweeps = rawWeights.mapIndexed { idx, w ->
+                    animateFloatAsState(
+                        targetValue = (usableDeg * (w / weightSum)).coerceAtLeast(6f),
+                        animationSpec = VibeMotion.defaultSpatial(),
+                        label = "tableSliceSweep_$idx"
+                    ).value
+                }
+                val firstSweep = animatedSweeps.firstOrNull() ?: 360f
+                val seatMidAngles = buildList {
+                    var cursor = -90f - (firstSweep / 2f) - (gapDeg / 2f)
+                    animatedSweeps.forEach { sweep ->
+                        val start = cursor + (gapDeg / 2f)
+                        add(start + sweep / 2f)
+                        cursor += sweep + gapDeg
+                    }
+                }
 
-                // Table ring slices
+                // Table ring slices (proportional to member headcount in Equal mode, share in Custom mode)
                 Canvas(
                     modifier = Modifier.size(tableDiameter)
                 ) {
                     val strokeWidth = 18.dp.toPx()
                     val inset = strokeWidth / 2f
                     val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-                    seatedParticipants.forEachIndexed { idx, person ->
-                        val stepDeg = 360f / count
-                        val startDeg = -90f + idx * stepDeg + (gapDeg / 2f)
+                    var cursorDeg = -90f - (firstSweep / 2f) - (gapDeg / 2f)
+                    seatGroups.forEachIndexed { idx, seat ->
+                        val sweep = animatedSweeps[idx]
                         drawArc(
-                            color = sliceColorFor(idx, person.isSelf),
-                            startAngle = startDeg,
-                            sweepAngle = sliceSweepDeg.coerceAtLeast(4f),
+                            color = sliceColorFor(idx, seat.isSelfGroup),
+                            startAngle = cursorDeg + (gapDeg / 2f),
+                            sweepAngle = sweep,
                             useCenter = false,
                             topLeft = Offset(inset, inset),
                             size = arcSize,
                             style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                         )
+                        cursorDeg += sweep + gapDeg
                     }
                 }
 
@@ -861,7 +1177,7 @@ fun SplitAmountSheet(
                     modifier = Modifier.padding(horizontal = 24.dp)
                 ) {
                     Text(
-                        text = stringResource(R.string.split_bill_your_share_of, count),
+                        text = stringResource(R.string.split_bill_your_share_of, totalHeadcount),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -871,7 +1187,7 @@ fun SplitAmountSheet(
                         fontWeight = FontWeight.ExtraBold,
                         color = primaryColor
                     )
-                    if (count > 1) {
+                    if (totalHeadcount > 1) {
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.secondaryContainer
@@ -887,41 +1203,57 @@ fun SplitAmountSheet(
                     }
                 }
 
-                // Seated Participants orbiting the circular table (show up to 8 cleanly to avoid clutter, full list on bench/below)
-                val displaySeats = if (seatedParticipants.size <= 8) seatedParticipants
-                else seatedParticipants.take(8)
+                // Seated Participants & Merged Payer Groups orbiting the circular table
+                val displaySeats = if (seatGroups.size <= 8) seatGroups else seatGroups.take(8)
                 val orbitPx = with(density) { orbitRadiusDp.toPx() }
-                displaySeats.forEachIndexed { idx, person ->
-                    val targetAngleDeg = -90f + idx * (360f / displaySeats.size.coerceAtLeast(1))
+                displaySeats.forEachIndexed { idx, seat ->
+                    val targetAngleDeg = seatMidAngles.getOrElse(idx) {
+                        -90f + idx * (360f / displaySeats.size.coerceAtLeast(1))
+                    }
                     val animatedAngleDeg by animateFloatAsState(
                         targetValue = targetAngleDeg,
                         animationSpec = VibeMotion.defaultSpatial(),
-                        label = "seatAngle_${person.id}"
+                        label = "seatAngle_${seat.key}"
                     )
                     val rad = animatedAngleDeg * PI / 180.0
                     val xOff = (orbitPx * cos(rad)).roundToInt()
                     val yOff = (orbitPx * sin(rad)).roundToInt()
-                    val accentColor = sliceColorFor(idx, person.isSelf)
-                    val personShare = breakdown.sharesByParticipantId[person.id] ?: 0.0
+                    val accentColor = sliceColorFor(idx, seat.isSelfGroup)
+                    val seatLabel = if (seat.isMerged) {
+                        "${seat.displayName.take(14)} (${seat.headcount}) · $${String.format(Locale.US, "%.2f", seat.totalShare)}"
+                    } else {
+                        "${seat.displayName.take(8)} · $${String.format(Locale.US, "%.2f", seat.totalShare)}"
+                    }
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .offset { IntOffset(xOff, yOff) }
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(enabled = !person.isSelf) {
+                            .clickable(enabled = seat.isMerged || !seat.isSelfGroup) {
                                 VibeHaptics.selection(view)
-                                seatedIds.remove(person.id)
+                                if (seat.isMerged) {
+                                    mergeDialogInitialIds = seat.members.map { it.id }
+                                    showMergeGroupDialog = true
+                                } else {
+                                    seatedIds.remove(seat.members.first().id)
+                                }
                             }
                             .padding(2.dp)
+                            .testTag("SplitTableSeat_${seat.key}")
                     ) {
                         Box(contentAlignment = Alignment.BottomEnd) {
-                            ContactAvatarBadge(
-                                participant = person,
+                            MergedContactAvatarBadge(
+                                members = seat.members,
                                 accentColor = accentColor,
-                                size = avatarSize
+                                memberAccentFor = { person, _ ->
+                                    val pIdx = seatedParticipants.indexOfFirst { it.id == person.id }.coerceAtLeast(0)
+                                    participantAccent(person, pIdx)
+                                },
+                                size = avatarSize,
+                                isDark = isDark
                             )
-                            if (!person.isSelf) {
+                            if (!seat.isSelfGroup && !seat.isMerged) {
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -944,7 +1276,7 @@ fun SplitAmountSheet(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
                         ) {
                             Text(
-                                text = "${person.name.take(8)} · $${String.format(Locale.US, "%.2f", personShare)}",
+                                text = seatLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -964,34 +1296,19 @@ fun SplitAmountSheet(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(0, 10, 15, 20).forEach { pct ->
-                        val selected = tipPercent == pct
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                VibeHaptics.lightTick(view)
-                                tipPercent = pct
-                            },
-                            label = {
-                                Text(
-                                    text = if (pct == 0) stringResource(R.string.split_bill_tip_none) else "+$pct%",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                val tipOptions = listOf(0, 10, 15, 20)
+                com.example.vibefinance.ui.components.ExpressiveConnectedButtonGroup(
+                    items = tipOptions,
+                    selectedIndex = tipOptions.indexOf(tipPercent).coerceAtLeast(0),
+                    onItemSelected = { idx ->
+                        tipPercent = tipOptions[idx]
+                    },
+                    compact = true,
+                    labelProvider = { pct ->
+                        if (pct == 0) stringResource(R.string.split_bill_tip_none) else "+$pct%"
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("SplitTipGroup")
+                )
             }
 
             // Bench Contacts + Native Selective Contact Picker
@@ -1011,7 +1328,7 @@ fun SplitAmountSheet(
                         CompletePressFilledTonalButton(
                             onClick = {
                                 VibeHaptics.selection(view)
-                                contactPickerLauncher.launch(null)
+                                launchContactPickerWithFirstTimePermission()
                             },
                             shapes = AppButtonDefaults.shapes(),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -1049,6 +1366,7 @@ fun SplitAmountSheet(
                         benchParticipants.forEachIndexed { idx, person ->
                             val isSeated = person.id in seatedIds
                             val badgeColor = slicePalette[idx.mod(slicePalette.size)]
+                            @OptIn(ExperimentalFoundationApi::class)
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = if (isSeated) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
@@ -1059,10 +1377,17 @@ fun SplitAmountSheet(
                                 ),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        VibeHaptics.selection(view)
-                                        if (isSeated) seatedIds.remove(person.id) else seatedIds.add(person.id)
-                                    }
+                                    .combinedClickable(
+                                        onClick = {
+                                            VibeHaptics.selection(view)
+                                            if (isSeated) seatedIds.remove(person.id) else seatedIds.add(person.id)
+                                        },
+                                        onLongClick = {
+                                            VibeHaptics.lightTick(view)
+                                            editingBenchParticipant = person
+                                        }
+                                    )
+                                    .testTag("SplitBenchChip_${person.id}")
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1072,7 +1397,8 @@ fun SplitAmountSheet(
                                     ContactAvatarBadge(
                                         participant = person,
                                         accentColor = badgeColor,
-                                        size = 32.dp
+                                        size = 32.dp,
+                                        isDark = isDark
                                     )
                                     Text(
                                         text = person.name,
@@ -1099,13 +1425,200 @@ fun SplitAmountSheet(
                             }
                         }
                     }
+                    Text(
+                        text = stringResource(R.string.split_bill_avatar_edit_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    )
                 }
             }
 
-            // Summary + Unified Real-World Money Back Collection Panel (supports 197 -> 200 rounding,
-            // individual friend repayments, account choice, and live progress across multiple repayments)
+            if (seatedParticipants.size >= 2) {
+                val activeMergedGroups = seatGroups.filter { it.isMerged }
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().testTag("SplitGroupBar")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.split_bill_group_section_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.split_bill_group_section_hint),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            CompletePressFilledTonalButton(
+                                onClick = {
+                                    VibeHaptics.selection(view)
+                                    mergeDialogInitialIds = emptyList()
+                                    showMergeGroupDialog = true
+                                },
+                                shapes = AppButtonDefaults.shapes(),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(36.dp).testTag("SplitMergeGroupButton")
+                            ) {
+                                Icon(Icons.Default.GroupWork, contentDescription = null, modifier = Modifier.size(16.dp).postPressIconBounce())
+                                Spacer(Modifier.width(5.dp))
+                                Text(stringResource(R.string.split_bill_group_action), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        if (activeMergedGroups.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                activeMergedGroups.forEachIndexed { gIdx, grp ->
+                                    val gid = grp.groupId ?: return@forEachIndexed
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.78f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                                        modifier = Modifier.testTag("SplitActiveGroupChip_$gid")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            MergedContactAvatarBadge(
+                                                members = grp.members,
+                                                accentColor = sliceColorFor(gIdx + 1, grp.isSelfGroup),
+                                                memberAccentFor = { p, _ ->
+                                                    val pIdx = seatedParticipants.indexOfFirst { it.id == p.id }.coerceAtLeast(0)
+                                                    participantAccent(p, pIdx)
+                                                },
+                                                size = 24.dp,
+                                                isDark = isDark,
+                                                showCountBadge = false,
+                                                haloColor = MaterialTheme.colorScheme.secondaryContainer
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.split_bill_group_chip_label,
+                                                    grp.displayName,
+                                                    grp.headcount
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                maxLines = 1
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    VibeHaptics.lightTick(view)
+                                                    ungroupById(gid)
+                                                },
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .testTag("SplitUngroupButton_$gid")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = stringResource(R.string.split_bill_group_ungroup),
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isCustomSplitMode && seatedParticipants.size > 1) {
+                SplitCustomAmountsCard(
+                    participants = seatedParticipants,
+                    seatGroups = seatGroups,
+                    amountInputs = customAmountInputs,
+                    totalAmount = breakdown.totalAmount,
+                    isDark = isDark,
+                    sliceColorFor = ::sliceColorFor,
+                    onAmountChange = { id, text -> customAmountInputs[id] = text },
+                    onUngroup = ::ungroupById,
+                    onAssignRemainderToFriends = {
+                        val friends = seatedParticipants.drop(1)
+                        val allocated = seatedParticipants.sumOf { parsedCustomAmounts[it.id] ?: 0.0 }
+                        val rem = (breakdown.totalAmount - allocated).coerceAtLeast(0.0)
+                        if (friends.isNotEmpty() && rem >= 0.01) {
+                            val remCents = BigDecimal.valueOf(rem).setScale(2, RoundingMode.HALF_UP).movePointRight(2).toLong()
+                            val each = remCents / friends.size
+                            val extra = (remCents % friends.size).toInt()
+                            friends.forEachIndexed { idx, f ->
+                                val cur = parsedCustomAmounts[f.id] ?: 0.0
+                                val add = BigDecimal.valueOf(each + if (idx < extra) 1L else 0L, 2).toDouble()
+                                customAmountInputs[f.id] = String.format(Locale.US, "%.2f", cur + add)
+                            }
+                        }
+                    },
+                    onAssignRemainderToSelf = {
+                        val allocated = seatedParticipants.sumOf { parsedCustomAmounts[it.id] ?: 0.0 }
+                        val rem = (breakdown.totalAmount - allocated).coerceAtLeast(0.0)
+                        if (rem >= 0.01) {
+                            val curSelf = parsedCustomAmounts["self"] ?: 0.0
+                            customAmountInputs["self"] = String.format(Locale.US, "%.2f", curSelf + rem)
+                        }
+                    },
+                    onResetEqual = { seedCustomInputsFromEqual() }
+                )
+            }
+
+            // Summary + Mark as AA First (no payment required) + Unified Money Back Collection Panel
             val seatedCount = seatedParticipants.size.coerceAtLeast(1)
             val othersCount = (seatedCount - 1).coerceAtLeast(0)
+            if (othersCount == 0 && onSaveAaPlan != null) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.split_bill_mark_hint_select_people),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (transaction.isAaSplit) {
+                            CompletePressOutlinedButton(
+                                onClick = {
+                                    VibeHaptics.selection(view)
+                                    onSaveAaPlan(null, 0, null, null)
+                                    Toast.makeText(context, context.getString(R.string.split_bill_unmarked_toast), Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                },
+                                shapes = AppButtonDefaults.shapes(),
+                                modifier = Modifier.fillMaxWidth().testTag("SplitClearAaMarkButton")
+                            ) {
+                                Text(stringResource(R.string.split_bill_unmark_aa_btn))
+                            }
+                        }
+                    }
+                }
+            }
             if (othersCount > 0) {
                 val perOtherFormatted = String.format(Locale.US, "HK$%,.2f", breakdown.yourShare)
                 val owedFormatted = String.format(Locale.US, "HK$%,.2f", breakdown.owedToYou)
@@ -1115,7 +1628,49 @@ fun SplitAmountSheet(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CompletePressButton(
+                    if (onSaveAaPlan != null) {
+                        val customMapToSave = if (isCustomSplitMode) breakdown.sharesByParticipantId else null
+                        val encodedParticipants = encodeAaParticipants(seatedParticipants, customMapToSave)
+                        val customUserShareToSave = if (isCustomSplitMode || hasSelfGroup) {
+                            breakdown.yourShare.coerceIn(0.0, baseAmount)
+                        } else null
+                        CompletePressButton(
+                            onClick = {
+                                VibeHaptics.successConfirm(view)
+                                onSaveAaPlan(seatedCount, tipPercent, encodedParticipants, customUserShareToSave)
+                                Toast.makeText(context, context.getString(R.string.split_bill_marked_saved), Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            },
+                            shapes = AppButtonDefaults.largeShapes(),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("SplitSaveAaMarkButton")
+                        ) {
+                            Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(
+                                    if (transaction.isAaSplit) R.string.split_bill_update_aa_btn else R.string.split_bill_mark_aa_btn,
+                                    owedFormatted
+                                ),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (transaction.isAaSplit) {
+                            CompletePressTextButton(
+                                onClick = {
+                                    VibeHaptics.selection(view)
+                                    onSaveAaPlan(null, 0, null, null)
+                                    Toast.makeText(context, context.getString(R.string.split_bill_unmarked_toast), Toast.LENGTH_SHORT).show()
+                                    onDismiss()
+                                },
+                                shapes = AppButtonDefaults.shapes(),
+                                modifier = Modifier.align(Alignment.End).testTag("SplitClearAaMarkButton")
+                            ) {
+                                Text(stringResource(R.string.split_bill_unmark_aa_btn))
+                            }
+                        }
+                    }
+
+                    CompletePressFilledTonalButton(
                         onClick = {
                             VibeHaptics.successConfirm(view)
                             val shareMessage = context.getString(
@@ -1133,7 +1688,7 @@ fun SplitAmountSheet(
                             context.startActivity(Intent.createChooser(sendIntent, context.getString(R.string.split_bill_title)))
                         },
                         shapes = AppButtonDefaults.largeShapes(),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp).postPressIconBounce())
                         Spacer(Modifier.width(8.dp))
@@ -1226,23 +1781,43 @@ fun SplitAmountSheet(
                                         },
                                         shape = CircleShape
                                     )
-                                    seatedParticipants.drop(1).forEach { friend ->
-                                        val isPicked = selectedPayerId == friend.id
-                                        val shareAmt = breakdown.sharesByParticipantId[friend.id] ?: 0.0
+                                    collectibleGroups.forEachIndexed { gIdx, grp ->
+                                        val isPicked = selectedPayerId == grp.key
+                                        val amtStr = String.format(Locale.US, "%.0f", grp.totalShare)
+                                        val chipLabel = if (grp.isMerged) {
+                                            "${grp.displayName.take(14)} · ${stringResource(R.string.split_bill_people_chip, grp.headcount)} ($$amtStr)"
+                                        } else {
+                                            "${grp.displayName.take(8)} ($$amtStr)"
+                                        }
                                         FilterChip(
                                             selected = isPicked,
                                             onClick = {
                                                 VibeHaptics.lightTick(view)
-                                                selectedPayerId = friend.id
+                                                selectedPayerId = grp.key
                                             },
+                                            leadingIcon = if (grp.isMerged) {
+                                                {
+                                                    MergedContactAvatarBadge(
+                                                        members = grp.members,
+                                                        accentColor = sliceColorFor(gIdx + 1, false),
+                                                        memberAccentFor = { p, _ ->
+                                                            val pIdx = seatedParticipants.indexOfFirst { it.id == p.id }.coerceAtLeast(0)
+                                                            participantAccent(p, pIdx)
+                                                        },
+                                                        size = 20.dp,
+                                                        isDark = isDark,
+                                                        showCountBadge = false
+                                                    )
+                                                }
+                                            } else null,
                                             label = {
                                                 Text(
-                                                    text = "${friend.name.take(8)} ($${String.format(Locale.US, "%.0f", shareAmt)})",
+                                                    text = chipLabel,
                                                     maxLines = 1
                                                 )
                                             },
                                             shape = CircleShape,
-                                            modifier = Modifier.testTag("SplitPayerChip_${friend.id}")
+                                            modifier = Modifier.testTag("SplitPayerChip_${grp.key}")
                                         )
                                     }
                                 }
@@ -1390,8 +1965,11 @@ fun SplitAmountSheet(
                                     enabled = !isSubmitting && validAmt != null && eligibleAccounts.any { it.id == selectedAccountId },
                                     onClick = {
                                         val amountToSave = validAmt?.toDouble() ?: return@CompletePressFilledTonalButton
-                                        val payerLabel = selectedPayerId?.let { allParticipantsById[it]?.name }
-                                            ?: seatedParticipants.drop(1).joinToString(", ") { it.name }
+                                        val payerLabel = selectedPayerId?.let { key ->
+                                            collectibleGroups.firstOrNull { it.key == key }?.displayName
+                                                ?: allParticipantsById[key]?.name
+                                        } ?: collectibleGroups.joinToString(", ") { it.displayName }
+                                            .ifBlank { seatedParticipants.drop(1).joinToString(", ") { it.name } }
                                         val desc = "$billLabel (${context.getString(R.string.split_bill_action)}: $payerLabel)"
                                         val reqId = UUID.randomUUID().toString()
                                         submissionError = null
